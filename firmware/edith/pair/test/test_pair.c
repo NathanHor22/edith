@@ -565,6 +565,29 @@ static void test_repeat_replay_duplicate(void)
     CHECK(count(0, EDP_EV_SAVED) == 1 && count(1, EDP_EV_SAVED) == 1 && B[0].nj == 2 && B[1].nj == 2);
 }
 
+static void test_undo_binding(void)
+{
+    uint8_t packet[EDP_MAX_PACKET];
+    edp_msg_t m = {0};
+    sim_reset(3, 80);
+    impact(0); impact(1);
+    int link = link_up(0, 1, 20, 20);
+    run(2000);
+    CHECK(saved_peer(0) == 1);
+    m.type = EDP_MSG_UNDO;
+    memcpy(m.enc, B[0].journal[0].encounter, EDP_ID_LEN);
+    size_t len = edp_encode(&m, packet, sizeof packet);
+    int other = link_up(0, 2, 20, 20);
+    CHECK(edp_link_rx(&B[0].eng, now_of(0), (uint32_t)other, packet, len) == EDP_ERR_AUTH);
+    link_down(link);
+    CHECK(edp_link_rx(&B[0].eng, now_of(0), (uint32_t)link, packet, len) == EDP_ERR_AUTH);
+    CHECK(count(0, EDP_EV_PEER_UNDID) == 0);
+    CHECK(B[0].journal[B[0].nj-1].status == EDP_REC_CONFIRMED);
+    edp_record_t stale = B[0].journal[0];
+    stale.self[0] ^= 1;
+    CHECK(edp_restore(&B[0].eng, &stale) == EDP_ERR_ARG);
+}
+
 static void test_undo(void)
 {
     edp_engine_t fresh;
@@ -615,6 +638,7 @@ int main(void)
     test_link_loss_and_storage();
     test_repeat_replay_duplicate();
     test_undo();
+    test_undo_binding();
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

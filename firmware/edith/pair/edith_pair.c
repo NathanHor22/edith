@@ -209,7 +209,7 @@ static edp_slot_t *slot_for(edp_engine_t *e, const uint8_t *peer)
     if (r) return r;
     for (i = 0; i < EDP_MAX_RECORDS; i++) if (!e->r[i].used) return &e->r[i];
     for (i = 0; i < EDP_MAX_RECORDS; i++) if (!e->r[i].live && !e->r[i].undoable) return &e->r[i];
-    return &e->r[0];
+    return NULL;  /* never evict a live encounter or its undo window */
 }
 
 static void end_session(edp_engine_t *e, edp_session_t *s, uint8_t reason, bool send_abort, bool close)
@@ -255,11 +255,11 @@ static void try_commit(edp_engine_t *e, edp_session_t *s, uint32_t now)
     edp_slot_t *r;
     if (s->saved || !s->mine || s->mine != s->peer) return;
     fill_record(e, s, &rec, EDP_REC_PENDING);
-    if (!e->cfg.save || !e->cfg.save(e->cfg.ctx, &rec)) {
+    r = slot_for(e, s->peer_id);
+    if (!r || !e->cfg.save || !e->cfg.save(e->cfg.ctx, &rec)) {
         end_session(e, s, EDP_REASON_STORAGE, true, true);
         return;
     }
-    r = slot_for(e, s->peer_id);
     s->repeat = r->used && id_eq(r->rec.peer, s->peer_id) && r->rec.status != EDP_REC_REVOKED;
     r->rec = rec;
     r->used = true;
@@ -457,10 +457,13 @@ edp_err_t edp_init(edp_engine_t *e, const edp_config_t *cfg)
 edp_err_t edp_restore(edp_engine_t *e, const edp_record_t *rec)
 {
     edp_slot_t *r;
-    if (!e || !rec || !id_eq(rec->event, e->cfg.event_id)) return EDP_ERR_ARG;
+    if (!e || !rec || !id_eq(rec->event, e->cfg.event_id) ||
+        !id_eq(rec->self, e->cfg.assignment_id)) return EDP_ERR_ARG;
     r = slot_by_enc(e, rec->encounter);
+    if (r && !id_eq(r->rec.peer, rec->peer)) return EDP_ERR_AUTH;
     if (r && r->rec.status == EDP_REC_REVOKED) return EDP_OK;   /* revocation wins */
     if (!r) r = slot_for(e, rec->peer);
+    if (!r) return EDP_ERR_FULL;
     memset(r, 0, sizeof *r);
     r->rec = *rec;
     r->used = true;
@@ -530,7 +533,16 @@ edp_err_t edp_link_rx(edp_engine_t *e, uint32_t now, uint32_t link, const uint8_
     edp_session_t *s;
     if (!e || edp_decode(buf, len, &m) != EDP_OK) return EDP_ERR_PROTO;
     s = by_link(e, link);
-    if (m.type == EDP_MSG_UNDO) { on_undo(e, &m, s); return EDP_OK; }
+    if (m.type == EDP_MSG_UNDO) {
+        /* COMMIT clears the session. The authenticated link binding remains in
+           the slot only until disconnect or reuse of the connection handle. */
+        const edp_slot_t *r = slot_by_enc(e, m.enc);
+        if (!r || !r->live || r->link != link ||
+            (s && (!s->have_enc || !id_eq(m.enc, s->enc) || !id_eq(s->peer_id, r->rec.peer))))
+            return EDP_ERR_AUTH;
+        on_undo(e, &m, s);
+        return EDP_OK;
+    }
     if (!s) return EDP_ERR_STATE;
     if (m.type == EDP_MSG_HELLO) { on_hello(e, s, &m, now); return EDP_OK; }
     if (!s->have_enc || !id_eq(m.enc, s->enc)) return EDP_ERR_PROTO;   /* stale or replayed */
