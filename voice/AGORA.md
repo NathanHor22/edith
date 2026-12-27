@@ -92,6 +92,11 @@ uv --directory voice run --locked --extra agora --extra local python -m edith_vo
   at normal speed, waits for settled final captions, then requests agent stop
   and closes the channel. If stop remains unconfirmed, inspect active agents
   in Agora Console. The idle timeout is 10 seconds.
+- For quiet clips the worker increases the level of the RTC playback copy
+  only. It applies one gain factor across the clip, at most 8×, targeting a
+  peak of 12,288 in signed 16-bit PCM. Peaks below 128 or already at or above
+  the target are unchanged. This also raises background sound. It cannot
+  isolate a speaker. The original WAV and local model input stay unchanged.
 - A timeout, refused join, unavailable SDK, exhausted budget or incomplete
   result routes the same claimed job to local Faster-Whisper. No second
   question is submitted. Test loss of internet separately from loss of venue Wi-Fi.

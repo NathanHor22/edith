@@ -64,6 +64,24 @@ def test_interim_only_times_out_and_late_results_are_isolated():
     assert not CaptionCollector(20001).transcript()
 
 
+def test_missing_packets_distinct_from_unfinished_words():
+    with pytest.raises(agora.AgoraError, match="no usable caption packets"):
+        asyncio.run(agora._settle(CaptionCollector(20001), timeout=0))
+
+
+@pytest.mark.parametrize("peak,expected", [(0, 0), (33, 33), (500, 4000), (1663, 12288),
+                                           (12288, 12288), (32767, 32767)])
+def test_rtc_level_adjustment_has_fixed_gain_and_preserves_original(peak, expected):
+    raw = struct.pack("<4h", -peak, 0, peak, peak // 2)
+    adjusted = agora._replay_pcm(raw)
+    values = struct.unpack("<4h", adjusted)
+    assert values[:3] == (-expected, 0, expected)
+    assert abs(values[3] - (peak // 2) * expected / max(1, peak)) <= 1
+    assert struct.unpack("<h", raw[:2])[0] == -peak
+    full_scale = struct.pack("<h", -32768)
+    assert agora._replay_pcm(full_scale) == full_scale
+
+
 def test_tokens_are_short_lived_and_bound_to_one_channel_and_uid():
     a = build_rtc_publisher_token(CONFIG.app_id, CONFIG.certificate, "channel-a", 20001, 300)
     b = build_rtc_publisher_token(CONFIG.app_id, CONFIG.certificate, "channel-a", 10002, 300)

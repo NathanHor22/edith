@@ -8,8 +8,10 @@ import os
 import re
 import secrets
 import sqlite3
+import sys
 import time
 import wave
+from array import array
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -75,6 +77,22 @@ def _pcm(audio):
     return wav[44:]
 
 
+def _replay_pcm(pcm):
+    # Quiet badge speech can produce no RTC captions. Raise the entire replay
+    # by one constant factor, leaving the original WAV and local model alone.
+    samples = array("h", pcm)
+    if sys.byteorder == "big":
+        samples.byteswap()
+    peak = max(abs(min(samples)), abs(max(samples)))
+    if peak < 128 or peak >= 12288:
+        return pcm
+    gain = min(8.0, 12288 / peak)
+    out = array("h", (round(v * gain) for v in samples))
+    if sys.byteorder == "big":
+        out.byteswap()
+    return out.tobytes()
+
+
 async def _settle(collector, *, timeout=8, quiet=2):
     # A long question can have multiple sentences. Wait past playback and never
     # accept an interim hypothesis as the final word.
@@ -87,6 +105,8 @@ async def _settle(collector, *, timeout=8, quiet=2):
         if text and time.monotonic() - changed >= quiet:
             return text
         await asyncio.sleep(0.1)
+    if not collector.updates:
+        raise AgoraError("no usable caption packets")
     raise AgoraError("no settled final captions")
 
 
@@ -158,7 +178,7 @@ async def _transcribe(config, pcm, *, bridge=media_bridge, transport=None, reser
 
 
 def recognize(config, audio):
-    pcm = _pcm(audio)
+    pcm = _replay_pcm(_pcm(audio))
     try:
         return asyncio.run(asyncio.wait_for(_transcribe(config, pcm), 80))
     except AgoraError:
