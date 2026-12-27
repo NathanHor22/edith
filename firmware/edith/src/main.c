@@ -6,6 +6,8 @@
 #include "edith_question.h"
 #include "radio.h"
 #include "store.h"
+#include "venue_live.h"
+#include "venue_protocol.h"
 #include "wake.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
@@ -112,15 +114,16 @@ static esp_err_t lcd_init(void) {
 
 static edith_question_view_t view;
 static bool discovering;
+static unsigned plus_count, minus_count;
 
 static void draw_rows(int y) {
     static const char *const titles[] = {
         "EDITH", "QUESTION OPEN", "RECORDING", "RECORDING", "VOICE TOO QUIET",
-        "QUESTION READY", "QUESTION SAVED", "DISCARDED", "CAPTURE FAILED"
+        "QUESTION READY", "QUESTION SAVED", "DISCARDED", "CAPTURE FAILED", "SENDING"
     };
     static const char *const actions[] = {
         "", "+ TO ASK", "MIC AT 5-10 CM", "MIC AT 5-10 CM", "+ TO RETRY",
-        "WAIT FOR VENUE", "VENUE CONFIRMED", "+ TO RETRY", "+ TO RETRY"
+        "WAIT FOR VENUE", "VENUE CONFIRMED", "+ TO RETRY", "+ TO RETRY", "WI-FI UPLOAD"
     };
     if (view.state == EDITH_QUESTION_IDLE) {
         if (discovering) card_prompt(strip, y, STRIP_H, "DISCOVERY", "BLUETOOTH ON", "NO DETAILS SHARED", 0);
@@ -131,6 +134,8 @@ static void draw_rows(int y) {
     char detail[24];
     if (recording) snprintf(detail, sizeof detail, "%02uS LEFT  - CANCEL", view.seconds_left);
     else if (view.state == EDITH_QUESTION_WAITING) snprintf(detail, sizeof detail, "- TO DISCARD");
+    else if (view.state == EDITH_QUESTION_SENDING) snprintf(detail, sizeof detail, "PLEASE WAIT");
+    else if (view.state == EDITH_QUESTION_SAVED) snprintf(detail, sizeof detail, "THANK YOU");
     else snprintf(detail, sizeof detail, "MIC AT 5-10 CM");
     card_prompt(strip, y, STRIP_H, titles[view.state], actions[view.state], detail, recording);
 }
@@ -181,21 +186,43 @@ static bool display(bool on) {
     return true;
 }
 
-// USB Q commands are framed. A session ID containing 't', 'b' or 'w' can never
+// USB Q and V commands are framed. An ID containing 't', 'b' or 'w' can never
 // dispatch a storage write, start discovery, or simulate a button press.
-static void usb_char(char c, uint32_t now) {
+static void usb_input(int c, uint32_t now) {
     static char line[224];
     static size_t used;
-    if (used || c == 'Q') {
+    static uint32_t last_byte;
+    if (c == EOF) {
+        // Forget a partial credential frame after an unplug. Ignore any tail
+        // until a newline so it cannot become a standalone bench command.
+        if (used && used < sizeof line && now - last_byte >= 3000) {
+            venue_erase(line, sizeof line);
+            used = sizeof line;
+        }
+        return;
+    }
+    if (used || c == 'Q' || c == 'V') {
+        last_byte = now;
         if (c == '\r' || c == '\n') {
             if (used < sizeof line && !radio_active()) {
                 line[used] = 0;
-                edith_question_usb_line(line);
+                if (line[0] == 'V') venue_live_usb_line(line, used, stdout);
+                else edith_question_usb_line(line);
             }
+            venue_erase(line, sizeof line);
             used = 0;
-        } else if (c < 32 || c > 126) used = sizeof line;
-        else if (used < sizeof line) line[used++] = c;
+        } else if (used < sizeof line) {
+            if (c < 32 || c > 126 || used == sizeof line - 1) {
+                venue_erase(line, sizeof line);
+                used = sizeof line;
+            } else line[used++] = (char)c;
+        }
         return;
+    }
+    if (c == 'k') {
+        ESP_LOGI(TAG, "keys plus %u minus %u down %d %d state %d", plus_count, minus_count,
+                 gpio_get_level(PIN_BUTTON) == 0, gpio_get_level(PIN_MINUS) == 0,
+                 (int)edith_question_view().state);
     }
     if (c == 'w') wake_request(&wake, now, WAKE_SERIAL);
     if (c == 'b' && edith_question_view().state == EDITH_QUESTION_IDLE) radio_find(now);
@@ -294,7 +321,7 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B21 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B23 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "demo card, offline. Bluetooth on demand only. Audio off");
 
@@ -314,6 +341,7 @@ void app_main(void) {
     }
     imu_ok = imu_start();
     store_start(); // the card is not touched until 'j' or 't'
+    if (!venue_live_init()) ESP_LOGW(TAG, "Wi-Fi handoff unavailable");
     size_t psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
     ESP_LOGI(TAG, "PSRAM %u bytes", (unsigned)psram);
     if (psram < 640044 || !lcd_ok || edith_question_init(i2c, stdout) != ESP_OK)
@@ -323,21 +351,28 @@ void app_main(void) {
     fcntl(STDIN_FILENO, F_SETFL, 0);
 
     uint32_t now = now_ms(), last_imu = now, last_retry = now, last_diag = now;
-    button_t button, power;
+    button_t button, minus_button, power;
     button_init(&button, now, gpio_get_level(PIN_BUTTON) == 0);
+    button_init(&minus_button, now, gpio_get_level(PIN_MINUS) == 0);
     button_init(&power, now, gpio_get_level(PIN_POWER) == 0); // still held from power-on
     wake_init(&wake, now);
     for (;;) {
         now = now_ms();
         bool plus = gpio_get_level(PIN_BUTTON) == 0;
-        edith_question_buttons(plus, gpio_get_level(PIN_MINUS) == 0);
+        bool minus = gpio_get_level(PIN_MINUS) == 0;
+        edith_question_buttons(plus, minus);
         int action = button_feed(&button, now, plus);
-        if (action == BUTTON_PRESS) wake_request(&wake, now, WAKE_BUTTON);
+        if (action == BUTTON_PRESS) {
+            ++plus_count;
+            wake_request(&wake, now, WAKE_BUTTON);
+        }
+        if (button_feed(&minus_button, now, minus) == BUTTON_PRESS) ++minus_count;
         if (action == BUTTON_LONG && view.state == EDITH_QUESTION_IDLE) radio_find(now);
         if (button_feed(&power, now, gpio_get_level(PIN_POWER) == 0) == BUTTON_LONG) power_off();
-        char c;
+        unsigned char c;
+        usb_input(EOF, now);
         for (int n = 0; n < 16 && read(STDIN_FILENO, &c, 1) == 1; n++) { // bounded per loop pass
-            usb_char(c, now);
+            usb_input(c, now);
         }
         radio_tick(now);
         if (now - last_imu >= IMU_PERIOD_MS) {

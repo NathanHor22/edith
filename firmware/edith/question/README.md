@@ -1,10 +1,10 @@
 # Edith Q&A bench capture
 
-This module is a local, supervised USB bench path. One badge can hold one question at a time. A USB arm command opens a 60-second window. The wearer presses the physical **+** key after arming. The badge shows a recording indication and the 5–10 cm microphone prompt before the capture worker can start. A physical **−** press discards the question. The entire window, including capture and export, closes at 60 seconds.
+One badge can hold one question at a time. A trusted USB operator arms a 60-second window. The wearer presses the physical **+** key after arming. The recording prompt must be visible before the capture worker can start. A physical **−** press discards a recording or waiting clip. Capture and USB export close at 60 seconds. An already started Wi-Fi transfer retains its buffer until the network task finishes.
 
 ## Firmware integration
 
-Compile `edith_question.c` and `question_policy.c`, add this directory to the include path, and link the existing `audio/` sources plus IDF `esp_driver_i2c`, `esp_timer` and `mbedtls`. Keep PSRAM enabled. Initialize with the existing shared master bus and the native USB Serial/JTAG output:
+The [compact build](../src/CMakeLists.txt) includes this controller, the audio driver and the [venue link](../venue_link/). Keep PSRAM enabled. Initialize with the shared master bus and native USB Serial/JTAG output.
 
 ```c
 edith_question_init(i2c, stdout);
@@ -17,10 +17,11 @@ Use `edith_question_view()` to drive the LCD overlay. Keep the display lit durin
 | View | Suggested display rows, up to 16 ASCII characters each |
 | --- | --- |
 | `IDLE` | Normal identity card |
-| `ARMED` | `Q&A BENCH` / `+ TO ASK` / `CLOSE MIC 5-10CM` |
-| `SHOW_RECORDING`, `RECORDING` | `RECORDING` / `CLOSE MIC 5-10CM` / `20S LEFT - STOP` with the current countdown |
+| `ARMED` | `QUESTION OPEN` / `+ TO ASK` / `MIC AT 5-10 CM` |
+| `SHOW_RECORDING`, `RECORDING` | `RECORDING` / `MIC AT 5-10 CM` / `20S LEFT - CANCEL` with the current countdown |
 | `WEAK` | `VOICE TOO QUIET` / `CLOSE MIC 5-10CM` / `+ TO RETRY` |
 | `WAITING` | `QUESTION READY` / `WAIT FOR VENUE` / `- TO DISCARD` |
+| `SENDING` | `SENDING` / `WI-FI UPLOAD` / `PLEASE WAIT` |
 | `SAVED` | `QUESTION SAVED` / `VENUE CONFIRMED` |
 | `CANCELLED` | `DISCARDED` / `+ TO RETRY` |
 | `ERROR` | `CAPTURE FAILED` / `+ TO RETRY` |
@@ -36,7 +37,10 @@ Commands are case-sensitive and use ASCII. A session ID is supplied by the local
 | `Q ARM <session>` | `Q ARMED <session>` begins a fresh 60-second window. An active one cannot be extended by rearming. |
 | `Q EXPORT <session>` | `Q EXPORTING <session>`, `Q BEGIN <session> <question> <started-ms> <size> <sha256>`, offset-tagged `Q DATA <offset> <base64>` lines, and `Q END <question>`. The frame stream can end with `Q ABORT <question>`. |
 | `Q ACK <session> <question> <sha256>` | `Q SAVED <session>` after matching the exported question and wiping PSRAM. |
-| `Q DISARM <session>` | `Q DISARMED <session>` closes the test immediately and discards the clip. |
+| `Q WIFI <session>` | Requires matching [USB provisioning](../venue_link/README.md) and a waiting clip with no USB export. `Q SENDING` means the transfer started. Only a matching durable receipt confirms delivery. |
+| `Q DISARM <session>` | Closes the test immediately and discards the clip unless a Wi-Fi transfer is already underway. |
+
+Wi-Fi is a separate operator-selected route. It never starts from pressing **+** alone. Choose the route before export. During a transfer, additional requests to send, disarm or export are refused. A send already received by the venue cannot be recalled. On failure, the clip can be retried within the same window. Expired clips are wiped once the transfer relinquishes the buffer. The device omits the optional start claim, so it must obtain its first permit while the venue session is open.
 
 ## Operator
 

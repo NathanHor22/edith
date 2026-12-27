@@ -12,7 +12,7 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
-## Batches 021–022 · supervised Q&A
+## Batches 021–023 · supervised Q&A
 
 The [USB bench bridge](question/README.md) opens a 60-second question window. Press PLUS
 once after the prompt appears, speak near the microphone, then pause to finish. MINUS
@@ -24,6 +24,17 @@ No question is saved to the SD test journal. Power loss or expiry can discard an
 clip in this build. The operator transfers the clip locally over USB and the badge accepts a
 receipt only for the matching session, ID and digest. The voice service also accepts Ogg Opus.
 The 500-clip compression benchmark used a host encoder.
+
+Batch 023 also supports an explicit [Wi-Fi upload](venue_link/README.md) from the
+same waiting state. The USB operator must provision a matching session, trust
+anchor and short-lived credentials, then request the transfer. Credentials stay
+in RAM. Wi-Fi is off at boot. The physical board accepted and cleared synthetic
+provisioning frames and rejected an idle upload. A real TLS endpoint, association
+and live microphone transfer remain field tests.
+
+USB `k` reports debounced PLUS and MINUS counts since boot, the two current
+pressed flags, and the question state. Use it before and after a key test
+with the badge idle (state 0). It never arms Q&A or requests audio.
 
 | File | Role |
 |---|---|
@@ -80,8 +91,8 @@ stack shut down after both windows. This validates one badge with a laptop centr
 uv run --with bleak --with pyserial radio/probe.py COMx --twice
 ```
 
-Regenerate any local `sdkconfig.edith` previously generated for Batch 003 so ESP-IDF reads
-the NimBLE settings from the current defaults. Preserve local overrides separately.
+Regenerate any local `sdkconfig.edith` from an older batch so ESP-IDF reads
+the current NimBLE, PSRAM and TLS settings. Preserve local overrides separately.
 
 ## Batch 003 test record
 

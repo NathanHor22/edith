@@ -8,6 +8,7 @@ typedef enum {
     EDITH_QUESTION_IDLE, EDITH_QUESTION_ARMED, EDITH_QUESTION_SHOW_RECORDING,
     EDITH_QUESTION_RECORDING, EDITH_QUESTION_WEAK, EDITH_QUESTION_WAITING,
     EDITH_QUESTION_SAVED, EDITH_QUESTION_CANCELLED, EDITH_QUESTION_ERROR,
+    EDITH_QUESTION_SENDING,
 } edith_question_state_t;
 
 typedef struct {
@@ -32,6 +33,8 @@ void question_policy_visible(question_policy_t *policy, uint64_t now, uint32_t g
 void question_policy_finish(question_policy_t *policy, uint64_t now,
                             uint32_t generation, edith_question_state_t state);
 void question_policy_saved(question_policy_t *policy);
+bool question_policy_send(question_policy_t *policy);
+void question_policy_complete(question_policy_t *policy, uint64_t now, bool delivered);
 edith_question_view_t question_policy_view(question_policy_t *policy, uint64_t now);
 
 #endif

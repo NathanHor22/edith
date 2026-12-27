@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "edith_audio.h"
+#include "venue_live.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -25,7 +26,7 @@ static struct {
     uint8_t *clip;
     size_t clip_bytes;
     unsigned started_ms;
-    bool export_requested, exported;
+    bool export_requested, exporting, exported;
 } bench;
 
 static uint64_t now_ms(void)
@@ -60,7 +61,8 @@ static void discard_clip(void)
 static void sync_policy(void)
 {
     question_policy_tick(&bench.policy, now_ms());
-    if (bench.policy.state != EDITH_QUESTION_WAITING && bench.clip)
+    if (bench.policy.state != EDITH_QUESTION_WAITING &&
+        bench.policy.state != EDITH_QUESTION_SENDING && bench.clip)
         discard_clip();
     if (bench.policy.state == EDITH_QUESTION_IDLE) {
         bench.session[0] = 0;
@@ -196,14 +198,19 @@ static void worker(void *arg)
         sync_policy();
         edith_question_state_t state = bench.policy.state;
         uint32_t generation = bench.policy.generation;
-        bool export_requested = bench.export_requested;
+        bool export_requested = bench.export_requested && state == EDITH_QUESTION_WAITING;
+        bench.exporting = export_requested;
         bench.export_requested = false;
         xSemaphoreGive(bench.lock);
 
         if (state == EDITH_QUESTION_RECORDING)
             capture(generation);
-        else if (state == EDITH_QUESTION_WAITING && export_requested)
+        else if (export_requested) {
             export_clip(generation);
+            xSemaphoreTake(bench.lock, portMAX_DELAY);
+            bench.exporting = false;
+            xSemaphoreGive(bench.lock);
+        }
         vTaskDelay(pdMS_TO_TICKS(10) + 1);
     }
 }
@@ -263,6 +270,16 @@ static bool identifier(const char *text)
     return *text && text[strspn(text, alphabet)] == 0;
 }
 
+static void wifi_complete(venue_result_t result, void *context)
+{
+    (void)context;
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    question_policy_complete(&bench.policy, now_ms(), result == VENUE_DELIVERED);
+    sync_policy();
+    xSemaphoreGive(bench.lock);
+    ESP_LOGI("question", "Wi-Fi delivery result %d", (int)result);
+}
+
 bool edith_question_usb_line(const char *line)
 {
     if (strncmp(line, "Q ", 2) != 0)
@@ -285,12 +302,24 @@ bool edith_question_usb_line(const char *line)
         question_policy_arm(&bench.policy, now_ms())) {
         strcpy(bench.session, session);
         response = "ARMED";
-    } else if (fields == 2 && matches && strcmp(command, "DISARM") == 0) {
+    } else if (fields == 2 && matches && strcmp(command, "DISARM") == 0 &&
+               bench.policy.state != EDITH_QUESTION_SENDING) {
         question_policy_disarm(&bench.policy);
         sync_policy();
         response = "DISARMED";
+    } else if (fields == 2 && matches && strcmp(command, "WIFI") == 0 &&
+               !bench.export_requested && !bench.exporting && !bench.exported && bench.clip &&
+               question_policy_send(&bench.policy)) {
+        // The bench clock is relative, so never claim an absolute start for late admission.
+        if (venue_live_send(bench.session, bench.id, 0, bench.clip, bench.clip_bytes,
+                            wifi_complete, NULL)) {
+            response = "SENDING";
+        } else {
+            question_policy_complete(&bench.policy, now_ms(), false);
+            response = "ERROR venue";
+        }
     } else if (fields == 2 && matches && strcmp(command, "EXPORT") == 0 &&
-               bench.policy.state == EDITH_QUESTION_WAITING) {
+               !bench.exporting && bench.policy.state == EDITH_QUESTION_WAITING) {
         bench.export_requested = true;
         bench.exported = false;
         response = "EXPORTING";

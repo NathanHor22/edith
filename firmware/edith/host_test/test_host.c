@@ -256,6 +256,17 @@ static void test_card(void) {
               count(0, 0, 240, 240, 0x5ff2) + count(0, 0, 240, 240, 0xfd20) +
               count(0, 0, 240, 240, 0xa639) ==
           CARD_W * CARD_H); // only the card palette
+
+    card_prompt(full, 0, CARD_H, "QUESTION OPEN", "+ TO ASK", "MIC AT 5-10 CM", 0);
+    CHECK(count(48, 126, 17, 21, 0xffff) > 0); // plus glyph at start of action
+    CHECK(count(0, 0, CARD_W, CARD_H, 0xfaa9) == 0);
+    card_prompt(full, 0, CARD_H, "RECORDING", "MIC AT 5-10 CM", "20S LEFT  - CANCEL", 1);
+    CHECK(count(0, 80, CARD_W, 21, 0xfaa9) > 400);
+    for (int y = 0; y < CARD_H; y += 24)
+        card_prompt(part + y * CARD_W, y, 24, "RECORDING", "MIC AT 5-10 CM", "20S LEFT  - CANCEL", 1);
+    CHECK(memcmp(full, part, sizeof part) == 0);
+    for (int i = CARD_W * CARD_H; i < CARD_W * CARD_H + 16; ++i)
+        CHECK(full[i] == 0x1234);
 }
 
 int main(void) {

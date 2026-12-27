@@ -12,7 +12,8 @@ static void set_state(question_policy_t *policy, edith_question_state_t next)
 
 void question_policy_tick(question_policy_t *policy, uint64_t now)
 {
-    if (policy->state != EDITH_QUESTION_IDLE && now >= policy->armed_until)
+    if (policy->state != EDITH_QUESTION_IDLE && policy->state != EDITH_QUESTION_SENDING &&
+        now >= policy->armed_until)
         question_policy_disarm(policy);
 }
 
@@ -29,6 +30,9 @@ bool question_policy_arm(question_policy_t *policy, uint64_t now)
 
 void question_policy_disarm(question_policy_t *policy)
 {
+    // The uploader owns the WAV until its completion callback. A sent question
+    // cannot be recalled by the wearer or a serial disarm.
+    if (policy->state == EDITH_QUESTION_SENDING) return;
     policy->armed_at = policy->armed_until = 0;
     policy->recording_at = policy->recording_until = 0;
     set_state(policy, EDITH_QUESTION_IDLE);
@@ -87,6 +91,20 @@ void question_policy_saved(question_policy_t *policy)
 {
     if (policy->state == EDITH_QUESTION_WAITING)
         set_state(policy, EDITH_QUESTION_SAVED);
+}
+
+bool question_policy_send(question_policy_t *policy)
+{
+    if (policy->state != EDITH_QUESTION_WAITING) return false;
+    set_state(policy, EDITH_QUESTION_SENDING);
+    return true;
+}
+
+void question_policy_complete(question_policy_t *policy, uint64_t now, bool delivered)
+{
+    if (policy->state != EDITH_QUESTION_SENDING) return;
+    set_state(policy, delivered ? EDITH_QUESTION_SAVED : EDITH_QUESTION_WAITING);
+    question_policy_tick(policy, now);
 }
 
 edith_question_view_t question_policy_view(question_policy_t *policy, uint64_t now)
