@@ -117,31 +117,7 @@ static bool discovering;
 static unsigned plus_count, minus_count;
 
 static void draw_rows(int y) {
-    static const char *const titles[] = {
-        "EDITH", "QUESTION OPEN", "RECORDING", "RECORDING", "VOICE TOO QUIET",
-        "QUESTION READY", "QUESTION SAVED", "DISCARDED", "CAPTURE FAILED", "SENDING"
-    };
-    static const char *const actions[] = {
-        "", "+ TO ASK", "", "", "+ TO RETRY",
-        "WAIT FOR VENUE", "VENUE CONFIRMED", "+ TO RETRY", "+ TO RETRY", "WI-FI UPLOAD"
-    };
-    if (view.state == EDITH_QUESTION_IDLE) {
-        if (discovering) card_prompt(strip, y, STRIP_H, "DISCOVERY", "BLUETOOTH ON", "NO DETAILS SHARED", 0);
-        else card_render(strip, y, STRIP_H);
-        return;
-    }
-    bool recording = view.state == EDITH_QUESTION_RECORDING || view.state == EDITH_QUESTION_SHOW_RECORDING;
-    char detail[24], timer[24];
-    const char *action = actions[view.state];
-    if (recording) {
-        snprintf(timer, sizeof timer, "%02uS + FINISH", view.seconds_left);
-        action = timer;
-        snprintf(detail, sizeof detail, "- CANCEL   5-10 CM");
-    } else if (view.state == EDITH_QUESTION_WAITING) snprintf(detail, sizeof detail, "- TO DISCARD");
-    else if (view.state == EDITH_QUESTION_SENDING) snprintf(detail, sizeof detail, "PLEASE WAIT");
-    else if (view.state == EDITH_QUESTION_SAVED) snprintf(detail, sizeof detail, "THANK YOU");
-    else snprintf(detail, sizeof detail, "MIC AT 5-10 CM");
-    card_prompt(strip, y, STRIP_H, titles[view.state], action, detail, recording);
+    card_compact(strip, y, STRIP_H, view, discovering);
 }
 
 static bool lcd_draw(void) {
@@ -325,7 +301,7 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B24 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B26 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "demo card, offline. Bluetooth on demand only. Audio off");
 

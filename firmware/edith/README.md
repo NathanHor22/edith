@@ -3,7 +3,7 @@
 *Even in denial I'm the hero.*
 
 ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch. The badge shows a demo identity
-card (sample name `NATHAN`, labelled DEMO and OFFLINE) on boot, a lift to a reading angle, or a
+card (sample name `Nathan`, labelled DEMO and OFFLINE) on boot, a lift to a reading angle, or a
 wake key press. The backlight and panel sleep six seconds after the last wake.
 
 Wi-Fi, Bluetooth, the microphone and the speaker start off. A two-second PLUS press or USB
@@ -11,6 +11,21 @@ command `b` starts one 45-second Bluetooth discovery window. The microSD card is
 when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
+
+## Batch 026 · instrument dial
+
+The red index rests at noon on the identity and prompt screens. While recording
+it follows the two-digit countdown from 20 to 00, with three dot intervals
+per second. An early stop or a closing question window can shorten this.
+The lower strip identifies the physical keys available in each state. The
+comparison touchscreen shows only the identity, with no PLUS or MINUS hint.
+
+The compact build draws the face into the existing 24-row buffer. Its countdown
+updates on a change of seconds. The display sleeps on the original schedule.
+The [lettering generator](face/generate.py) documents the pinned Inter source
+and regeneration command. The compiled subset and dial geometry ship in
+`face/face.inc` under the [font licence](face/OFL.txt). A firmware build
+needs neither Pillow nor a font download.
 
 ## Batches 021–024 · supervised Q&A
 
@@ -33,11 +48,15 @@ in RAM. Wi-Fi is off at boot. The physical board accepted and cleared synthetic
 provisioning frames and rejected an idle upload. Venue association and an
 upload over a real TLS endpoint remain field tests.
 
+**0.26.0 bench result.** The compact badge booted, slept after six seconds,
+woke on command and slept again. The USB probe verified 640,044 bytes in
+10.48 seconds with no retries. The read-only microSD probe timed out.
+
 **0.24.3 bench result.** The compact badge booted and verified a generated
 640,044-byte clip both normally and with a deliberately lost chunk. The
 second transfer retried one block. The read-only SD probe timed out.
 The [audio policy](audio/README.md) now keeps the full final pause.
-The new capture policy still needs a spoken trial on the badge.
+The wearer confirmed that the local transcript captured the end of one live question.
 
 **0.24.2 bench result.** The [USB probe](question/README.md#one-badge-voice-check)
 passed on the compact board with a full-size synthetic WAV. The first transfer
@@ -59,7 +78,7 @@ with the badge idle (state 0). It never arms Q&A or requests audio.
 |---|---|
 | `src/main.c` | Board bring-up, ST7789 over hardware SPI (`esp_lcd`), QMI8658 over I2C, main loop. |
 | `src/wake.c`, `src/wake.h` | Portable wake policy and button debounce. |
-| `src/card.c`, `src/card.h` | Portable 240x240 card renderer, drawn in 24-row DMA strips. Uses the B01 font. |
+| `src/card.c`, `src/card.h` | Portable 240x240 RGB565 identity, discovery, prompts and countdown. |
 | `src/journal.c`, `src/journal.h` | Portable power-cut-safe receipt journal, plus a C stdio file backend. |
 | `src/store.c`, `src/store.h` | microSD over SDMMC and FATFS, and the `j` and `t` test commands, on their own task. |
 | `host_test/test_host.c`, `host_test/test_journal.c`, `test.ps1` | Host tests for the portable code. |

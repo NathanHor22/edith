@@ -14,17 +14,17 @@ Feed raw GPIO levels with `edith_question_buttons(plus_down, minus_down)` before
 
 Use `edith_question_view()` to drive the LCD overlay. Keep the display lit during non-idle Q&A. After drawing all recording rows for `SHOW_RECORDING` on the lit panel and confirming the transfer completed, call `edith_question_visible(view.generation)`. A stale generation cannot enable capture. Do not signal visibility from USB, before the panel updates, or on failed draw. A display update failure leaves the microphone outside the capture path.
 
-| View | Suggested display rows on the compact screen |
+| View | Compact display on 0.26.0 |
 | --- | --- |
-| `IDLE` | Normal identity card |
-| `ARMED` | `QUESTION OPEN` / `+ TO ASK` / `MIC AT 5-10 CM` |
-| `SHOW_RECORDING`, `RECORDING` | `RECORDING` / `20S + FINISH` / `- CANCEL   5-10 CM` with the current countdown |
-| `WEAK` | `VOICE TOO QUIET` / `CLOSE MIC 5-10CM` / `+ TO RETRY` |
-| `WAITING` | `QUESTION READY` / `WAIT FOR VENUE` / `- TO DISCARD` |
-| `SENDING` | `SENDING` / `WI-FI UPLOAD` / `PLEASE WAIT` |
-| `SAVED` | `QUESTION SAVED` / `VENUE CONFIRMED` |
-| `CANCELLED` | `DISCARDED` / `+ TO RETRY` |
-| `ERROR` | `CAPTURE FAILED` / `+ TO RETRY` |
+| `IDLE` | Identity or Bluetooth discovery |
+| `ARMED` | Q&A Open · Mic at 5-10 cm · + Ask a question |
+| `SHOW_RECORDING`, `RECORDING` | RECORDING · remaining seconds · − Cancel · + Finish |
+| `WEAK` | Too quiet · Come closer · + Retry |
+| `WAITING` | Ready · Wait for venue · − Discard |
+| `SENDING` | Sending · Wi-Fi · Please wait |
+| `SAVED` | Saved · Venue confirmed · Thank you |
+| `CANCELLED` | Discarded · Ask again · + Retry |
+| `ERROR` | Try again · Capture failed · + Retry |
 
 The worker uses the existing audio driver and allocates the complete PCM WAV buffer in PSRAM. Existing audio policy bounds the clip at 20 sample-seconds. The countdown starts when the display confirms the recording prompt and can end sooner if the 60-second window is closing. A capture in progress at arm expiry is canceled. The worker wipes its PSRAM buffer before freeing it on discard, weak capture, durable acknowledgement, or expiry. The bridge uses USB console I/O and RAM only. It does not create waveform files or forward badge output to network logs. The wired USB operator is the trust boundary for export and for reporting that the venue returned a receipt. Treat all exported bytes as private.
 
@@ -71,7 +71,7 @@ account or running server required. Replace COMx and the model path.
 uv --directory voice run --locked --extra local --with pyserial python ../firmware/edith/question/check_voice.py --port COMx --model C:\models\tiny.en --consent-test-recording --show-transcript
 ```
 
-After the model warms up, tap MINUS once. At QUESTION OPEN, press PLUS once.
+After the model warms up, tap MINUS once. At Q&A Open, press PLUS once.
 Speak when RECORDING appears and pause to finish. From compact firmware
 0.24.1 onward, a second PLUS press also finishes capture. Holding the first press does not
 stop it. MINUS during capture cancels the check. A weak signal permits a
@@ -104,7 +104,7 @@ Start the [local voice service](../../../voice/README.md). Use a test event and 
 uv --directory voice run --with pyserial python ../firmware/edith/question/bench.py --port COM12 --device badge-test --event bench --wait-for-minus --consent-test-recording
 ```
 
-With `--wait-for-minus`, the laptop waits up to five minutes for a new MINUS press and release on an idle badge before opening the 60-second session. This requires compact firmware 0.23.0 or later. Omit the flag to open immediately. Once QUESTION OPEN appears, the wearer presses **+** and speaks after RECORDING appears. MINUS then cancels.
+With `--wait-for-minus`, the laptop waits up to five minutes for a new MINUS press and release on an idle badge before opening the 60-second session. This requires compact firmware 0.23.0 or later. Omit the flag to open immediately. Once Q&A Open appears, the wearer presses **+** and speaks after RECORDING appears. MINUS then cancels.
 
 At **QUESTION READY**, the operator presses Enter to request USB export. The script verifies framing, WAV format and SHA-256, requests a voice permit, posts the clip, then acknowledges only a matching durable receipt. If the CLI fails after arming, replace `--event` and `--wait-for-minus` with `--resume-session SESSION_ID` during the same window. The same clip ID is used on retry. Native USB Serial/JTAG is required for ceiling-size transfers within the short window.
 

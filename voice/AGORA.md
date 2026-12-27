@@ -55,7 +55,7 @@ uv --directory voice run --locked --extra agora --extra local python -m edith_vo
 
 Obtain consent specifically for sending this recording to Agora. Set the port and
 local model path for the current unit. Press MINUS to open the local window and
-PLUS at QUESTION OPEN. Speak at RECORDING. Finish with PLUS or pause. MINUS
+PLUS at Q&A Open. Speak at RECORDING. Finish with PLUS or pause. MINUS
 during capture cancels. Only an acknowledged question goes to the worker.
 
 ```powershell

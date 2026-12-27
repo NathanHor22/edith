@@ -235,36 +235,55 @@ static int count(int x0, int y0, int w, int h, uint16_t c) {
 }
 
 static void test_card(void) {
-    for (int i = 0; i < CARD_W * CARD_H + 16; i++)
-        full[i] = 0x1234;
-    card_render(full, 0, CARD_H);
-    for (int i = CARD_W * CARD_H; i < CARD_W * CARD_H + 16; i++)
-        CHECK(full[i] == 0x1234);      // nothing drawn past the buffer
-    for (int h = 1; h <= 31; h += 6) { // strips of any height give the same image
-        for (int y = 0; y < CARD_H; y += h) {
-            int rows = y + h <= CARD_H ? h : CARD_H - y;
-            card_render(part + y * CARD_W, y, rows);
-        }
-        CHECK(memcmp(full, part, sizeof part) == 0);
-    }
-    CHECK(full[0] == 0x0843 && full[CARD_W * CARD_H - 1] == 0x0843); // dark background
-    CHECK(count(30, 80, 180, 35, 0xffff) > 1500);                    // NATHAN in white
-    CHECK(count(80, 20, 80, 21, 0x5ff2) > 300);                      // EDITH in the accent
-    CHECK(count(35, 192, 62, 26, 0xfd20) > 400);                     // DEMO label
-    CHECK(count(107, 192, 98, 26, 0xa639) > 500);                    // OFFLINE label
-    CHECK(count(0, 0, 240, 240, 0xffff) + count(0, 0, 240, 240, 0x0843) +
-              count(0, 0, 240, 240, 0x5ff2) + count(0, 0, 240, 240, 0xfd20) +
-              count(0, 0, 240, 240, 0xa639) ==
-          CARD_W * CARD_H); // only the card palette
+    const uint16_t paper = 0xf79c, ink = 0x18e3, red = 0xd9a2;
+    for (int i = 0; i < CARD_W * CARD_H + 16; i++) full[i] = 0x1234;
 
-    card_prompt(full, 0, CARD_H, "QUESTION OPEN", "+ TO ASK", "MIC AT 5-10 CM", 0);
-    CHECK(count(48, 126, 17, 21, 0xffff) > 0); // plus glyph at start of action
-    CHECK(count(0, 0, CARD_W, CARD_H, 0xfaa9) == 0);
-    card_prompt(full, 0, CARD_H, "RECORDING", "20S + FINISH", "- CANCEL   5-10 CM", 1);
-    CHECK(count(0, 80, CARD_W, 21, 0xfaa9) > 400);
-    for (int y = 0; y < CARD_H; y += 24)
-        card_prompt(part + y * CARD_W, y, 24, "RECORDING", "20S + FINISH", "- CANCEL   5-10 CM", 1);
-    CHECK(memcmp(full, part, sizeof part) == 0);
+    // The taller comparison panel can request strips across either end of the card.
+    card_render(full, 0, CARD_H);
+    CHECK(count(30, 85, 180, 44, ink) > 900);
+    CHECK(count(0, 194, CARD_W, 46, paper) == CARD_W * 46);
+    card_render(part, -40, 64);
+    CHECK(memcmp(full, part + CARD_W * 40, 24 * CARD_W * sizeof *full) == 0);
+    card_render(part, 216, 64);
+    CHECK(memcmp(full + CARD_W * 216, part, 24 * CARD_W * sizeof *full) == 0);
+
+    for (int state = EDITH_QUESTION_IDLE; state <= EDITH_QUESTION_SENDING; ++state) {
+        edith_question_view_t v = {(edith_question_state_t)state, 0, 20};
+        for (int discovery = 0; discovery <= 1; ++discovery) {
+            card_compact(full, 0, CARD_H, v, discovery != 0);
+            CHECK(full[0] == paper && full[CARD_W * CARD_H - 1] == ink);
+            CHECK(count(30, 40, 180, 28, ink) > 25);
+            CHECK(count(30, 72, 180, 62, ink) > 150);
+            CHECK(count(0, 194, CARD_W, 46, paper) > 55);
+            if (state != EDITH_QUESTION_IDLE) {
+                card_compact(part, 0, CARD_H, v, false);
+                CHECK(memcmp(full, part, sizeof part) == 0);
+            }
+            for (int h = 7; h <= 24; h += 17) {
+                for (int y = 0; y < CARD_H; y += h) {
+                    int rows = y + h <= CARD_H ? h : CARD_H - y;
+                    card_compact(part + y * CARD_W, y, rows, v, discovery != 0);
+                }
+                CHECK(memcmp(full, part, sizeof part) == 0);
+            }
+        }
+    }
+    edith_question_view_t v = {EDITH_QUESTION_RECORDING, 0, 0};
+    for (unsigned t = 0; t <= 20; ++t) {
+        v.seconds_left = t;
+        card_compact(full, 0, CARD_H, v, false);
+        CHECK(count(70, 69, 100, 65, paper) > 250);
+        CHECK(count(0, 0, 240, 175, red) > 75);
+        if (t > 0) {
+            CHECK(memcmp(full + 69 * CARD_W, part + 69 * CARD_W,
+                         65 * CARD_W * sizeof *full) != 0);
+            // The indicator never obscures the recording lamp or its label.
+            for (int y = 47; y <= 59; ++y)
+                CHECK(memcmp(full + y * CARD_W + 57, part + y * CARD_W + 57,
+                             122 * sizeof *full) == 0);
+        }
+        memcpy(part, full, sizeof part);
+    }
     for (int i = CARD_W * CARD_H; i < CARD_W * CARD_H + 16; ++i)
         CHECK(full[i] == 0x1234);
 }
