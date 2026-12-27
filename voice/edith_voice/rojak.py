@@ -9,6 +9,7 @@ from dataclasses import dataclass
 class Drafts:
     text: str
     alternative: str | None
+    missing: str | None = None
 
 
 def candidate(model, audio):
@@ -29,7 +30,7 @@ def candidate(model, audio):
 
 def key(text):
     # Preserve decimals, negatives, slash-separated alternatives and units.
-    return " ".join(text.casefold().strip(" .!?。？！").split())
+    return " ".join(text.casefold().rstrip(" .!?。？！").split())
 
 
 class RojakWhisper:
@@ -45,10 +46,12 @@ class RojakWhisper:
         first = candidate(self.primary, audio)
         second = pending.result() if pending else candidate(self.alternate, audio)
         if not re.search(r"\w", first):
-            first, second = second, ""
-        if not re.search(r"\w", first):
+            if re.search(r"\w", second):
+                return Drafts(second, None, missing="primary")
             raise ValueError("no usable local transcription")
-        if not re.search(r"\w", second) or key(first) == key(second):
+        if not re.search(r"\w", second):
+            return Drafts(first, None, missing="alternate")
+        if key(first) == key(second):
             return Drafts(first, None)
         # A Malaysian-tuned decoder sometimes translates Mandarin to English.
         # Prefer the reading that retained Chinese characters. Keep both editable.

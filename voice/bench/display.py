@@ -113,8 +113,7 @@ async def screens(url, sid, staff, screen, *, measure_all=False):
 async def report(pages, receipts, start):
     moderator, stage = pages
     count = len(receipts)
-    await stage.wait_for_function("n => measure.counts.at(-1)?.[0] === n && measure.published",
-                                  arg=count, timeout=15000)
+    await stage.wait_for_function("() => measure.published", timeout=15000)
     await moderator.wait_for_function("n => Number(document.getElementById('pending').textContent) === n-1",
                                       arg=count, timeout=10000)
     stage_data = await stage.evaluate("measure")
@@ -124,15 +123,16 @@ async def report(pages, receipts, start):
     assert await stage.locator("#queue textarea").count() == 0
     times = sorted(r["received"] * 1000 for r in receipts)
     lag = []
-    for total, seen in stage_data["counts"]:
+    assert not stage_data["counts"]
+    for total, seen in private["counts"]:
         assert len(lag) < total <= count
         lag.extend(seen - received for received in times[len(lag):total])
     assert len(lag) == count
     lag.sort()
-    first = stage_data["counts"][0][1]
+    first = private["counts"][0][1]
     clicked = private["draft"]
     published = stage_data["published"]
-    print(f"Browser {count} receipts in {len(stage_data['counts'])} updates. "
+    print(f"Moderator received {count} receipts in {len(private['counts'])} updates. "
           f"Receipt to counter p50 {lag[math.ceil(count*.5)-1]:.0f} ms, "
           f"p95 {lag[math.ceil(count*.95)-1]:.0f} ms, max {lag[-1]:.0f} ms.", flush=True)
     print(f"From simultaneous requests: first count {(first-start)/1000:.2f}s, "

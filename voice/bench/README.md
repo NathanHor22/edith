@@ -122,7 +122,9 @@ draft, dismisses another, reconnects and checks a narrow viewport.
 
 Timing starts when the 500 clients request permits. The counter latency for
 each clip starts at the timestamp written into its durable receipt and ends
-when the projector page's DOM includes it in the total. The first draft is
+when the moderator page's DOM includes it in the total. Historical runs before
+Batch 029 measured that counter on the projector, which now shows only
+approved totals. The first draft is
 measured in the moderator page. Publish latency runs from the synthetic click
 to the question appearing in the projector DOM. These measurements exclude
 recording, human reading time, physical display refresh and venue network delay.

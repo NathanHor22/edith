@@ -26,7 +26,7 @@ def test_keep_mixed_wording_and_hide_variants_from_projector(tmp_path):
         with store.transaction() as db:
             assert snapshot(db, "s", True)["queue"] == [
                 {"device": "d", "id": "q1", "text": second, "alternative": first}]
-            assert snapshot(db, "s", False) == {"received": 1, "published": 0, "groups": []}
+            assert snapshot(db, "s", False) == {"published": 0, "groups": []}
 
 
 def test_preserve_numbers_without_manual_language_selection():
@@ -46,7 +46,8 @@ def test_one_failed_decoder_does_not_trigger_cloud(monkeypatch):
     for first in [unavailable, lambda _: "  ", lambda _: "Saya, " * 100]:
         pair = RojakWhisper(first, lambda _: "Boleh check harga tak?")
         result = agora.AgoraTranscriber(["event"], pair)("event", b"clip")
-        assert result == Drafts("Boleh check harga tak?", None)
+        assert result == Drafts("Boleh check harga tak?", None, missing="primary")
+        assert RojakWhisper(lambda _: "OK", first)(b"clip") == Drafts("OK", None, missing="alternate")
 
 
 def test_both_local_failures_obey_agora_opt_in(monkeypatch):

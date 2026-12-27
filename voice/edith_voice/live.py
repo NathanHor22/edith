@@ -69,7 +69,7 @@ def snapshot(db, sid, moderate, *, speaker=False):
     # Frequent questions first, latest submission first on ties.
     groups.reverse()
     groups.sort(key=lambda group: -group["count"])
-    data = {"received": len(rows), "published": counts["approved"], "groups": groups}
+    data = {"published": counts["approved"], "groups": groups}
     if moderate:
         waiting = []
         for row in rows:
@@ -79,7 +79,7 @@ def snapshot(db, sid, moderate, *, speaker=False):
                     waiting[-1]["alternative"] = row["alternative"]
                 if len(waiting) == 20:
                     break
-        data.update(transcribing=counts["queued"] + counts["working"], pending=counts["review"],
+        data.update(received=len(rows), transcribing=counts["queued"] + counts["working"], pending=counts["review"],
                     unavailable=counts["failed"] + counts["expired"], queue=waiting)
     return data
 

@@ -56,7 +56,7 @@ class PilotVoiceStore(VoiceStore):
                     SELECT 1 FROM venue.assignments a
                     WHERE a.event_id = main.devices.event
                       AND a.assignment_id = main.devices.device
-                      AND a.status = 'active' AND a.credential_expires_at > ?
+                      AND a.status = 'active' AND CAST(a.credential_expires_at AS INTEGER) > ?
                 )
             """, (self.clock(),))
             conn.execute("""
@@ -73,7 +73,7 @@ class PilotVoiceStore(VoiceStore):
         with self.transaction(write=True) as conn:
             current = conn.execute("""
                 SELECT 1 FROM venue.assignments WHERE event_id = ? AND assignment_id = ?
-                  AND status = 'active' AND credential_expires_at > ?
+                  AND status = 'active' AND CAST(credential_expires_at AS INTEGER) > ?
             """, (event, device, self.clock())).fetchone()
             if current is None:
                 raise ApiError(409, "assignment_not_active", "voice requires an active assignment")
@@ -95,13 +95,15 @@ def voice_credentials(settings: Settings, store: PilotVoiceStore) -> APIRouter:
         conn: sqlite3.Connection = Depends(get_conn),
     ) -> dict:
         assignment = get_assignment(conn, principal.event_id, assignment_id)
-        if assignment["status"] != "active" or assignment["credential_expires_at"] <= store.clock():
+        # The signed badge package exposes whole seconds, including on a real
+        # clock that has a fractional issue time.
+        expires = int(assignment["credential_expires_at"])
+        if assignment["status"] != "active" or expires <= store.clock():
             raise ApiError(409, "assignment_not_active", "voice requires an active assignment")
 
         event = principal.event_id
         # Purpose-separated credentials cannot authenticate against venue receipt routes.
         token = "edv_" + mac_hex(settings.master_secret, f"edith-pilot-voice-v1\n{event}\n{assignment_id}".encode())
-        expires = assignment["credential_expires_at"]
         store.register_device(event, assignment_id, token, expires)
         response.headers["Cache-Control"] = "no-store"
         return {"event_id": event, "device": assignment_id, "token": token, "expires": expires}
@@ -109,7 +111,7 @@ def voice_credentials(settings: Settings, store: PilotVoiceStore) -> APIRouter:
     return router
 
 
-def create_app(settings: Settings, voice_path: Path, *, clock=time.time) -> FastAPI:
+def create_app(settings: Settings, voice_path: Path, *, clock=time.time, screen_token=None) -> FastAPI:
     settings = replace(settings, cloud_export_url=None, cloud_export_token=None)
     venue_path = Path(settings.database_path).resolve()
 
@@ -118,6 +120,7 @@ def create_app(settings: Settings, voice_path: Path, *, clock=time.time) -> Fast
         # Migrate venue first, then let the voice store attach the existing DB.
         venue = create_venue(settings, clock=clock)
         store = PilotVoiceStore(voice_path, venue_path, clock=clock)
+        app.state.voice_store = store
         start = len(app.routes)
         try:
             venue.include_router(voice_credentials(settings, store))
@@ -132,12 +135,13 @@ def create_app(settings: Settings, voice_path: Path, *, clock=time.time) -> Fast
                         return False
                 return True
 
-            voice = create_voice(store, staff_authorize=staff_authorize)
+            voice = create_voice(store, staff_authorize=staff_authorize, screen_token=screen_token)
             app.mount("/venue", venue)
             app.mount("/voice", voice)
             yield
         finally:
             del app.routes[start:]
+            del app.state.voice_store
             store.close()
 
     return FastAPI(title="Edith local pilot", lifespan=lifespan)

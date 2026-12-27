@@ -14,6 +14,9 @@ two-party and event workflows run with synthetic attendees on a laptop. One spok
 question reached local moderation from the physical badge over USB.
 
 **One badge first.** Run the [USB check and local voice trial](firmware/edith/question/README.md#one-badge-voice-check).
+The [HTTPS rehearsal](pilot/README.md#one-badge-https-rehearsal) runs the compiled
+badge receipt client through check-in, upload, local speech recognition and
+three dashboard views on a laptop. A real Wi-Fi run is still pending.
 Local Whisper goes first. [Agora fallback](voice/AGORA.md) requires event opt-in.
 The [live dashboard](voice/README.md#live-dashboard) separates private moderation from the projector.
 The [rojak trial](voice/bench/ROJAK.md) checks Malay, English and Mandarin switches.

@@ -1,0 +1,221 @@
+"""Bring up one disposable Edith session, with separate badge and desk sockets."""
+from __future__ import annotations
+
+import argparse
+import os
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import closing, contextmanager, nullcontext
+from pathlib import Path
+
+import httpx
+
+from edith_venue.config import Settings
+from edith_voice.rojak import Drafts
+from edith_voice.worker import load_model, model_arguments, work_one
+from pilot.launcher import create_app
+from pilot.link import LOCAL, check_address, serve
+from pilot.replay import replay, sample
+
+EVENT = "one-badge"
+PROVISION = Path(__file__).resolve().parents[1] / "firmware/edith/venue_link/provision.py"
+
+
+def bearer(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def check_in(desk, admin):
+    """Use the real event, assignment and voice APIs with a disposable test identity."""
+    def post(path, token, body=None):
+        result = desk.post(path, headers=bearer(token), json=body)
+        result.raise_for_status()
+        return result.json()
+
+    root = "/venue/v1/events"
+    staff = post(root, admin, {"event_id": EVENT, "name": "Edith rehearsal"})["operator_token"]
+    event = f"{root}/{EVENT}"
+    post(event + "/roster/import", staff, {
+        "operation_id": "import-roster",
+        "csv": "external_id,name,delivery_email\npilot,Pilot Guest,guest@example.test\n",
+    })
+    assignment = post(event + "/assignments", staff, {
+        "operation_id": "issue-badge", "registrant_id": "pilot", "device_id": "test-unit",
+    })["package"]["assignment_id"]
+    credential = post(f"{event}/assignments/{assignment}/voice", staff)
+    session = post(f"/voice/v1/events/{EVENT}/sessions", staff, {
+        "room": "Studio", "operation": "opening", "window_seconds": 600,
+    })
+    return staff, credential, session
+
+
+def provision(link, directory, credential, session, port):
+    """Only the physical mode may use USB or the Wi-Fi credentials."""
+    if link.host == LOCAL or not port or session["deadline"] - time.time() < 360:
+        raise ValueError("live mode needs a reachable address, a serial port and a fresh session")
+    certificate = directory / "badge-ca.pem"
+    certificate.write_bytes(link.ca)
+    env = {**os.environ, "EDITH_VOICE_TOKEN": credential["token"]}
+    subprocess.run([
+        sys.executable, "-B", str(PROVISION), "--port", port, "provision", "--opt-in",
+        "--session", session["id"], "--device", credential["device"], "--host", link.host,
+        "--https-port", str(link.port), "--ca-file", str(certificate), "--ttl", "360", "--live",
+    ], env=env, check=True, timeout=45)
+
+
+@contextmanager
+def panels(url, sid, staff, screen, *, physical):
+    from playwright.sync_api import sync_playwright
+
+    if not url.startswith("http://127.0.0.1:"):
+        raise ValueError("staff sign-in requires the local desk")
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(
+            channel="msedge" if sys.platform == "win32" else None, headless=not physical,
+            args=["--disable-background-networking"],
+            env={k: v for k, v in os.environ.items() if not k.startswith(("EDITH_", "AGORA_", "OPENAI_"))},
+        )
+        try:
+            pages = []
+            for role in ("stage", "speaker", "moderator"):
+                page = browser.new_page(service_workers="block", permissions=[])
+                page.goto(f"{url}/voice/live#{sid}")
+                page.select_option("#mode", role)
+                page.fill("#key", screen if role == "stage" else staff)
+                page.click("#enter")
+                page.wait_for_selector('#status[data-state="live"]', timeout=10000)
+                pages.append(page)
+            yield pages
+        finally:
+            browser.close()
+
+
+def decode_one(store, model, *, synthetic):
+    # A single trial shares the app's in-memory voice database. No second
+    # connection or background worker can hide a failed decode.
+    missing = None
+
+    def read(audio):
+        nonlocal missing
+        result = model(audio)
+        if isinstance(result, Drafts):
+            missing = result.missing
+            status = f"{missing} missing" if missing else "differ" if result.alternative else "agree"
+            print(f"Local readers {status}.", flush=True)
+        return result
+
+    until = time.monotonic() + (5 if synthetic else 420)
+    while not work_one(store, read, max_attempts=1):
+        if time.monotonic() >= until:
+            raise TimeoutError("No badge upload received before the trial ended")
+        time.sleep(0.05)
+    with store.transaction() as db:
+        row = db.execute("SELECT state FROM questions").fetchone()
+    if row["state"] == "failed":
+        raise RuntimeError("Local transcription failed")
+    if synthetic and missing:
+        raise RuntimeError(f"Paired rehearsal incomplete: {missing} reader returned no usable text")
+
+
+def rehearse(link, session, credential, library, audio):
+    identity = {**bearer(credential["token"]), "X-Device": credential["device"]}
+    with httpx.Client(base_url=link.badge, verify=link.client_context(), trust_env=False, timeout=4) as client:
+        methods = replay(library, client, identity, session["id"], audio)
+        if methods != ["POST", "PUT", "POST"]:
+            raise RuntimeError("lost receipt did not recover on the second permit request")
+
+
+def check_screens(pages, store, *, synthetic, began):
+    stage, speaker, moderator = pages
+    editor = moderator.locator("#queue textarea").first
+    editor.wait_for(timeout=10000)
+    ready = time.time()
+    speaker.locator(".question span").first.wait_for(timeout=5000)
+    text = editor.input_value()
+    if not text.strip() or speaker.locator(".question span").all_text_contents() != [text]:
+        raise RuntimeError("private views disagree")
+    if stage.locator(".question, #queue textarea").count():
+        raise RuntimeError("projector showed an unapproved question")
+    with store.transaction() as db:
+        questions = db.execute("SELECT received,attempts,state FROM questions").fetchall()
+    if len(questions) != 1 or questions[0]["state"] != "review" or questions[0]["attempts"] != 1:
+        raise RuntimeError("expected one receipt and one completed local decode")
+    print(f"One receipt. Moderator and speaker agree. Receipt to review {ready-questions[0]['received']:.2f}s.",
+          flush=True)
+    if synthetic:
+        moderator.click('[data-decision="approve"]')
+    else:
+        print("Review the draft on the laptop. Publish or dismiss it there.", flush=True)
+        editor.wait_for(state="detached", timeout=180000)
+        with store.transaction() as db:
+            row = db.execute("SELECT state, approved_text FROM questions").fetchone()
+        if row["state"] == "rejected":
+            print("Dismissed. The question was kept off the projector.")
+            return
+        text = row["approved_text"]
+    stage.locator(".question span").first.wait_for(timeout=5000)
+    if stage.locator(".question span").all_text_contents() != [text]:
+        raise RuntimeError("expected the approved wording once on the projector")
+    if synthetic:
+        print(f"Synthetic HTTPS submission to projector {time.time()-began:.2f}s with immediate approval.")
+    else:
+        print("Published. The temporary rehearsal closes in 30 seconds.", flush=True)
+        stage.wait_for_timeout(30000)
+
+
+def run(args):
+    physical = args.live_usb is not None
+    audio = None if physical else sample(args.synthetic_wav)
+    model = load_model(args)
+    with (closing(model) if hasattr(model, "close") else nullcontext(),
+          tempfile.TemporaryDirectory(prefix="edith-trial-") as temp):
+        directory = Path(temp)
+        settings = Settings(database_path=str(directory / "venue.db"), master_secret=secrets.token_bytes(32),
+                            admin_token=secrets.token_urlsafe(32), credential_ttl_seconds=900)
+        screen = secrets.token_urlsafe(32)
+        app = create_app(settings, Path(":memory:"), screen_token={EVENT: screen})
+        with (serve(app, args.badge_ip or LOCAL, badge_port=args.badge_port) as link,
+              httpx.Client(base_url=link.desk, trust_env=False) as desk):
+            staff, credential, session = check_in(desk, settings.admin_token)
+            store = app.state.voice_store
+            with panels(link.desk, session["id"], staff, screen, physical=physical) as pages:
+                began = time.time()
+                if physical:
+                    provision(link, directory, credential, session, args.live_usb)
+                else:
+                    rehearse(link, session, credential, args.protocol, audio)
+                decode_one(store, model, synthetic=not physical)
+                check_screens(pages, store, synthetic=not physical, began=began)
+
+
+def arguments(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    model_arguments(parser)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--synthetic-wav", type=Path, help="run on loopback with a local synthetic fixture")
+    mode.add_argument("--live-usb", help="provision and arm a consenting live badge on this serial port")
+    parser.add_argument("--protocol", type=Path, help="trusted host build of venue_protocol for synthetic mode")
+    parser.add_argument("--badge-ip", help="laptop private IPv4 address, only for live mode")
+    parser.add_argument("--badge-port", type=int, default=0, help="0 selects a temporary HTTPS port")
+    args = parser.parse_args(argv)
+    if not 0 <= args.badge_port <= 65535:
+        parser.error("invalid HTTPS port")
+    if args.live_usb is not None:
+        if not args.live_usb or not args.badge_ip or args.badge_ip == LOCAL or args.protocol:
+            parser.error("physical trial needs a USB port and --badge-ip, without --protocol")
+        try:
+            check_address(args.badge_ip)
+        except ValueError as error:
+            parser.error(str(error))
+        if not all(os.environ.get(name) for name in ("EDITH_WIFI_SSID", "EDITH_WIFI_PASSPHRASE")):
+            parser.error("supply the SSID and passphrase in the operator environment")
+    elif args.badge_ip is not None or not args.protocol:
+        parser.error("synthetic rehearsal needs --protocol and uses loopback only")
+    return args
+
+
+if __name__ == "__main__":
+    run(arguments())

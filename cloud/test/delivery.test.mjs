@@ -92,7 +92,7 @@ test("venue replay survives producer outage and produces isolated test inboxes",
 
   const conflict = { ...exported, recipients: [] };
   assert.equal((await finalise(conflict)).status, 409);
-  const replay = await finalise({ ...exported, recipients: [...exported.recipients].reverse() });
+  const replay = await finalise({ ...exported, recipients: exported.recipients.toReversed() });
   assert.equal(replay.status, 202);
   assert.equal((await replay.json()).replay, true);
 

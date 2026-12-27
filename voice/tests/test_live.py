@@ -100,6 +100,21 @@ def enqueue(store, sid, count=1):
                        (sid, f"private-badge-{i}", b"private-audio", i))
 
 
+def test_projection_keeps_distinct_amounts_and_technical_terms(venue):
+    client, worker = venue
+    sid = open_room(client)
+    texts = ["Cost -5?", "Cost 5?", "Cost .5?", "Cost  5！", "Use C++?", "Use C#?", "Use C?"]
+    enqueue(worker, sid, len(texts))
+    for i, text in enumerate(texts):
+        assert work_one(worker, lambda _: text)
+        body = {"device": f"private-badge-{i}", "operation": f"approve-{i}", "decision": "approve"}
+        client.post(f"/v1/sessions/{sid}/questions/q1/review", headers=STAFF, json=body).raise_for_status()
+    with worker.transaction() as db:
+        groups = snapshot(db, sid, False)["groups"]
+    assert {row["text"]: row["count"] for row in groups} == {
+        "Cost -5?": 1, "Cost 5?": 2, "Cost .5?": 1, "Use C++?": 1, "Use C#?": 1, "Use C?": 1}
+
+
 def test_stage_counters_private_queue_and_resync(venue):
     client, worker = venue
     sid = open_room(client)
@@ -113,15 +128,15 @@ def test_stage_counters_private_queue_and_resync(venue):
 
         def stage():
             line = next(public)
-            assert "private" not in line and "queue" not in line
+            assert "private" not in line and "queue" not in line and "received" not in line
             return json.loads(line)
 
         first = stage()
-        assert first["type"] == "snapshot" and first["groups"] == [] and first["received"] == 0
+        assert first["type"] == "snapshot" and first["groups"] == [] and first["published"] == 0
         assert json.loads(next(private))["queue"] == []
         enqueue(worker, sid, 2)
-        assert stage()["received"] == 2
-        assert json.loads(next(private))["transcribing"] == 2
+        queued = json.loads(next(private))
+        assert queued["received"] == queued["transcribing"] == 2
         assert work_one(worker, lambda _: "private first draft")
         result = json.loads(next(private))
         assert result["queue"] == [{"device": "private-badge-0", "id": "q1", "text": "private first draft"}]
@@ -137,7 +152,7 @@ def test_stage_counters_private_queue_and_resync(venue):
     with client.stream("GET", url, headers=VIEW) as projection:
         updates = projection.iter_lines()
         first = json.loads(next(updates))
-        assert first["type"] == "snapshot" and first["received"] == first["published"] == 2
+        assert first["type"] == "snapshot" and "received" not in first and first["published"] == 2
         assert first["groups"] == [{"text": "Approved question", "count": 2}]
         body = {"device": "private-badge-0", "operation": "unpublish", "decision": "reject"}
         assert client.post(f"/v1/sessions/{sid}/questions/q1/review", headers=STAFF, json=body).is_success
@@ -173,7 +188,7 @@ def test_bounded_moderator_window_and_independent_session(venue):
         db.execute("UPDATE questions SET state='review', transcript='draft' WHERE session=?", (sid,))
         result = snapshot(db, sid, True)
         assert result["pending"] == 23 and len(result["queue"]) == 20
-        assert snapshot(db, sid, False) == {"groups": [], "published": 0, "received": 23}
+        assert snapshot(db, sid, False) == {"groups": [], "published": 0}
         assert snapshot(db, "other", True)["pending"] == 0
 
 
@@ -235,7 +250,9 @@ def test_browser_publication_and_reconnect(venue, tmp_path):
         stage.click("#enter")
         expect(stage.locator("#display")).to_be_visible()
         enqueue(worker, sid, 2)
-        expect(stage.locator("#received")).to_have_text("2")
+        expect(staff.locator("#received")).to_have_text("2")
+        expect(stage.locator("#received")).to_be_hidden()
+        expect(stage.locator("#approved")).to_have_text("0")
         data = io.BytesIO()
         with wave.open(data, "wb") as wav:
             wav.setparams((1, 2, 16000, 0, "NONE", ""))
@@ -275,6 +292,7 @@ def test_browser_publication_and_reconnect(venue, tmp_path):
         expect(staff.locator("#pending")).to_have_text("1")
         staff.get_by_text("Dismiss", exact=True).click()
         expect(staff.locator("#pending")).to_have_text("0")
+        expect(stage.locator("#approved")).to_have_text("1")
         # Each view consumes its own stream. Wait for the lectern to see
         # the dismissal before resolving a single-element text locator.
         expect(speaker.locator(".question")).to_have_count(1)

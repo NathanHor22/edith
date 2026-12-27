@@ -40,7 +40,7 @@ sign-ins. Do not project the moderator view.
 3. Open **Open projector** on the presentation screen or use the same session ID
    in **Projector · approved only**. The link contains the session ID only.
    Sign in with the screen token. A page reload requires the token again.
-4. The count changes as the venue commits each valid recording. The moderator
+4. The private receipt count changes as the venue commits each valid recording. The moderator
    sees how many are transcribing and can edit, publish or dismiss a draft.
    The queue shows the first 20 waiting questions and the total still pending.
    Only approved wording and counts reach the projector. The most frequent
@@ -75,10 +75,10 @@ Badge requests and the control handshake use `Authorization: Bearer <device toke
 | `PUT /v1/questions/{id}/audio` | Raw body plus `X-Session`, `X-Permit`, and lowercase `X-SHA256`. A valid receipt means the bytes are durable. Replaying the same bytes with the same device, session and question returns the same receipt after expiry, within retention. Changed content conflicts. |
 | `GET /v1/events/{event}/moderation` | Staff sees private queue states, transcripts and receipt metadata. |
 | `GET /v1/sessions/{sid}/questions/{device}/{id}/audio` | Staff can review the original until audio retention expires. |
-| `POST /v1/sessions/{sid}/questions/{id}/review` | Staff sends `operation`, `device` and `decision` (approve or reject). Optional `text` edits the transcript and optional `group` merges related questions. Without a group, equivalent text after Unicode, case, whitespace and punctuation normalization groups automatically. |
+| `POST /v1/sessions/{sid}/questions/{id}/review` | Staff sends `operation`, `device` and `decision` (approve or reject). Optional `text` edits the transcript and optional `group` merges related questions. Automatic grouping uses Unicode NFC, folds case and whitespace and ignores trailing `. ! ? 。 ？ ！`. It preserves internal punctuation, signs and technical terms such as C++ and C#. |
 | `GET /v1/sessions/{sid}/questions/{device}/{id}/suggestion` | Staff can inspect a semantic group suggestion for a question awaiting review. Requires an injected local embedding callable. |
 | `GET /v1/sessions/{sid}/dashboard` | Staff can poll representative approved questions with exact counts as moderation progresses. An idempotent moderation retry cannot increase a count. |
-| `GET /v1/sessions/{sid}/live` | Authenticated newline-delimited JSON. Default `view=stage` returns the total received, published count, approved groups and timing. Staff-only `view=moderator` adds private drafts and queue counts. Staff-only `view=speaker` sends a private `feed` of draft and approved text, with approval status. Replace fields as they arrive. A snapshot resets all state and a closed frame ends access. |
+| `GET /v1/sessions/{sid}/live` | Authenticated newline-delimited JSON. Default `view=stage` returns published count, approved groups and timing. Staff-only `view=moderator` adds the received total, private drafts and queue counts. Staff-only `view=speaker` sends the received total and a private `feed` of draft and approved text, with approval status. Replace fields as they arrive. A snapshot resets all state and a closed frame ends access. |
 
 The scheduler has one 25-permit cap across all sessions and rooms in the database. Permits expire in at most 12 seconds. Bodies are streamed to a temporary file with a size and timeout bound. The server accepts canonical 16 kHz PCM mono WAV (16-bit, at most 20 seconds), and with the `opus` extra it accepts single-stream mono Ogg Opus declared as captured at 16 kHz and decoded to verify duration. Compressed input is additionally checked for page bounds, sequence and checksums.
 

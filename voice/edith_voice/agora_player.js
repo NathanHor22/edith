@@ -43,7 +43,7 @@
       source.connect(destination);
       await context.resume();
       await new Promise((resolve) => {
-        source.onended = resolve;
+        source.addEventListener("ended", resolve, { once: true });
         source.start(context.currentTime + 0.3);
       });
       return samples.length;

@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from .grouping import suggest_group
 from .live import approved_groups, install_pages, stream
 from .opus import validate_opus
+from .rojak import key as wording_key
 from .store import receipt, shard_for
 from .writes import BadgeWrites
 
@@ -325,7 +326,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             if body.decision == "approve" and not text:
                 raise HTTPException(422, "approved question requires text")
             state = "approved" if body.decision == "approve" else "rejected"
-            normalized = " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", text).casefold()))
+            normalized = wording_key(unicodedata.normalize("NFC", text))
             key = normalized or f"{body.device}/{question}"
             group = body.group or "q_" + hashlib.sha256(key.encode()).hexdigest()
             db.execute("""UPDATE questions SET state=?,approved_text=?,group_id=?

@@ -56,14 +56,90 @@ $env:EDITH_PROTOCOL_LIBRARY = (Resolve-Path firmware\edith\venue_link\.host-buil
 uv --directory pilot run --locked pytest -q
 ```
 
-The optional fourth test runs the compiled C client against the mounted pilot,
-discards the first successful upload response, then checks that the repeated
-permit recovers the receipt. Two approvals of the same operation must produce
-one visible question. The network adapter runs in process. No radio is needed.
+The optional protocol tests run the compiled C client against the mounted pilot.
+They drop an acknowledgement after commit, interrupt an upload before commit
+and simulate a 429 with a one-second retry instruction. Each case must yield
+one receipt. Two approvals of the same operation must produce one visible
+question. One adapter runs in process and another uses a real TLS socket on
+loopback. No radio is needed.
 
 For real local inference, also set `EDITH_SYNTHETIC_WAV` to an absolute path to
 a synthetic 16 kHz mono PCM16 test question of at most 20 seconds and
 `EDITH_LOCAL_MODEL` to a local Faster-Whisper model directory. Run the same
-command with `--with faster-whisper` before `pytest`. Without these two variables
+command with `--extra trial` before `pytest`. Without these two variables
 the test uses a generated WAV and a fixed transcript. The temporary SQLite
 database contains the supplied audio, so use synthetic material only.
+
+## One-badge HTTPS rehearsal
+
+Run from the repository root. This short-lived trial creates its own check-in,
+assignment, local databases and certificate authority. Each run uses one
+synthetic guest. It needs no ticketing account, venue credentials, Redis,
+external speech service or cloud delivery. Stage the [local readers](../voice/bench/ASR.md#local-worker-and-load-test)
+and the compiled client above first. Windows uses the installed Edge browser.
+Other hosts require Playwright Chromium and their own host protocol library.
+
+```powershell
+$env:HF_HUB_OFFLINE = '1'
+$env:OMP_NUM_THREADS = '1'
+$env:OPENBLAS_NUM_THREADS = '1'
+$reader = @('--model', 'C:/models/malaysian', '--transducer', 'C:/models/scicom-v6',
+            '--device', 'cuda', '--workers', '4', '--batch-size', '4', '--cpu-slots', '1')
+uv --project pilot run --locked --extra trial python -m pilot.trial @reader --protocol $env:EDITH_PROTOCOL_LIBRARY --synthetic-wav C:/fixtures/mixed/9.wav
+```
+
+Synthetic mode never opens a serial port or listens on a LAN interface.
+Use a trusted local build of the native library. The test posts a permit
+request and sends PCM over HTTPS, drops the acknowledgement and gets the
+original receipt on retry. It checks for a single decode, matching speaker
+and moderator drafts, a blank projector before approval and exactly one
+approved question afterwards. Only synthetic mode clicks Publish automatically.
+The trial reports timings without printing the transcript. With two readers,
+the synthetic check also requires usable text from both. In a physical trial
+a missing reader triggers a warning and the remaining draft stays available
+for manual review. A reported disagreement means the operator should listen.
+
+With an RTX 3060, synthetic fixtures 1 and 9 from the
+[mixed set](../voice/bench/rojak-references.txt) took 1.91 and 1.79 seconds
+from submission to matching projector text. Fixture 10 failed the paired
+check because the primary returned no usable text. These are single-question
+trials. The replay waits a full second after the lost acknowledgement
+(the upper end of badge jitter) before recovering the receipt and starting
+both readers. The slower reader determines when review can begin. Timings
+exclude speech capture, model loading, Wi-Fi and human moderation. Check
+[phrase retention](../voice/bench/ASR.md) separately from delivery.
+
+## Physical trial
+
+Use the compact [live firmware](../firmware/edith/question/README.md#opt-in-live-pilot)
+and a trusted network where the badge can reach the laptop. Keep the serial
+port free, including from the battery observer. The listener accepts a
+specific private IPv4 address on the laptop. Choose a reachable port.
+The pilot does not modify firewall rules, system trust or the badge firmware.
+Windows may block incoming connections. The first physical run still needs
+to verify network reachability, badge clock and TLS certificate acceptance.
+Supply `EDITH_WIFI_SSID` and `EDITH_WIFI_PASSPHRASE` in the operator's private
+environment. Never place them in command arguments or commit them.
+
+Using the same reader settings, substitute the actual IP and port names.
+
+```powershell
+uv --project pilot run --locked --extra trial python -m pilot.trial @reader --badge-ip 192.168.1.20 --badge-port 9443 --live-usb COM_NUMBER
+```
+
+This command explicitly provisions and arms one badge over USB. It starts
+the local models and dashboard before arming. The HTTPS listener accepts only
+the permit and audio upload routes under `/voice`. The separate operator
+listener stays on loopback. The speaker and moderator use staff access.
+Only the stage window uses the projector credential. Keep staff windows
+off audience screens.
+
+Press **+** to begin. A second **+**, the silence detector or 20 seconds
+finishes and sends a usable question. **−** cancels during capture.
+After a receipt, check the private wording, edit if necessary and publish
+or dismiss. The windows close 30 seconds after publication. The disposable
+trial stores speech, transcripts and review decisions in memory only. A crash
+loses them even after a receipt. Use the persistent launcher for venue data.
+On normal exit the test roster database and TLS files are removed. Badge credentials
+expire in RAM. If the trial is interrupted, wait for expiry or clear the
+badge using the [provisioning tool](../firmware/edith/venue_link/README.md).

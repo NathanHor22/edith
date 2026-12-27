@@ -1,6 +1,8 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, "0");
+const draftKey = item => JSON.stringify([item.device, item.id]);
 const fields = ["received", "published", "pending", "transcribing"];
 const drafts = new Map();
 let current;
@@ -32,7 +34,7 @@ async function listen(session, item, element, button) {
     if (playback !== request) return;
     request.source = URL.createObjectURL(blob);
     audio.src = request.source;
-    audio.onended = () => { if (playback === request) stopAudio(); };
+    audio.addEventListener("ended", () => { if (playback === request) stopAudio(); }, {once: true});
     await audio.play();
   } catch {
     if (playback !== request) return;
@@ -85,11 +87,10 @@ function tick() {
   const now = frame.now + (performance.now() - current.sync) / 1000;
   const open = now < frame.deadline;
   const remaining = Math.max(0, Math.ceil((open ? frame.deadline : frame.finish) - now));
-  const pad = n => String(n).padStart(2, "0");
   $("clock").textContent = pad(Math.floor(remaining / 60)) + ":" + pad(remaining % 60);
   $("phase").textContent = open ? "Q&A open" : remaining ? "Uploading" : "Q&A closed";
   $("prompt").textContent = current.view === "speaker" ? "Waiting for questions." :
-    open && !frame.received ? "Ask a question on your badge." :
+    open && !frame.published ? "Ask a question on your badge." :
     "Waiting for the first published question.";
 }
 
@@ -151,9 +152,7 @@ function buildDraft(session, item) {
 }
 
 function showDrafts(session, queue) {
-  const active = new Set();
-  const key = item => JSON.stringify([item.device, item.id]);
-  for (const item of queue) active.add(key(item));
+  const active = new Set(queue.map(draftKey));
   for (const [id, element] of drafts) {
     if (active.has(id)) continue;
     if (playback?.element === element) stopAudio();
@@ -162,7 +161,7 @@ function showDrafts(session, queue) {
   }
   // Reuse existing inputs so an arriving transcript cannot erase an edit.
   queue.forEach((item, index) => {
-    const id = key(item);
+    const id = draftKey(item);
     if (!drafts.has(id)) drafts.set(id, buildDraft(session, item));
     const entry = drafts.get(id);
     const next = $("queue").children[index];
@@ -197,12 +196,15 @@ function render(session, frame) {
     $("link").href = "live#" + session.id;
     $("room").textContent = frame.room;
     $("heading").textContent = session.view === "speaker" ? "Private · includes unreviewed drafts" : "Audience questions";
-    $("published").hidden = session.view === "speaker";
+    $("inbox").hidden = session.view === "stage";
+    $("publicTotal").hidden = session.view !== "stage";
+    $("published").hidden = !session.moderate;
     $("display").hidden = false;
   }
   Object.assign(session.frame, frame);
   session.sync = performance.now();
   statusLine("Live", "live");
+  if (session.view === "stage") $("approved").textContent = session.frame.published;
   fields.forEach(id => {
     if (id in frame) $(id).textContent = frame[id];
   });

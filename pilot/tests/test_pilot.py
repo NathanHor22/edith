@@ -91,6 +91,22 @@ def clip():
     return buffer.getvalue()
 
 
+def test_voice_stops_at_signed_expiry_with_fractional_clock(rig):
+    client, admin, clock = rig
+    clock[0] += 0.875
+    operator, badge = new_event(client, admin, "fraction", "unit-1")
+    identity = provision(client, operator, badge)
+    path = assignment_path(badge) + "/voice"
+    assert client.post(path, headers=operator).json()["expires"] == badge["expires_at"]
+    clock[0] = badge["expires_at"] - 0.1
+    sid = session(client, "fraction", operator)
+    permits = f"/voice/v1/sessions/{sid}/permits"
+    assert client.post(permits, headers=identity, json={"question": "q"}).status_code == 200
+    clock[0] = badge["expires_at"]
+    assert client.post(permits, headers=identity, json={"question": "q"}).status_code == 401
+    assert client.post(path, headers=operator).status_code == 409
+
+
 def test_check_in_upload_return_and_isolation(rig):
     client, admin, _clock = rig
     operator, badge = new_event(client, admin, "pilot-one", "board-1")

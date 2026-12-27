@@ -72,7 +72,7 @@ def test_parallel_decoders_are_independent_and_keep_clip_ownership():
         raise ValueError("CPU decoder failed")
 
     with closing(RojakWhisper(str, broken, parallel_slots=1)) as pair:
-        assert pair("original") == Drafts("original", None)
+        assert pair("original") == Drafts("original", None, missing="alternate")
 
     with closing(RojakWhisper(str, lambda n: f"second {n}", parallel_slots=2)) as pair:
         with ThreadPoolExecutor(8) as pool:

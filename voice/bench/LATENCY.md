@@ -21,8 +21,8 @@ background.
    Keep this view off the projector. Although the view has no editing controls,
    the credential is a staff credential. Do not distribute it to attendees.
 4. Put **Projector · approved only** on the public screen with the separate
-   screen credential. The audience sees receipt counts, then approved
-   wording. Nobody needs to wait for every clip to finish.
+   screen credential. The audience sees approved wording and published
+   counts. Incoming receipt counts stay on the private screens.
 5. The optional [live badge mode](../../firmware/edith/question/README.md)
    accepts a five-minute interval for starting a recording. Its timer starts
    on the badge separately from the server. For a one-badge pilot allow at
