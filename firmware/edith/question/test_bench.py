@@ -240,7 +240,7 @@ def test_local_trial_does_not_invent_an_empty_transcript():
 
 
 @pytest.mark.parametrize("online", [True, False])
-def test_agora_bench_uses_one_submission_and_never_labels_fallback_as_agora(monkeypatch, online):
+def test_whisper_first_uses_one_submission_and_labels_fallback(monkeypatch, online):
     from edith_voice import agora
 
     calls = []
@@ -249,23 +249,21 @@ def test_agora_bench_uses_one_submission_and_never_labels_fallback_as_agora(monk
 
     def recognize(config, data):
         calls.append(("online", data))
-        if not online:
-            raise agora.AgoraError("unavailable")
         return "Hosted test result"
 
     def offline(data):
         calls.append(("local", data))
-        return "Fallback test result"
+        return "" if online else "Local test result"
 
     monkeypatch.setattr(agora.AgoraConfig, "from_env", lambda: object())
     monkeypatch.setattr(agora, "recognize", recognize)
     provider = agora.AgoraTranscriber(["trial"], offline)
     run_trial(usb, offline, agora=provider, show_transcript=True, report=output.append, pause=lambda _: None)
-    assert calls == [("online", usb.data), ("local", usb.data)]
+    assert calls == [("local", usb.data)] + ([("online", usb.data)] if online else [])
     assert sum(cmd.startswith("Q ACK ") for cmd in usb.commands) == 1
     assert any("Agora heard" in msg for msg in output) == online
     assert any("Local Whisper heard" in msg for msg in output) != online
-    assert sum("Fallback test result" in msg for msg in output) == 1
+    assert sum("test result" in msg for msg in output) == 1
     assert usb.saved and usb.commands[-1].startswith("Q DISARM ")
 
 

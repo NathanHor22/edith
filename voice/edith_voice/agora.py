@@ -15,6 +15,7 @@ from array import array
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from threading import BoundedSemaphore, local
 
 from .agora_captions import CaptionCollector
 from .agora_rtc import media_bridge
@@ -191,15 +192,21 @@ def recognize(config, audio):
 
 
 class AgoraTranscriber:
-    """An explicitly enabled event gets one online attempt before local fallback."""
+    """An explicitly enabled event tries Whisper before any billable call."""
 
-    def __init__(self, opted_in_events, fallback):
+    def __init__(self, opted_in_events, primary):
         if isinstance(opted_in_events, str) or not opted_in_events or not all(opted_in_events):
             raise ValueError("explicit Agora event opt-in required")
         self.events = frozenset(opted_in_events)
-        self.config = AgoraConfig.from_env()
-        self.fallback = fallback
-        self.last_provider = None
+        self.primary = primary
+        # Only the single-clip bench reads this. Workers can share the adapter.
+        self._status = local()
+        # Keep a model outage from spawning a browser per GPU worker.
+        self._slots = BoundedSemaphore(2)
+
+    @property
+    def last_provider(self):
+        return getattr(self._status, "provider", None)
 
     def allows(self, event):
         return event in self.events
@@ -207,13 +214,26 @@ class AgoraTranscriber:
     def __call__(self, event, audio):
         if not self.allows(event):
             raise PermissionError("event has not enabled Agora")
+        self._status.provider = None
         try:
-            text = recognize(self.config, audio)
-        except AgoraError as error:
-            log.warning("Agora unavailable (%s). Using local Whisper.", error)
-            self.last_provider = "Local Whisper"
-            return self.fallback(audio)
-        self.last_provider = "Agora"
+            text = self.primary(audio)
+        except Exception:
+            # Do not log provider errors, which may contain private data.
+            text = None
+        if isinstance(text, str) and text.strip():
+            self._status.provider = "Local Whisper"
+            return text
+        # Resolve credentials only when needed. Bad configuration or an outage
+        # must never block a healthy local transcription.
+        if not self._slots.acquire(timeout=10):
+            raise AgoraError("fallback busy")
+        try:
+            text = recognize(AgoraConfig.from_env(), audio)
+        finally:
+            self._slots.release()
+        if not isinstance(text, str) or not text.strip():
+            raise AgoraError("no final words")
+        self._status.provider = "Agora"
         return text
 
 

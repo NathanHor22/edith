@@ -6,6 +6,8 @@ from threading import RLock
 from contextlib import contextmanager
 from pathlib import Path
 
+SHARDS = 5
+
 
 class VoiceStore:
     def __init__(self, path, *, lease_limit=25, clock=time.time):
@@ -98,8 +100,9 @@ def token_digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def shard_for(event, question):
-    return int(token_digest(f"{event}/{question}")[:8], 16) % 5
+def shard_for(event, session, device, question):
+    # Two badges may legitimately use the same local sequence number.
+    return int(token_digest(f"{event}/{session}/{device}/{question}")[:8], 16) % SHARDS
 
 
 def receipt(row):

@@ -1,19 +1,24 @@
 import io
 import os
 import secrets
-from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
+
+from .store import SHARDS, VoiceStore
+from .dispatch import mirror_pending as mirror_pending  # keep the original operator import
 
 
 class LocalWhisper:
-    def __init__(self, model_directory, *, device="cpu", compute_type="int8"):
+    def __init__(self, model_directory, *, device="cpu", compute_type=None, workers=1):
         from faster_whisper import WhisperModel
 
         model_directory = Path(model_directory)
         if not (model_directory / "model.bin").is_file():
             raise ValueError("provide a locally installed Faster-Whisper model directory")
-        self.model = WhisperModel(str(model_directory), device=device, compute_type=compute_type,
-                                  local_files_only=True)
+        precision = compute_type or ("float16" if device == "cuda" else "int8")
+        self.model = WhisperModel(str(model_directory), device=device, compute_type=precision,
+                                  num_workers=workers, local_files_only=True)
         # Decode a short silent clip to initialize the local model before serving.
         import wave
         sample = io.BytesIO()
@@ -27,23 +32,37 @@ class LocalWhisper:
         return " ".join(segment.text.strip() for segment in segments).strip()
 
 
-def work_one(store, transcribe, shard, *, hosted=None, work_timeout=180, max_attempts=3):
-    if shard not in range(5):
+def local_model(path, *, device, workers, batch_size):
+    if batch_size == 1:
+        if not 1 <= workers <= 8:
+            raise ValueError("use one to eight independent model workers")
+        return LocalWhisper(path, device=device, workers=workers)
+    if device != "cuda" or workers < batch_size:
+        raise ValueError("GPU batching requires CUDA and at least one worker per batch slot")
+    from .batching import BatchedWhisper
+    return BatchedWhisper(LocalWhisper(path, device=device), batch_size)
+
+
+def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, max_attempts=3):
+    """Claim from one shard or use the oldest eligible job across all shards."""
+    if shard is not None and shard not in range(SHARDS):
         raise ValueError("shard must be between 0 and 4")
     with store.transaction(write=True) as db:
         now = store.clock()
         db.execute("""UPDATE questions SET state='failed',work_token=NULL,work_until=NULL
-                      WHERE shard=? AND state='working' AND work_until<=? AND attempts>=?""",
-                   (shard, now, max_attempts))
+                      WHERE (? IS NULL OR shard=?) AND state='working' AND work_until<=? AND attempts>=?""",
+                   (shard, shard, now, max_attempts))
         item = db.execute("""
-            SELECT q.session,q.device,q.id,q.audio,q.attempts,s.event
+            SELECT q.rowid AS job,q.session,q.device,q.id,q.attempts,s.event
             FROM questions q JOIN sessions s ON s.id=q.session
-            WHERE q.shard=? AND q.audio IS NOT NULL
+            WHERE (? IS NULL OR q.shard=?) AND q.audio IS NOT NULL
               AND (q.state='queued' OR (q.state='working' AND q.work_until<=?))
             ORDER BY q.received,q.session,q.device,q.id LIMIT 1
-            """, (shard, now)).fetchone()
+            """, (shard, shard, now)).fetchone()
         if item is None:
             return False
+        # Fetch only the winning BLOB, never sort hundreds of audio payloads.
+        audio = db.execute("SELECT audio FROM questions WHERE rowid=?", (item["job"],)).fetchone()[0]
         key = (item["session"], item["device"], item["id"])
         token = secrets.token_urlsafe(18)
         db.execute("""UPDATE questions SET state='working',work_token=?,work_until=?,
@@ -52,9 +71,11 @@ def work_one(store, transcribe, shard, *, hosted=None, work_timeout=180, max_att
     try:
         event = item["event"]
         if hosted is not None and hosted.allows(event):
-            text = hosted(event, item["audio"])
+            text = hosted(event, audio)
         else:
-            text = transcribe(item["audio"])
+            text = transcribe(audio)
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("no words returned")
         transcript = text.strip()[:4000]
         state = "review"
     except Exception:
@@ -67,69 +88,81 @@ def work_one(store, transcribe, shard, *, hosted=None, work_timeout=180, max_att
     return True
 
 
-def mirror_pending(store, redis_client, prefix="edith-voice"):
-    """Rebuild the optional Redis notification streams from current SQLite work references."""
-    with store.transaction() as db:
-        rows = db.execute("""
-            SELECT session,device,id,shard FROM questions
-            WHERE state IN ('queued','working')
-            ORDER BY shard,received,session,device,id
-            """).fetchall()
-    counts = Counter()
-    for row in rows:
-        key = f"{prefix}:{row['shard']}"
-        reference = f"{row['session']}/{row['device']}/{row['id']}"
-        # Atomic seen key plus notification. SQLite remains authoritative after Redis loss.
-        with redis_client.pipeline() as pipeline:
-            for _ in range(3):
-                try:
-                    seen = f"{key}:seen:{reference}"
-                    pipeline.watch(seen)
-                    if pipeline.exists(seen):
-                        break
-                    pipeline.multi()
-                    pipeline.set(seen, "1", ex=86400)
-                    pipeline.xadd(key, {"reference": reference}, maxlen=10000)
-                    pipeline.execute()
-                    counts[row["shard"]] += 1
-                    break
-                except Exception as exc:
-                    from redis.exceptions import WatchError
-                    if not isinstance(exc, WatchError):
-                        raise
-    return dict(counts)
+def run_pool(store, local, *, hosted=None, workers=1, shard=None, stop=None, wake=None):
+    """Bound simultaneous decodes independently of the 25 upload permits."""
+    stop = stop or Event()
+    wake = wake or Event()
+
+    def drain():
+        while not stop.is_set():
+            if not work_one(store, local, shard, hosted=hosted):
+                wake.wait(0.5)
+                wake.clear()
+
+    def guarded():
+        try:
+            drain()
+        finally:
+            stop.set()
+            wake.set()
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        tasks = [pool.submit(guarded) for _ in range(workers)]
+        try:
+            while not stop.wait(0.5):
+                pass
+        except KeyboardInterrupt:
+            stop.set()
+            wake.set()
+        for task in tasks:
+            task.result()
 
 
 def run_worker():
     import argparse
-    import time
 
-    from .store import VoiceStore
-
-    parser = argparse.ArgumentParser(description="Run one local voice transcription worker")
+    parser = argparse.ArgumentParser(description="Run a venue voice worker pool")
     parser.add_argument("--model", required=True)
-    parser.add_argument("--shard", type=int, choices=range(5), required=True)
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    parser.add_argument("--workers", type=int, choices=range(1, 33), default=1)
+    parser.add_argument("--batch-size", type=int, choices=(1, 4, 8, 12, 16, 24, 32), default=1)
+    parser.add_argument("--shard", type=int, choices=range(SHARDS), help="limit this pool to one shard")
+    parser.add_argument("--redis", action="store_true", help="listen for work via EDITH_REDIS_URL")
     online = parser.add_mutually_exclusive_group()
     online.add_argument("--hosted-event", action="append", default=[])
     online.add_argument("--agora-event", action="append", default=[],
-                        help="use Agora with local fallback for this event ID")
+                        help="allow Agora fallback if Whisper fails for this event")
     parser.add_argument("--hosted-model", default="whisper-1")
     args = parser.parse_args()
+    try:
+        local = local_model(args.model, device=args.device, workers=args.workers, batch_size=args.batch_size)
+    except ValueError as error:
+        parser.error(str(error))
     hosted = None
     if args.hosted_event:
         from .hosted import HostedTranscriber
         hosted = HostedTranscriber(opted_in_events=args.hosted_event, model=args.hosted_model)
-    store = VoiceStore(os.environ["EDITH_VOICE_DB"])
-    local = LocalWhisper(args.model)
     if args.agora_event:
-        from .agora import AgoraError, AgoraTranscriber
-        try:
-            hosted = AgoraTranscriber(args.agora_event, local)
-        except AgoraError as error:
-            parser.error(str(error))
-    while True:
-        if not work_one(store, local, args.shard, hosted=hosted):
-            time.sleep(0.5)
+        from .agora import AgoraTranscriber
+        hosted = AgoraTranscriber(args.agora_event, local)
+    stop, wake = Event(), Event()
+    if args.redis:
+        from .dispatch import listen, redis_client
+        from threading import Thread
+        client = redis_client()
+        listener = Thread(target=listen, args=(client, wake, stop, args.shard), daemon=True)
+        listener.start()
+    store = VoiceStore(os.environ["EDITH_VOICE_DB"])
+    try:
+        run_pool(store, local, hosted=hosted, workers=args.workers, shard=args.shard, stop=stop, wake=wake)
+    finally:
+        stop.set()
+        if args.redis:
+            listener.join(6)
+            client.close()
+        if args.batch_size > 1:
+            local.close()
+        store.close()
 
 
 if __name__ == "__main__":

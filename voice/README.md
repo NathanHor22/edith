@@ -25,10 +25,10 @@ Badge requests and the control handshake use `Authorization: Bearer <device toke
 
 | Route | Contract |
 | --- | --- |
-| `POST /v1/events/{event}/sessions` | Staff sends `room` and an idempotent `operation`. The response includes an opaque session ID and a 60-second recording window, with 20 more seconds to finish upload. |
+| `POST /v1/events/{event}/sessions` | Staff sends `room` and an idempotent `operation`. The response includes an opaque session ID and a 60-second window to start recording. Staff can set `upload_grace_seconds` from 20 to 120 (default 20, tested with 45 for a burst at close). This extends upload time only. |
 | `WS /v1/events/{event}/control` | Badge gets a versioned current snapshot and cursor after connecting, including after reconnect with `?cursor=...`. Send `{"type":"heartbeat"}` every five seconds to receive updates. Optional `sleep_seconds` declares a planned sleep. |
 | `GET /v1/events/{event}/presence` | Staff sees online, offline or sleeping status. A device without a heartbeat for 15 seconds is offline unless it declared planned sleep. |
-| `POST /v1/sessions/{id}/permits` | Send `question` and optionally `started_at` estimated from venue session time. During the 20-second grace period the start claim is required for a new permit. A repeat returns a live permit or the prior receipt. At capacity the server returns 429. Retry with jitter and the same ID. |
+| `POST /v1/sessions/{id}/permits` | Send `question` and optionally `started_at` estimated from venue session time. During the grace period a new permit requires a claimed start in the original window. A repeat returns a live permit or the prior receipt. At capacity the server returns 429. Retry with jitter and the same ID. |
 | `PUT /v1/questions/{id}/audio` | Raw body plus `X-Session`, `X-Permit`, and lowercase `X-SHA256`. A valid receipt means the bytes are durable. Replaying the same bytes with the same device, session and question returns the same receipt after expiry, within retention. Changed content conflicts. |
 | `GET /v1/events/{event}/moderation` | Staff sees private queue states, transcripts and receipt metadata. |
 | `GET /v1/sessions/{sid}/questions/{device}/{id}/audio` | Staff can review the original until audio retention expires. |
@@ -42,20 +42,31 @@ SQLite WAL with full synchronous commits holds both the original and its durable
 
 ## Local transcription
 
-Install the `local` extra and stage a compatible Faster-Whisper CTranslate2 model on disk. This adapter requires a local model directory, opens it without downloads and warms up on a silent synthetic clip. Run the command below with shard arguments 0 through 4 according to measured venue capacity.
+Install the `local` extra and stage a compatible Faster-Whisper CTranslate2 model directory on disk. The worker opens it without downloads. With no shard argument one worker takes the oldest available job across all five shards. Set `--shard 0` through `--shard 4` only if dedicated pools cover all five. All processes must access the same local journal. The badge needs no provider credentials.
 
 ```powershell
-uv --directory voice run --extra local python -m edith_voice.worker --model C:/models/my-whisper-model --shard 0
+uv --directory voice run --locked --extra local python -m edith_voice.worker --model C:/models/small.en
 ```
 
-`work_one(store, transcribe, shard)` also accepts an injected offline callable. Operators can optionally install the `redis` extra and use `mirror_pending(store, redis_client)` to mirror pending references to five Redis Streams. Redis holds opaque references only. Clear those stream and deduplication keys together before rebuilding after a partial stream wipe. Processing can continue through a Redis outage because the worker polls SQLite.
+For the tested English GPU configuration use `--device cuda --workers 24 --batch-size 16`. This shares one model across concurrent requests. It stacks independent features in a batch, preserving a separate result for each clip. Low-confidence or incomplete batches fall back to individual local decoding. Check the [500-badge rehearsal](bench/README.md) before sizing a venue.
+
+## Redis and Upstash
+
+Install the `redis` extra on both venue processes. Set `EDITH_REDIS_URL` via the venue secret store and set a short unique `EDITH_REDIS_PREFIX` per deployment. The [Upstash Redis client](https://upstash.com/docs/redis/howto/connect-client) uses a TLS `rediss://` URL. Only loopback can use plaintext. Keep the URL out of shell history and logs.
+
+```powershell
+uv --directory voice run --locked --extra opus --extra redis uvicorn edith_voice.server:app --factory --host 127.0.0.1 --port 8782 --no-access-log
+# In another terminal using the same local database and deployment prefix
+uv --directory voice run --locked --extra local --extra redis python -m edith_voice.worker --model C:/models/small.en --redis
+```
+
+The standalone API runs a background relay when the URL is set. It batches opaque references into five streams, with a deduplication hash per shard. Each stream holds up to 2,000 recent notifications. Keys expire after one hour without refresh. `--redis` listens for wakeups with nonblocking reads. No credentials, raw IDs, audio or transcripts go into stream payloads. Redis can observe reference counts and timing.
+
+After loss, a relay rescan republishes outstanding work. Latency, stale notifications, duplicate messages and total Redis loss do not decide which recordings are accepted. Workers independently check the journal every half second and take expiring claims. The local journal is still a single-machine dependency. External workers cannot consume audio from Redis. For a fully offline deployment omit the URL and the worker flag.
 
 ## Agora Real-Time Speech-to-Text
 
-For opted-in events, follow the [Agora setup and single-badge trial](AGORA.md).
-The worker replays each validated clip through an isolated RTC channel. If the
-agent is unavailable or no final caption arrives, the same worker processes
-the original recording locally. The provider flags are mutually exclusive.
+The [Agora fallback](AGORA.md) is event-specific and applies only after a local exception or empty transcript. Good local text never incurs a provider request. Backlog depth and transcript wording do not trigger upload. Both failures leave the question on the same bounded retry path. A failure to load the local model at startup requires operator attention. The provider flags are mutually exclusive.
 
 ## OpenAI file transcription experiment
 
@@ -69,7 +80,9 @@ Pass a local `embed(text)` callable to `create_app` to enable suggestions. It sh
 
 ## Evidence
 
-The burst test submits 500 distinct one-second WAV clips (16,022,000 bytes) from 500 synthetic badges through the ASGI app. It checks global admission across two rooms, observes 25 simultaneous body streams, tests expiry after a simulated disconnect, restarts the server from the journal, verifies idempotent retries and content conflicts, processes all five shards with a deterministic stub, and checks progressive moderator-approved group counts. A run took 6.22 seconds to ingest and 2.52 seconds to process the stub on this Windows machine. This is an in-process test of the service. Venue Wi-Fi, real laptop inference throughput, Redis reconnect behavior, speech quality and wrong-speaker rate still need field or bench evidence.
+The [Batch 028 rehearsal](bench/README.md) measures real local GPU inference, HTTP and WebSocket traffic on loopback, with a separate live Upstash restart test. Redis connection failures are simulated. Venue Wi-Fi, speech quality and wrong-speaker rate still need field trials.
+
+The in-process regression test submits 500 distinct one-second WAV clips (16,022,000 bytes) from 500 synthetic badges through the ASGI app. It checks global admission across two rooms, observes 25 simultaneous body streams, tests expiry after a simulated disconnect, restarts the server from the journal, verifies idempotent retries and content conflicts, processes all five shards with a deterministic stub, and checks progressive moderator-approved group counts. A run took 6.22 seconds to ingest and 2.52 seconds to process the stub on this Windows machine.
 
 The optional ceiling test streams 500 recordings, each exactly 20 seconds, using four reusable synthetic tones encoded at a constant 20 kbps with PyAV and libopus. One run ingested 25,873,500 bytes in 16.38 seconds in ASGI, peaked at 25 active streams and processed the queue in 2.80 seconds with the stub. It uses the same 500 badges, replay and moderation checks as the WAV test. The Opus format test also verifies that extending the recording by one source sample is rejected.
 

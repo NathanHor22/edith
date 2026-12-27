@@ -94,6 +94,27 @@ def test_permits_validation_and_reconnect(rig):
     assert client.post(path, headers=badge(0), json={"question": "q1"}).status_code == 401
 
 
+def test_late_upload_grace_never_extends_recording(rig):
+    _, clock, client = rig
+    url = f"/v1/events/{EVENT}/sessions"
+    args = {"room": "main", "operation": "crowd", "upload_grace_seconds": 45}
+    opened = client.post(url, headers=STAFF, json=args).json()
+    assert opened["deadline"] - opened["opens"] == 60
+    assert opened["finish"] - opened["deadline"] == 45
+    assert client.post(url, headers=STAFF, json=args).json() == opened
+    assert client.post(url, headers=STAFF, json={**args, "upload_grace_seconds": 20}).status_code == 409
+    assert client.post(url, headers=STAFF, json={**args, "upload_grace_seconds": 121}).status_code == 422
+    path = f"/v1/sessions/{opened['id']}/permits"
+    clock[0] = opened["deadline"] + 26
+    assert client.post(path, headers=badge(0), json={"question": "q1"}).status_code == 410
+    late = {"question": "q1", "started_at": opened["deadline"]}
+    assert client.post(path, headers=badge(0), json=late).status_code == 422
+    valid = {"question": "q1", "started_at": opened["deadline"] - 20}
+    assert client.post(path, headers=badge(0), json=valid).status_code == 200
+    clock[0] = opened["finish"]
+    assert client.post(path, headers=badge(0), json=valid).status_code == 410
+
+
 @pytest.mark.parametrize("full_opus", [
     False,
     pytest.param(True, id="limit-20s-opus", marks=pytest.mark.skipif(
@@ -325,8 +346,8 @@ def test_hosted_transcription_formats_and_event_opt_in(tmp_path, use_opus):
 
 
 @pytest.mark.parametrize("use_opus", [False, True], ids=["wav", "opus"])
-@pytest.mark.parametrize("available", [False, True])
-def test_agora_event_isolation_and_local_recovery(rig, monkeypatch, use_opus, available):
+@pytest.mark.parametrize("local_result", ["success", "error", "empty"])
+def test_whisper_first_and_agora_event_isolation(rig, monkeypatch, use_opus, local_result):
     from edith_voice import agora
 
     store, _, client = rig
@@ -337,12 +358,15 @@ def test_agora_event_isolation_and_local_recovery(rig, monkeypatch, use_opus, av
     def online(config, audio):
         online_calls.append(audio)
         assert 639900 <= len(agora._pcm(audio)) <= 640000
-        if not available:
-            raise agora.AgoraError("offline")
         return "Online question"
 
     def local(audio):
         offline_calls.append(audio)
+        if len(offline_calls) == 1:
+            if local_result == "error":
+                raise RuntimeError("local decoding failed")
+            if local_result == "empty":
+                return "   "
         return "Local question"
 
     monkeypatch.setattr(agora.AgoraConfig, "from_env", lambda: object())
@@ -363,9 +387,10 @@ def test_agora_event_isolation_and_local_recovery(rig, monkeypatch, use_opus, av
         assert not work_one(store, local, receipt["shard"], hosted=provider)
         rows = client.get(f"/v1/events/{event}/moderation", headers=STAFF).json()
         assert len(rows) == 1
-        assert rows[0]["transcript"] == ("Online question" if available and event == EVENT else "Local question")
-    assert online_calls == [data]
-    assert offline_calls == [data] * (1 if available else 2)
+        used_agora = local_result != "success" and event == EVENT
+        assert rows[0]["transcript"] == ("Online question" if used_agora else "Local question")
+    assert online_calls == ([] if local_result == "success" else [data])
+    assert offline_calls == [data, data]
 
 
 def test_semantic_suggestions_require_review_and_preserve_event_boundaries(tmp_path):

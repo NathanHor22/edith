@@ -7,6 +7,8 @@ import secrets
 import struct
 import tempfile
 import unicodedata
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 from collections.abc import Mapping
 from typing import Annotated, Literal
 
@@ -27,6 +29,7 @@ ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,90}\Z")
 class SessionRequest(BaseModel):
     room: Identifier
     operation: Identifier
+    upload_grace_seconds: int = Field(default=20, ge=20, le=120, strict=True)
 
 
 class PermitRequest(BaseModel):
@@ -54,7 +57,14 @@ def validate_wav(data):
         raise ValueError("expected canonical 16 kHz, 16-bit, mono PCM WAV")
 
 
-def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, minimum_similarity=0.88):
+def opus_pool():
+    # Keep Python Ogg validation and native Opus decoding off the HTTP loop.
+    # Spawn avoids inheriting SQLite handles or a live server socket.
+    return ProcessPoolExecutor(max_workers=3, mp_context=multiprocessing.get_context("spawn"))
+
+
+def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, minimum_similarity=0.88,
+               lifespan=None, codecs=None):
     if not 0 < minimum_similarity <= 1:
         raise ValueError("minimum_similarity must be in (0, 1]")
     tokens = dict(staff_token) if isinstance(staff_token, Mapping) else None
@@ -62,7 +72,8 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
         configured = tokens.values() if tokens is not None else [staff_token]
         if any(not isinstance(token, str) or len(token) < 24 for token in configured):
             raise ValueError("use a high-entropy staff token of at least 24 characters")
-    app = FastAPI(title="Edith voice", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Edith voice", docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
     active_transfers = 0
 
     @app.middleware("http")
@@ -105,7 +116,8 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             existing = db.execute("SELECT * FROM sessions WHERE event=? AND operation=?",
                                   (event, body.operation)).fetchone()
             if existing:
-                if existing["room"] != body.room:
+                if (existing["room"] != body.room or
+                        existing["finish"] - existing["deadline"] != body.upload_grace_seconds):
                     raise HTTPException(409, "operation reused")
                 return dict(existing)
             now = store.clock()
@@ -113,8 +125,9 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                           (event, body.room, now)).fetchone():
                 raise HTTPException(409, "session still active")
             sid = secrets.token_urlsafe(18)
+            deadline = now + 60
             db.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?)",
-                       (sid, event, body.room, now, now + 60, now + 80, body.operation))
+                       (sid, event, body.room, now, deadline, deadline + body.upload_grace_seconds, body.operation))
             return dict(get_session(db, sid))
 
     @app.post("/v1/sessions/{sid}/permits")
@@ -196,7 +209,10 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                 data = temp.read()
             try:
                 if data.startswith(b"OggS"):
-                    validate_opus(data)
+                    if codecs is None:
+                        validate_opus(data)
+                    else:
+                        await asyncio.get_running_loop().run_in_executor(codecs, validate_opus, data)
                 else:
                     validate_wav(data)
             except ValueError as exc:
@@ -216,7 +232,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                 db.execute("""INSERT INTO questions (session,device,id,digest,audio,received,shard)
                               VALUES (?,?,?,?,?,?,?)""",
                            (x_session, x_device, question, x_sha256, data, now,
-                            shard_for(session["event"], question)))
+                            shard_for(session["event"], x_session, x_device, question)))
                 db.execute("DELETE FROM leases WHERE token=?", (x_permit,))
                 return receipt(get_question(db, x_session, x_device, question))
         finally:

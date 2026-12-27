@@ -92,7 +92,7 @@ audio out of the repo. Optionally add `--compare-model C:\models\small.en` to
 check two local recognizers against the identical recording. The comparison
 never edits the first transcript or creates another submission.
 
-For a separately consented online comparison, use the [Agora trial](../../../voice/AGORA.md).
+For a separately consented fallback, use the [Agora trial](../../../voice/AGORA.md).
 The local commands above never publish a clip to Agora, even with provider
 credentials configured. The USB probe cannot be combined with online speech.
 

@@ -51,7 +51,7 @@ $env:AGORA_LIVE_ENABLED = 'true'
 uv --directory voice run --locked --extra agora --extra local python -m edith_voice.agora --live --wav C:/samples/synthetic.wav
 ```
 
-## Compare one fresh badge recording
+## Allow fallback for one fresh badge recording
 
 Obtain consent specifically for sending this recording to Agora. Set the port and
 local model path for the current unit. Press MINUS to open the local window and
@@ -62,9 +62,10 @@ during capture cancels. Only an acknowledged question goes to the worker.
 uv --directory voice run --locked --extra agora --extra local --with pyserial python ../firmware/edith/question/check_voice.py --port COMx --model C:/models/tiny.en --consent-test-recording --consent-agora --show-transcript
 ```
 
-After an online result the tool also runs the local recognizer on the same
-recording. If the online attempt fails it labels the local result and skips
-the redundant comparison. Omit `--show-transcript` for counts and timing only.
+The tool runs local Whisper first. Only an exception or blank local result can
+send this recording to Agora. A successful local result skips credential lookup,
+RTC and billing. The bench reports the engine that returned the transcript.
+Omit `--show-transcript` for counts and timing only.
 The trial deletes its temporary venue database on exit. Terminal history and
 provider-side retention are separate. The [USB-only check](../firmware/edith/question/README.md)
 never opts into online processing.
@@ -72,16 +73,20 @@ never opts into online processing.
 ## Run an opted-in venue worker
 
 Set `EDITH_VOICE_DB` to the same protected database as the [venue API](README.md).
-Start one worker for each active shard with the same set of allowed event IDs.
+One pool can cover all shards. If pinning pools to shards, cover all five
+and use the same set of allowed event IDs.
 The argument applies to all queued questions for that event, including its
 backlog. Only enable it for recordings covered by the event's consent policy.
 
 ```powershell
-uv --directory voice run --locked --extra agora --extra local python -m edith_voice.worker --model C:/models/tiny.en --shard 0 --agora-event example-event
+uv --directory voice run --locked --extra agora --extra local python -m edith_voice.worker --model C:/models/small.en --agora-event example-event
 ```
 
 - The live switch and explicit event list are both required. Other events
   stay local. The optional OpenAI file provider is a separate mode.
+- Each worker pool permits two simultaneous browser replays. Waiting more
+  than ten seconds for a slot fails the current claim without a paid call.
+  This bounds fallback load if many local jobs fail together.
 - By default 20 attempts per UTC day are shared across local shards, benchmark
   runs and restarts under one OS account. The count is in
   `~/.edith/agora-budget.sqlite`. Failed connections also consume attempts.
@@ -97,9 +102,10 @@ uv --directory voice run --locked --extra agora --extra local python -m edith_vo
   peak of 12,288 in signed 16-bit PCM. Peaks below 128 or already at or above
   the target are unchanged. This also raises background sound. It cannot
   isolate a speaker. The original WAV and local model input stay unchanged.
-- A timeout, refused join, unavailable SDK, exhausted budget or incomplete
-  result routes the same claimed job to local Faster-Whisper. No second
-  question is submitted. Test loss of internet separately from loss of venue Wi-Fi.
+- If both engines fail, the venue retries the same question up to three total
+  claims, then marks it failed. Each retry starts locally. Failed local decoding
+  can therefore use multiple billable attempts if enabled. No second question
+  is submitted. Model loading and startup errors need operator intervention.
 
 ## Scope
 

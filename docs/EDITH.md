@@ -40,9 +40,11 @@ flowchart TB
     C --> Q[Queues · email ledger · Resend]
     C <--> A[Python · match ranking · OpenAI]
     C <-->|Signed event snapshot and deduplicated changes| V
-    V[Venue laptop · FastAPI · SQLite journal] --> S[Redis Streams · transcription workers]
-    S -.->|Opted-in events| G[Agora RTC and Real-Time STT]
+    V[Venue laptop · FastAPI · SQLite journal] --> S[Five transcription shards]
+    V -.->|Opaque references| U[Optional Upstash Redis Streams]
+    U -.->|Wake workers| S
     S --> F[Local Faster-Whisper]
+    F -.->|Local failure and event opt-in| G[Agora RTC and Real-Time STT]
     G -.-> M[Local speaker and moderation view]
     F --> M
     V <-->|Local Wi-Fi for sessions and sync| B[Badge A]
@@ -203,10 +205,12 @@ The following describes the event target.
    If the original session expires, explain the outcome and remove the clip according to policy.
 5. FastAPI streams to a temporary file, checks size, format and integrity, persists the clip and
    records the audio and receipt together in SQLite. Workers claim work from five logical
-   shards keyed by submission ID. Optionally mirror job references to Redis Streams.
+   shards keyed by event, session, badge and submission ID. Optionally mirror opaque
+   job references to [Upstash Redis Streams](../voice/bench/README.md).
    SQLite can rebuild the mirror. Throttle transcription separately from upload admission.
-6. Use Agora Real-Time STT as the planned primary online recognizer for opted-in events.
-   Keep Faster-Whisper warm at the venue for local-only sessions and service outages.
+6. Run Faster-Whisper at the venue first. Only use Agora Real-Time STT after a local
+   exception or an empty result, and only for opted-in events. A backlog alone never
+   sends a question online.
    Preserve originals for moderators, group related questions with embeddings, show a
    representative question and an exact count, and update the speaker view progressively.
    Use OpenAI for approved language tasks such as matching and summaries. Enabling a
@@ -215,9 +219,9 @@ The following describes the event target.
 ### One-badge Agora trial
 
 **Implementation status.** The [venue worker and supervised USB check](../voice/AGORA.md)
-support Agora with a local Faster-Whisper fallback. The default check stays offline.
-The venue worker uses a temporary headless Web SDK publisher for one clip at a
-time. Run the separate synthetic test before opting an event into online speech.
+support local Faster-Whisper with Agora fallback. The default check stays offline.
+Each fallback uses a temporary headless Web SDK publisher. Each pool allows two
+concurrent replays. Run the separate synthetic test before opting an event into online speech.
 The OpenAI experiment stays off for this trial.
 
 1. Keep one validated WAV and one question ID at the venue. Start with a synthetic
@@ -231,10 +235,10 @@ The OpenAI experiment stays off for this trial.
    ID. Wait for the last result before teardown. Bound the wait, stop the agent and
    leave the channel on success, timeout or cancellation. See the
    [agent lifecycle](https://docs.agora.io/en/realtime-media/speech-to-text/get-started/quickstart).
-4. Compare the identical clip with local Whisper. Test final words, pauses, names,
-   numbers, competing speech, cost and end-to-end time including replay. Drop the
-   internet mid-test and verify the local fallback completes the same question
-   once. A late online callback must never duplicate or overwrite the result.
+4. Check that good local results make zero online requests. Simulate empty text
+   and a local failure on synthetic speech to exercise fallback. If both fail,
+   retry the original job within its budget. A late callback must never duplicate
+   or overwrite the result.
 5. Measure the plain STT path first. Evaluate AI Noise Suppression and Speaker Lock
    separately if the selected SDK and replay route support them. Verify the
    intended speaker is retained before enabling either feature.
@@ -304,7 +308,7 @@ before promoting the same build. A Git push never triggers a fleet update.
 | Intelligence | 18 profiles, 19 ranking, 20 introductions | Evaluate synthetic roster first. Verify every displayed claim, recommendation distribution, opt-outs and offline fallback |
 | Voice | 21 capture, 22 quality and compression, 23 scheduler, 24 transcription, 25 clustering, 26 noisy-room trial | Four simultaneous distinct questions, then repeated trials. Target 95% meaning retained, under 1% wrong speaker, no missing or duplicate acknowledged submissions |
 | Live integration | After the small-event flow works | Connect a ticketing sandbox, replay duplicate and out-of-order webhooks, test revocations and compare with CSV results |
-| Venue scale | 27 simulated burst, 28 pilot of 25, 29 rehearsal of 100, 30 physical fleet of 500 | Check radio association, discovery time, wrong-peer rate, battery reserve, queue age, transcript latency and full return reconciliation under outage and recovery |
+| Venue scale | [028 simulated burst](../voice/bench/README.md), 029 protected badge audio and recovery, then 25, 100 and 500 physical units | Check radio association, discovery time, wrong-peer rate, battery reserve, queue age, transcript latency and full return reconciliation under outage and recovery |
 
 Stop promotion on wrong-recipient disclosure, a lost acknowledged record, failed rollback or a
 device that cannot be reassigned safely. Single-badge tap accuracy is a diagnostic. The decision to

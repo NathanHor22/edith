@@ -1,0 +1,111 @@
+"""Optional batched GPU decoding for the single-language, 20-second venue model."""
+import io
+import time
+from concurrent.futures import Future
+from queue import Empty, Queue
+from threading import Lock, Thread
+
+
+class BatchDecoder:
+    """Coalesce independent requests. Never join waveforms or reuse prompts."""
+
+    def __init__(self, decode, size, *, wait=0.06):
+        if not 2 <= size <= 32:
+            raise ValueError("choose a batch size from 2 to 32")
+        self.decode, self.size, self.wait = decode, size, wait
+        self.queue = Queue()
+        self.lock = Lock()
+        self.closed = False
+        self.thread = Thread(target=self._run, name="edith-decode", daemon=True)
+        self.thread.start()
+
+    def close(self):
+        with self.lock:
+            if not self.closed:
+                self.closed = True
+                self.queue.put(None)
+        self.thread.join()
+
+    def __call__(self, features):
+        future = Future()
+        with self.lock:
+            if self.closed:
+                raise RuntimeError("decoder closed")
+            self.queue.put((features, future))
+        return future.result()
+
+    def _run(self):
+        while True:
+            first = self.queue.get()
+            if first is None:
+                return
+            group = [first]
+            until = time.monotonic() + self.wait
+            while len(group) < self.size:
+                try:
+                    item = self.queue.get(timeout=max(0, until - time.monotonic()))
+                except Empty:
+                    break
+                if item is None:
+                    self.queue.put(None)
+                    break
+                group.append(item)
+            try:
+                texts = self.decode([features for features, _ in group])
+                if len(texts) != len(group):
+                    raise ValueError("mismatched model result count")
+            except Exception as error:
+                for _, future in group:
+                    future.set_exception(error)
+            else:
+                for (_, future), text in zip(group, texts):
+                    future.set_result(text)
+
+
+class BatchedWhisper:
+    def __init__(self, local, size):
+        import numpy as np
+        from faster_whisper import BatchedInferencePipeline
+        from faster_whisper.tokenizer import Tokenizer
+
+        self.local = local
+        if local.model.model.is_multilingual:
+            raise ValueError("use an English-only model or disable cross-question batching")
+        self.pipeline = BatchedInferencePipeline(local.model)
+        self.tokenizer = Tokenizer(local.model.hf_tokenizer, False, task="transcribe", language="en")
+        # Keep the installed Faster-Whisper beam and suppression settings.
+        _, info = self.pipeline.transcribe(np.zeros(16000, dtype=np.float32), language="en",
+                                           vad_filter=False, without_timestamps=True)
+        self.options = info.transcription_options
+        self.decoder = BatchDecoder(self._decode, size)
+
+    def close(self):
+        self.decoder.close()
+
+    def _decode(self, features):
+        import numpy as np
+        _, rows = self.pipeline.generate_segment_batched(np.stack(features), self.tokenizer, self.options)
+        return [self.tokenizer.decode(row["tokens"]).strip()
+                if row["avg_logprob"] >= -1 and row["no_speech_prob"] <= 0.6 else None
+                for row in rows]
+
+    def __call__(self, audio):
+        from faster_whisper.audio import decode_audio, pad_or_trim
+        from faster_whisper.vad import get_speech_timestamps, collect_chunks
+
+        samples = decode_audio(io.BytesIO(audio), sampling_rate=16000)
+        if len(samples) > 320000:
+            raise ValueError("clip exceeds 20 seconds")
+        speech = get_speech_timestamps(samples)
+        if not speech:
+            return ""
+        chunks, _ = collect_chunks(samples, speech)
+        if len(chunks) != 1:
+            return self.local(audio)
+        features = self.local.model.feature_extractor(chunks[0])[..., :-1]
+        try:
+            text = self.decoder(pad_or_trim(features))
+        except Exception:
+            # A collective decode failure must not trigger a batch of cloud uploads.
+            text = None
+        return text or self.local(audio)

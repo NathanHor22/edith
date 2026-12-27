@@ -1,0 +1,353 @@
+"""Loopback venue benchmark with real speech, optional isolated Redis proof, no hosted audio."""
+import argparse
+import asyncio
+import hashlib
+import io
+import json
+import math
+import multiprocessing
+import ssl
+from pathlib import Path
+import random
+import secrets
+import socket
+import tempfile
+from threading import Event, Thread
+import time
+import wave
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AsyncExitStack, closing, contextmanager, nullcontext
+
+import av
+import httpx
+import uvicorn
+
+from edith_voice import VoiceStore, create_app
+from edith_voice.api import opus_pool
+from edith_voice.dispatch import keys, mirror_pending, pending, redis_client
+from edith_voice.store import SHARDS
+from edith_voice.worker import local_model, run_pool
+
+
+def encode(path):
+    with wave.open(str(path), "rb") as wav:
+        if wav.getparams()[:3] != (1, 2, 16000) or not 0 < wav.getnframes() <= 320000:
+            raise ValueError("expected up to 20 seconds of 16 kHz mono PCM16")
+        pcm = wav.readframes(wav.getnframes())
+    buf = io.BytesIO()
+    with av.open(buf, "w", format="ogg") as out:
+        stream = out.add_stream("libopus", rate=16000)
+        stream.codec_context.layout = "mono"
+        stream.codec_context.bit_rate = 20000
+        stream.codec_context.options = {"vbr": "off"}
+        frame = av.AudioFrame(format="s16", layout="mono", samples=320000)
+        frame.sample_rate = 16000
+        frame.planes[0].update(pcm.ljust(640000, b"\0"))
+        for packet in stream.encode(frame):
+            out.mux(packet)
+        for packet in stream.encode(None):
+            out.mux(packet)
+    return buf.getvalue(), len(pcm) / 32000
+
+
+def serve(path, staff, pipe):
+    with closing(VoiceStore(path)) as store, opus_pool() as codecs, closing(socket.socket()) as sock:
+        app = create_app(store, staff_token=staff, codecs=codecs)
+        sock.bind(("127.0.0.1", 0))
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False))
+        thread = Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        try:
+            while not server.started:
+                if not thread.is_alive():
+                    raise RuntimeError("local HTTP server failed")
+                time.sleep(0.02)
+            pipe.send(f"http://127.0.0.1:{sock.getsockname()[1]}")
+            pipe.recv()
+        finally:
+            server.should_exit = True
+            thread.join(10)
+
+
+@contextmanager
+def endpoint(store, staff):
+    # Match deployment: web server, GPU pool and simulated fleet must not
+    # compete for one interpreter lock.
+    ctx = multiprocessing.get_context("spawn")
+    parent, child = ctx.Pipe()
+    process = ctx.Process(target=serve, args=(store.path, staff, child))
+    process.start()
+    child.close()
+    try:
+        yield parent.recv()
+    finally:
+        if process.is_alive():
+            parent.send("stop")
+        process.join(30)
+        parent.close()
+        if process.exitcode != 0:
+            raise RuntimeError("HTTP server did not exit cleanly")
+
+
+async def upload(url, staff, badges, clips, limit, *, at_close=False, last_second=False, launched=None):
+    # An admitted badge must not wait behind the other 475 permit requests
+    # for a connection from a shared load-generator pool.
+    async with AsyncExitStack() as stack:
+        context = ssl.create_default_context()
+        clients = [await stack.enter_async_context(httpx.AsyncClient(
+            base_url=url, trust_env=False, timeout=30, verify=context)) for _ in badges]
+        result = await clients[0].post("/v1/events/pilot/sessions", headers={"Authorization": f"Bearer {staff}"},
+                                      json={"operation": "test", "room": "hall",
+                                            "upload_grace_seconds": 45 if at_close else 20})
+        session = result.raise_for_status().json()
+        path = f"/v1/sessions/{session['id']}/permits"
+        recorded_at = session["opens"]
+        if at_close:
+            recorded_at = session["deadline"] - (0.1 if last_second else 20)
+            wait = max(0, recorded_at + 20 - time.time() + 0.05)
+            print(f"Waiting {wait:.1f}s for recording to finish before requesting permits.", flush=True)
+            await asyncio.sleep(wait)
+        if launched:
+            launched.set()
+        start = time.perf_counter()
+        retries = 0
+        peak = active = 0
+
+        async def submit(i):
+            nonlocal retries, peak, active
+            client = clients[i]
+            headers = {"Authorization": f"Bearer {badges[i]}", "X-Device": f"badge-{i}"}
+            # Every badge deliberately uses the same local question number.
+            while True:
+                res = await client.post(path, headers=headers,
+                                        json={"question": "q1", "started_at": recorded_at})
+                if res.status_code == 429:
+                    retries += 1
+                    await asyncio.sleep(float(res.headers["Retry-After"]) + random.uniform(0, 2))
+                    continue
+                lease = res.raise_for_status().json()
+                if "receipt" in lease:
+                    return lease["receipt"]
+                body = clips[i]
+                active += 1
+                peak = max(peak, active)
+                try:
+                    res = await client.put("/v1/questions/q1/audio", content=body, headers={
+                        **headers, "X-Permit": lease["token"], "X-Session": session["id"],
+                        "X-SHA256": hashlib.sha256(body).hexdigest()})
+                finally:
+                    active -= 1
+                if res.status_code in (408, 409, 410, 429):
+                    retries += 1
+                    await asyncio.sleep(1 + random.random())
+                    continue
+                return res.raise_for_status().json()
+
+        async with asyncio.TaskGroup() as group:
+            requests = [group.create_task(submit(i)) for i in range(len(badges))]
+        receipts = [task.result() for task in requests]
+        elapsed = time.perf_counter() - start
+        assert all(r["sha256"] == hashlib.sha256(body).hexdigest() for r, body in zip(receipts, clips))
+        print(f"HTTP {len(receipts)} receipts in {elapsed:.2f}s, {retries} deferrals/retries, "
+              f"peak client PUTs in flight {peak}, admission cap {limit}", flush=True)
+
+
+def check_redis(store):
+    prefix = "edith-test-" + secrets.token_hex(12)
+    names = [name for i in range(SHARDS) for name in keys(prefix, i)]
+    with redis_client() as client:
+        if client.exists(*names):
+            raise RuntimeError("unexpected namespace collision")
+        try:
+            expected = pending(store)
+            start = time.perf_counter()
+            counts = mirror_pending(store, client, prefix)
+            duration = time.perf_counter() - start
+            assert counts == {i: len(refs) for i, refs in expected.items()}
+            assert mirror_pending(store, client, prefix) == {}
+            streams = {keys(prefix, i)[0]: refs for i, refs in expected.items()}
+            received = client.xread({k: "0-0" for k in streams})
+            assert {k: [v["ref"] for _, v in items] for k, items in received} == streams
+            assert all(client.ttl(k) > 0 for i in expected for k in keys(prefix, i))
+            shard = next(iter(expected))
+            client.delete(keys(prefix, shard)[0])
+            assert mirror_pending(store, client, prefix) == {shard: counts[shard]}
+            print(f"Redis published {sum(counts.values())} hints in {duration:.2f}s. "
+                  "Readback, duplicate replay and stream rebuild passed.", flush=True)
+        finally:
+            client.delete(*names)
+            if client.exists(*names):
+                raise RuntimeError("test key cleanup failed")
+            print("Temporary Redis keys removed.", flush=True)
+
+
+def drain(store, model, count, workers, cancel=None):
+    stop = Event()
+    pool = Thread(target=run_pool, args=(store, model), kwargs={"workers": workers, "stop": stop})
+    started = time.time()
+    pool.start()
+    done, last = {}, -1
+    try:
+        while len(done) < count:
+            if cancel and cancel():
+                raise RuntimeError("simulated fleet exited early")
+            if not pool.is_alive() or time.time() - started > 3600:
+                raise RuntimeError("worker pool stalled")
+            with store.transaction() as db:
+                rows = db.execute("SELECT device,received,state,attempts,length(transcript) FROM questions "
+                                  "WHERE state IN ('review','failed')").fetchall()
+            now = time.time()
+            for device, received, state, attempts, size in rows:
+                if state != "review" or not size or attempts != 1:
+                    raise RuntimeError("missing result or repeated claim")
+                done.setdefault(device, now - received)
+            if len(done) // 50 != last:
+                last = len(done) // 50
+                print(f"Review {len(done)}/{count} after {now-started:.1f}s of decoding", flush=True)
+            time.sleep(0.1)
+    finally:
+        stop.set()
+        pool.join()
+    assert len(done) == count
+    latencies = sorted(done.values())
+    print(f"Whisper {count} in {now-started:.2f}s. Receipt to review "
+          f"p50 {latencies[math.ceil(count*.50)-1]:.2f}s, p95 {latencies[math.ceil(count*.95)-1]:.2f}s, "
+          f"max {latencies[-1]:.2f}s.", flush=True)
+
+
+async def simultaneous(url, staff, badges, clips, limit, start, completed, at_close, last_second):
+    """Keep the control connections up through both upload and inference."""
+    from websockets.asyncio.client import connect
+
+    uri = url.replace("http://", "ws://") + "/v1/events/pilot/control"
+    ready = set()
+    notified = set()
+    delays = []
+    stop = asyncio.Event()
+
+    async def badge(i):
+        headers = {"Authorization": f"Bearer {badges[i]}", "X-Device": f"badge-{i}"}
+        async with connect(uri, additional_headers=headers, open_timeout=30, proxy=None) as ws:
+            state = json.loads(await ws.recv())
+            assert state["type"] == "snapshot"
+            ready.add(i)
+            while not stop.is_set():
+                try:
+                    await asyncio.wait_for(stop.wait(), state["heartbeat_seconds"])
+                    break
+                except TimeoutError:
+                    pass
+                start = time.perf_counter()
+                await ws.send('{"type":"heartbeat"}')
+                state = json.loads(await asyncio.wait_for(ws.recv(), 15))
+                delays.append(time.perf_counter() - start)
+                if state["sessions"]:
+                    notified.add(i)
+
+    async with asyncio.TaskGroup() as group:
+        for i in range(len(badges)):
+            group.create_task(badge(i))
+        try:
+            async with asyncio.timeout(45):
+                while len(ready) < len(badges):
+                    await asyncio.sleep(0.1)
+            print(f"Control sockets ready {len(ready)}", flush=True)
+            await upload(url, staff, badges, clips, limit, at_close=at_close,
+                         last_second=last_second, launched=start)
+            while not completed.is_set():
+                await asyncio.sleep(0.1)
+            async with asyncio.timeout(15):
+                while len(notified) < len(badges):
+                    await asyncio.sleep(0.1)
+            async with httpx.AsyncClient(base_url=url, trust_env=False) as client:
+                result = await client.get("/v1/events/pilot/presence", headers={"Authorization": f"Bearer {staff}"})
+                assert list(result.raise_for_status().json().values()) == ["online"] * len(badges)
+        finally:
+            stop.set()
+    print(f"Online {len(ready)}, received session {len(notified)}, heartbeat replies {len(delays)}, "
+          f"slowest reply {max(delays):.2f}s", flush=True)
+
+
+def fleet(*args):
+    asyncio.run(simultaneous(*args))
+
+
+def live_test(url, staff, badges, clips, store, model, workers, at_close, last_second):
+    ctx = multiprocessing.get_context("spawn")
+    start, completed = ctx.Event(), ctx.Event()
+    process = ctx.Process(target=fleet, args=(url, staff, badges, clips, store.lease_limit, start, completed,
+                                             at_close, last_second))
+    process.start()
+    try:
+        if not start.wait(140 if at_close else 60):
+            raise TimeoutError("fleet did not connect")
+        drain(store, model, len(badges), workers, cancel=lambda: not process.is_alive())
+    finally:
+        completed.set()
+        process.join(45)
+    if process.exitcode != 0:
+        raise RuntimeError("simulated fleet failed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--clips", type=Path, required=True)
+    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--count", type=int, default=500)
+    parser.add_argument("--workers", type=int, choices=range(1, 33), default=1)
+    parser.add_argument("--batch-size", type=int, choices=(1, 4, 8, 12, 16, 24, 32), default=1)
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--redis", action="store_true", help="test temporary keys via EDITH_REDIS_URL")
+    mode.add_argument("--simultaneous", action="store_true", help="offline pooled inference and live heartbeats")
+    timing = parser.add_mutually_exclusive_group()
+    timing.add_argument("--at-close", action="store_true", help="submit all at window close, 45s grace")
+    timing.add_argument("--last-second", action="store_true", help="start 20s clips 0.1s before close, 45s grace")
+    args = parser.parse_args()
+    if (args.at_close or args.last_second) and not args.simultaneous:
+        parser.error("closing tests need --simultaneous")
+    if not 1 <= args.count <= 500 or not __debug__:
+        parser.error("use 1 to 500 clips with assertions enabled")
+    staff = secrets.token_urlsafe(32)
+    badges = [secrets.token_urlsafe(32) for _ in range(args.count)]
+    paths = [args.clips / f"{i}.wav" for i in range(args.count)]
+    with ThreadPoolExecutor(max_workers=6) as encoders:
+        clips, durations = zip(*encoders.map(encode, paths))
+    print(f"{len(clips)} x 20s Opus, {sum(map(len, clips))} bytes, "
+          f"mean source duration before padding {sum(durations)/len(durations):.2f}s", flush=True)
+    model = local_model(args.model, device=args.device, workers=args.workers, batch_size=args.batch_size)
+    with closing(model) if args.batch_size > 1 else nullcontext(), \
+            tempfile.TemporaryDirectory(prefix="edith-burst-") as directory:
+        if not model(clips[0]):
+            raise RuntimeError("check synthetic speech and local model")
+        path = Path(directory) / "burst.db"
+        with closing(VoiceStore(path)) as store:
+            for i, token in enumerate(badges):
+                store.register_device("pilot", f"badge-{i}", token, time.time() + 600)
+            with endpoint(store, staff) as url:
+                if args.simultaneous:
+                    with closing(VoiceStore(path)) as worker:
+                        live_test(url, staff, badges, clips, worker, model, args.workers,
+                                  args.at_close or args.last_second, args.last_second)
+                    return
+                asyncio.run(upload(url, staff, badges, clips, store.lease_limit))
+        # Deliberately restart the service before draining the persisted backlog.
+        with closing(VoiceStore(path)) as store:
+            distribution = {i: len(refs) for i, refs in pending(store).items()}
+            assert sum(distribution.values()) == args.count
+            print("After restart", distribution, flush=True)
+            redis_failure = False
+            if args.redis:
+                try:
+                    check_redis(store)
+                except Exception as error:
+                    # Keep credentials out of diagnostic output.
+                    print("Redis check failed:", type(error).__name__, flush=True)
+                    redis_failure = True
+            drain(store, model, args.count, args.workers)
+            if redis_failure:
+                raise SystemExit("Redis check incomplete")
+
+
+if __name__ == "__main__":
+    main()
