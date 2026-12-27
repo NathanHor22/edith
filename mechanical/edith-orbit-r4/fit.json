@@ -1,0 +1,58 @@
+{
+  "note": "R4 side controls. Trial envelopes in mm. Verify bare board, socket, switches and speaker before use.",
+  "width": 104,
+  "height": 132,
+  "depth": 15.2,
+  "face": 1.6,
+  "back": 1.8,
+  "wall": 1.8,
+  "radius": 9,
+  "screen_y": 26.5,
+  "glass_seat": 41.2,
+  "screen_window": 32.8,
+  "pcb_back": 8.6,
+  "button_axis_z": 10.1,
+  "rest_gap": 0.35,
+  "inward_limit": 0.85,
+  "key_pitch": 10,
+  "play": 0.3,
+  "speaker": [
+    40,
+    27,
+    10
+  ],
+  "speaker_seat": [
+    42,
+    28.4
+  ],
+  "pouch_space": [
+    94,
+    64,
+    9
+  ],
+  "plug_opening": [
+    16.8,
+    7.6
+  ],
+  "port_z": 10.25,
+  "peg_hole": 3,
+  "peg_root": 3.1,
+  "slot_width": 14,
+  "slot_height": 3.6,
+  "screen_x": 29.4,
+  "button_x": 9.3,
+  "port_mouth_x": 50.4,
+  "receptacle": [
+    7.2,
+    9.5,
+    3.3
+  ],
+  "plug_gauge": [
+    15,
+    7
+  ],
+  "key_projection": [
+    1.15,
+    2.05
+  ]
+}

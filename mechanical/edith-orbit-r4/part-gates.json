@@ -1,0 +1,110 @@
+{
+  "study": "Unpowered, estimates only. Custom PETG, bare parts and cable interfaces have no verified dimensional or material sheets.",
+  "sheets": [
+    {
+      "part": "ESP32-S3-LCD-1.54",
+      "category": "generic",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "606090 Robotronik 4000 mAh user pack",
+      "category": "battery_lipo",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "40 x 27 x 10 oval driver measured approximately by user",
+      "category": "generic",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "Generic PETG",
+      "category": "material",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "Bambu Lab A1",
+      "category": "generic",
+      "status": "OK"
+    },
+    {
+      "part": "Edith Orbit R4 PETG front shell with vents, strap bridges",
+      "category": "structural_profile",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "Edith Orbit R4 PETG back cover and pegs",
+      "category": "fastener",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "Edith Orbit R4 PETG top fit pieces",
+      "category": "material",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "USB-C female socket and plug",
+      "category": "connector",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "Two-ended breakaway lanyard",
+      "category": "generic",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "Edith Orbit R4 physical paper card and nonmetallic bezel label",
+      "category": "generic",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "Existing disconnected speaker lead",
+      "category": "wire_cable",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "Battery placeholder blank",
+      "category": "generic",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "R4 PETG visor with locator pins",
+      "category": "material",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "R4 PETG removable card channel",
+      "category": "structural_profile",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "R4 trim press-fit pins",
+      "category": "fastener",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "Three guided PETG side push bars with collars for Orbit R4",
+      "category": "structural_profile",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "Onboard Waveshare USB Type-C female receptacle",
+      "category": "connector",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "Unplugged USB-C lead for mechanical shoulder gauge",
+      "category": "wire_cable",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "Edith R4 30 x 15 nonmetallic label",
+      "category": "generic",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    },
+    {
+      "part": "External USB-C cord sensitivity example",
+      "category": "wire_cable",
+      "status": "BLOCKED_NEEDS_DATASHEET"
+    }
+  ]
+}

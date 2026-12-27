@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="15mm" viewBox="0 0 300 150" font-family="Arial,Helvetica,sans-serif"><rect width="300" height="150" rx="10" fill="#25282b"/>
+ <g fill="#f4f3ea">
+ <text x="9" y="34" font-weight="bold" font-size="24" letter-spacing="4">TYPE</text>
+ <path d="M9 47H107V51H9Z"/>
+ <g transform="translate(148 13) skewX(-11) scale(.84 .91)" fill-rule="evenodd">
+ <path d="M0 18 16 0H66L79 14V118L63 134H11L0 120ZM28 27V107H51V27ZM86 89L127 0H166V79H176V106H166V134H137V106H86ZM115 79H137V32Z"/>
+ </g>
+ <text x="8" y="131" font-weight="bold" letter-spacing="2.8" font-size="23">ORBIT</text>
+ </g>
+ <path fill="#ed3323" d="M20 67H112L100 99H8Z"/></svg>

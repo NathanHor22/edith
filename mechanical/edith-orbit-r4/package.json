@@ -1,0 +1,12 @@
+{
+  "name": "edith-orbit-preview",
+  "private": true,
+  "version": "4.0.0",
+  "scripts": {
+    "viewer": "node viewer.cjs"
+  },
+  "devDependencies": {
+    "three": "0.160.0",
+    "esbuild": "0.25.12"
+  }
+}

@@ -1,0 +1,769 @@
+{
+  "status": "ESTIMATED",
+  "project": "edith-orbit-r4-direct",
+  "tests": [
+    {
+      "part": "Suspended dummy with offset 6 mm",
+      "inputs": {
+        "forces": [
+          {
+            "at": [
+              0.006,
+              -0.067
+            ],
+            "dir": [
+              0,
+              -1
+            ],
+            "magnitude": {
+              "value": 5,
+              "unit": "N",
+              "label": "ESTIMATED"
+            },
+            "name": "Hypothetical centre load"
+          }
+        ],
+        "supports": [
+          {
+            "at": [
+              -0.033,
+              0
+            ],
+            "type": "pin",
+            "name": "left"
+          },
+          {
+            "at": [
+              0.033,
+              0
+            ],
+            "type": "roller",
+            "normal": [
+              0,
+              1
+            ],
+            "name": "right"
+          }
+        ]
+      },
+      "check": "planar_equilibrium",
+      "result": {
+        "reactions": [
+          {
+            "support": "left",
+            "reaction": "Rx",
+            "min": 0,
+            "max": 0,
+            "unit": "N",
+            "label": "ESTIMATED"
+          },
+          {
+            "support": "left",
+            "reaction": "Ry",
+            "min": 2.0454545454545454,
+            "max": 2.0454545454545454,
+            "unit": "N",
+            "label": "ESTIMATED"
+          },
+          {
+            "support": "right",
+            "reaction": "R",
+            "min": 2.9545454545454546,
+            "max": 2.9545454545454546,
+            "unit": "N",
+            "label": "ESTIMATED"
+          }
+        ],
+        "formulas": [
+          "ΣFx = 0",
+          "ΣFy = 0",
+          "ΣM_O = Σ(x·Fy − y·Fx) = 0"
+        ],
+        "teaches": "Every load must be balanced by the supports; a negative reaction means that support must pull (bolts in tension, not just resting).",
+        "label": "ESTIMATED",
+        "ledger": {
+          "id": "chk-97422b376b",
+          "project": "edith-orbit-r4-direct",
+          "pass": null,
+          "failed": [],
+          "label": "ESTIMATED"
+        }
+      }
+    },
+    {
+      "part": "Back across cell space",
+      "inputs": {
+        "section": {
+          "type": "rect",
+          "width": {
+            "value": 20,
+            "unit": "mm",
+            "label": "ESTIMATED"
+          },
+          "height": {
+            "value": 2.4,
+            "unit": "mm",
+            "label": "ESTIMATED"
+          }
+        },
+        "span": {
+          "value": 65.5,
+          "unit": "mm",
+          "label": "ESTIMATED"
+        },
+        "point_load": {
+          "value": 1,
+          "unit": "N",
+          "label": "ESTIMATED"
+        },
+        "position": {
+          "value": 32.75,
+          "unit": "mm",
+          "label": "ESTIMATED"
+        },
+        "youngs_modulus": {
+          "value": 1.2,
+          "unit": "GPa",
+          "label": "ESTIMATED"
+        },
+        "strength": {
+          "value": 12,
+          "unit": "MPa",
+          "label": "ESTIMATED"
+        }
+      },
+      "check": "simply_supported_beam",
+      "result": {
+        "max_moment": {
+          "value": "0.0164",
+          "unit": "N·m",
+          "min": 0.016375,
+          "max": 0.016375,
+          "label": "ESTIMATED"
+        },
+        "second_moment_of_area": {
+          "value": "23",
+          "unit": "mm^4",
+          "min": 23.039999999999996,
+          "max": 23.039999999999996,
+          "label": "ESTIMATED"
+        },
+        "max_stress": {
+          "value": "0.853",
+          "unit": "MPa",
+          "min": 0.8528645833333335,
+          "max": 0.8528645833333335,
+          "label": "ESTIMATED"
+        },
+        "max_deflection": {
+          "value": "0.212",
+          "unit": "mm",
+          "min": 0.21174781705126358,
+          "max": 0.21174781705126358,
+          "label": "ESTIMATED"
+        },
+        "deflection_ratio_L_over_delta": {
+          "value": "309",
+          "unit": "",
+          "min": 309.3302255113337,
+          "max": 309.3302255113337,
+          "label": "ESTIMATED"
+        },
+        "safety_factor": {
+          "value": "14.1",
+          "unit": "",
+          "min": 14.070229007633586,
+          "max": 14.070229007633586,
+          "label": "ESTIMATED"
+        },
+        "formulas": [
+          "M_max = P·a·b/L",
+          "δ_max = P·b·(L² − b²)^1.5 / (9√3·E·I·L)",
+          "I = b·h³/12",
+          "σ = M·c/I",
+          "SF = σ_allow/σ"
+        ],
+        "verdicts": [
+          {
+            "check": "SF ≥ 2 (static, known material)",
+            "pass": true
+          },
+          {
+            "check": "SF ≥ 3 (printed, wood or uncertain material)",
+            "pass": true
+          },
+          {
+            "check": "δ ≤ L/250 (shelves, frames)",
+            "pass": true
+          }
+        ],
+        "teaches": "Moment grows with span; stiffness grows with depth cubed (h³), so a deeper section beats a wider one.",
+        "label": "ESTIMATED",
+        "ledger": {
+          "id": "chk-adefd66493",
+          "project": "edith-orbit-r4-direct",
+          "pass": true,
+          "failed": [],
+          "label": "ESTIMATED"
+        }
+      }
+    },
+    {
+      "part": "Push bar with constant section normal to the bend, conservative tip span",
+      "inputs": {
+        "section": {
+          "type": "rect",
+          "width": {
+            "value": 4.2,
+            "unit": "mm",
+            "label": "ESTIMATED"
+          },
+          "height": {
+            "value": 4.2,
+            "unit": "mm",
+            "label": "ESTIMATED"
+          }
+        },
+        "length": {
+          "value": 22.5,
+          "unit": "mm",
+          "label": "ESTIMATED"
+        },
+        "force": {
+          "value": 2,
+          "unit": "N",
+          "label": "ESTIMATED"
+        },
+        "youngs_modulus": {
+          "value": 1.2,
+          "unit": "GPa",
+          "label": "ESTIMATED"
+        },
+        "strength": {
+          "value": 12,
+          "unit": "MPa",
+          "label": "ESTIMATED"
+        }
+      },
+      "check": "cantilever",
+      "result": {
+        "bending_moment": {
+          "value": "0.045",
+          "unit": "N·m",
+          "min": 0.045,
+          "max": 0.045,
+          "label": "ESTIMATED"
+        },
+        "second_moment_of_area": {
+          "value": "25.9",
+          "unit": "mm^4",
+          "min": 25.93080000000002,
+          "max": 25.93080000000002,
+          "label": "ESTIMATED"
+        },
+        "max_bending_stress": {
+          "value": "3.64",
+          "unit": "MPa",
+          "min": 3.644314868804663,
+          "max": 3.644314868804663,
+          "label": "ESTIMATED"
+        },
+        "tip_deflection": {
+          "value": "0.244",
+          "unit": "mm",
+          "min": 0.24403894210745505,
+          "max": 0.24403894210745505,
+          "label": "ESTIMATED"
+        },
+        "safety_factor": {
+          "value": "3.29",
+          "unit": "",
+          "min": 3.2928000000000015,
+          "max": 3.2928000000000015,
+          "label": "ESTIMATED"
+        },
+        "formulas": [
+          "M = F·L",
+          "I = b·h³/12",
+          "σ = M·c/I",
+          "δ = F·L³/(3·E·I)",
+          "SF = σ_allow/σ"
+        ],
+        "verdicts": [
+          {
+            "check": "SF ≥ 2 (static, known material)",
+            "pass": true
+          },
+          {
+            "check": "SF ≥ 3 (printed / uncertain material)",
+            "pass": true
+          }
+        ],
+        "label": "ESTIMATED",
+        "ledger": {
+          "id": "chk-24c329358f",
+          "project": "edith-orbit-r4-direct",
+          "pass": true,
+          "failed": [],
+          "label": "ESTIMATED"
+        }
+      }
+    },
+    {
+      "part": "Smallest visor peg, cross-section only",
+      "inputs": {
+        "count": 1,
+        "stress_area": {
+          "value": 2.32,
+          "unit": "mm²",
+          "label": "ESTIMATED"
+        },
+        "proof_strength": {
+          "value": 10,
+          "unit": "MPa",
+          "label": "ESTIMATED"
+        },
+        "shear_strength": {
+          "value": 6,
+          "unit": "MPa",
+          "label": "ESTIMATED"
+        },
+        "shear": {
+          "value": 3,
+          "unit": "N",
+          "label": "ESTIMATED"
+        },
+        "tension": {
+          "value": 3,
+          "unit": "N",
+          "label": "ESTIMATED"
+        }
+      },
+      "check": "fastener_joint",
+      "result": {
+        "formulas": [
+          "F_bolt = F/n",
+          "SF = A_s·S_p / F_bolt",
+          "V_bolt = V/(n·planes)",
+          "SF = A_s·τ_allow / V_bolt"
+        ],
+        "tension_per_fastener": {
+          "value": "3",
+          "unit": "N",
+          "min": 3,
+          "max": 3,
+          "label": "ESTIMATED"
+        },
+        "tension_safety_factor": {
+          "value": "7.73",
+          "unit": "",
+          "min": 7.7333333333333325,
+          "max": 7.7333333333333325,
+          "label": "ESTIMATED"
+        },
+        "shear_per_fastener": {
+          "value": "3",
+          "unit": "N",
+          "min": 3,
+          "max": 3,
+          "label": "ESTIMATED"
+        },
+        "shear_safety_factor": {
+          "value": "4.64",
+          "unit": "",
+          "min": 4.639999999999999,
+          "max": 4.639999999999999,
+          "label": "ESTIMATED"
+        },
+        "verdicts": [
+          {
+            "check": "SF ≥ 2 per fastener",
+            "pass": true
+          }
+        ],
+        "teaches": "More bolts share the load; printed or wooden parts usually fail around the bolt before the bolt itself.",
+        "label": "ESTIMATED",
+        "ledger": {
+          "id": "chk-128479c372",
+          "project": "edith-orbit-r4-direct",
+          "pass": true,
+          "failed": [],
+          "label": "ESTIMATED"
+        }
+      }
+    },
+    {
+      "part": "Detached external cable sensitivity only",
+      "inputs": {
+        "current": {
+          "value": 0.5,
+          "label": "ESTIMATED"
+        },
+        "length_one_way": {
+          "value": 1000,
+          "label": "ESTIMATED"
+        },
+        "cross_section": {
+          "value": 0.05,
+          "label": "ESTIMATED"
+        },
+        "resistivity": {
+          "value": 0.018,
+          "label": "ESTIMATED"
+        },
+        "supply_voltage": {
+          "value": 5,
+          "label": "ESTIMATED"
+        }
+      },
+      "check": "wire_drop",
+      "result": {
+        "resistance": {
+          "value": "0.72",
+          "unit": "Ω",
+          "min": 0.72,
+          "max": 0.72,
+          "label": "ESTIMATED"
+        },
+        "voltage_drop": {
+          "value": "0.36",
+          "unit": "V",
+          "min": 0.36,
+          "max": 0.36,
+          "label": "ESTIMATED"
+        },
+        "power_loss": {
+          "value": "0.18",
+          "unit": "W",
+          "min": 0.18,
+          "max": 0.18,
+          "label": "ESTIMATED"
+        },
+        "formulas": [
+          "R = ρ·2L/A",
+          "ΔV = I·R",
+          "P = I²·R"
+        ],
+        "teaches": "Thin or long wires waste voltage; motors and LED strips brown out at the far end.",
+        "label": "ESTIMATED",
+        "drop_fraction": {
+          "value": "0.072",
+          "unit": "",
+          "min": 0.072,
+          "max": 0.072,
+          "label": "ESTIMATED"
+        },
+        "verdicts": [
+          {
+            "check": "drop ≤ 3 % of supply",
+            "pass": false
+          }
+        ],
+        "ledger": {
+          "id": "chk-9353e046a1",
+          "project": "edith-orbit-r4-direct",
+          "pass": false,
+          "failed": [
+            "drop ≤ 3 % of supply"
+          ],
+          "label": "ESTIMATED"
+        }
+      }
+    },
+    {
+      "part": "Strap bridge, one side carrying whole dummy",
+      "inputs": {
+        "section": {
+          "type": "rect",
+          "width": {
+            "value": 12,
+            "unit": "mm",
+            "label": "ESTIMATED"
+          },
+          "height": {
+            "value": 4,
+            "unit": "mm",
+            "label": "ESTIMATED"
+          }
+        },
+        "span": {
+          "value": 14,
+          "unit": "mm",
+          "label": "ESTIMATED"
+        },
+        "point_load": {
+          "value": 5,
+          "unit": "N",
+          "label": "ESTIMATED"
+        },
+        "position": {
+          "value": 7,
+          "unit": "mm",
+          "label": "ESTIMATED"
+        },
+        "youngs_modulus": {
+          "value": 1.2,
+          "unit": "GPa",
+          "label": "ESTIMATED"
+        },
+        "strength": {
+          "value": 12,
+          "unit": "MPa",
+          "label": "ESTIMATED"
+        }
+      },
+      "check": "simply_supported_beam",
+      "result": {
+        "max_moment": {
+          "value": "0.0175",
+          "unit": "N·m",
+          "min": 0.017500000000000005,
+          "max": 0.017500000000000005,
+          "label": "ESTIMATED"
+        },
+        "second_moment_of_area": {
+          "value": "64",
+          "unit": "mm^4",
+          "min": 64,
+          "max": 64,
+          "label": "ESTIMATED"
+        },
+        "max_stress": {
+          "value": "0.547",
+          "unit": "MPa",
+          "min": 0.5468750000000001,
+          "max": 0.5468750000000001,
+          "label": "ESTIMATED"
+        },
+        "max_deflection": {
+          "value": "0.00372",
+          "unit": "mm",
+          "min": 0.003721788194444446,
+          "max": 0.003721788194444446,
+          "label": "ESTIMATED"
+        },
+        "deflection_ratio_L_over_delta": {
+          "value": "3.76e+03",
+          "unit": "",
+          "min": 3761.632653061223,
+          "max": 3761.632653061223,
+          "label": "ESTIMATED"
+        },
+        "safety_factor": {
+          "value": "21.9",
+          "unit": "",
+          "min": 21.94285714285714,
+          "max": 21.94285714285714,
+          "label": "ESTIMATED"
+        },
+        "formulas": [
+          "M_max = P·a·b/L",
+          "δ_max = P·b·(L² − b²)^1.5 / (9√3·E·I·L)",
+          "I = b·h³/12",
+          "σ = M·c/I",
+          "SF = σ_allow/σ"
+        ],
+        "verdicts": [
+          {
+            "check": "SF ≥ 2 (static, known material)",
+            "pass": true
+          },
+          {
+            "check": "SF ≥ 3 (printed, wood or uncertain material)",
+            "pass": true
+          },
+          {
+            "check": "δ ≤ L/250 (shelves, frames)",
+            "pass": true
+          }
+        ],
+        "teaches": "Moment grows with span; stiffness grows with depth cubed (h³), so a deeper section beats a wider one.",
+        "label": "ESTIMATED",
+        "ledger": {
+          "id": "chk-f0f186c6d7",
+          "project": "edith-orbit-r4-direct",
+          "pass": true,
+          "failed": [],
+          "label": "ESTIMATED"
+        }
+      }
+    },
+    {
+      "part": "Left key cap overhang",
+      "inputs": {
+        "section": {
+          "type": "rect",
+          "width": {
+            "value": 4.2,
+            "unit": "mm",
+            "label": "ESTIMATED"
+          },
+          "height": {
+            "value": 4.2,
+            "unit": "mm",
+            "label": "ESTIMATED"
+          }
+        },
+        "length": {
+          "value": 7,
+          "unit": "mm",
+          "label": "ESTIMATED"
+        },
+        "force": {
+          "value": 2,
+          "unit": "N",
+          "label": "ESTIMATED"
+        },
+        "youngs_modulus": {
+          "value": 1.2,
+          "unit": "GPa",
+          "label": "ESTIMATED"
+        },
+        "strength": {
+          "value": 12,
+          "unit": "MPa",
+          "label": "ESTIMATED"
+        }
+      },
+      "check": "cantilever",
+      "result": {
+        "bending_moment": {
+          "value": "0.014",
+          "unit": "N·m",
+          "min": 0.014,
+          "max": 0.014,
+          "label": "ESTIMATED"
+        },
+        "second_moment_of_area": {
+          "value": "25.9",
+          "unit": "mm^4",
+          "min": 25.93080000000002,
+          "max": 25.93080000000002,
+          "label": "ESTIMATED"
+        },
+        "max_bending_stress": {
+          "value": "1.13",
+          "unit": "MPa",
+          "min": 1.133786848072562,
+          "max": 1.133786848072562,
+          "label": "ESTIMATED"
+        },
+        "tip_deflection": {
+          "value": "0.00735",
+          "unit": "mm",
+          "min": 0.007348618459729566,
+          "max": 0.007348618459729566,
+          "label": "ESTIMATED"
+        },
+        "safety_factor": {
+          "value": "10.6",
+          "unit": "",
+          "min": 10.584000000000005,
+          "max": 10.584000000000005,
+          "label": "ESTIMATED"
+        },
+        "formulas": [
+          "M = F·L",
+          "I = b·h³/12",
+          "σ = M·c/I",
+          "δ = F·L³/(3·E·I)",
+          "SF = σ_allow/σ"
+        ],
+        "verdicts": [
+          {
+            "check": "SF ≥ 2 (static, known material)",
+            "pass": true
+          },
+          {
+            "check": "SF ≥ 3 (printed / uncertain material)",
+            "pass": true
+          }
+        ],
+        "label": "ESTIMATED",
+        "ledger": {
+          "id": "chk-237bb53d62",
+          "project": "edith-orbit-r4-direct",
+          "pass": true,
+          "failed": [],
+          "label": "ESTIMATED"
+        }
+      }
+    },
+    {
+      "part": "External USB-C cable example, 1 m with 0.20 mm² power conductors, no internal extension",
+      "inputs": {
+        "current": {
+          "value": 0.5,
+          "label": "ESTIMATED"
+        },
+        "length_one_way": {
+          "value": 1000,
+          "label": "ESTIMATED"
+        },
+        "cross_section": {
+          "value": 0.2,
+          "label": "ESTIMATED"
+        },
+        "resistivity": {
+          "value": 0.018,
+          "label": "ESTIMATED"
+        },
+        "supply_voltage": {
+          "value": 5,
+          "label": "ESTIMATED"
+        }
+      },
+      "check": "wire_drop",
+      "result": {
+        "resistance": {
+          "value": "0.18",
+          "unit": "Ω",
+          "min": 0.18,
+          "max": 0.18,
+          "label": "ESTIMATED"
+        },
+        "voltage_drop": {
+          "value": "0.09",
+          "unit": "V",
+          "min": 0.09,
+          "max": 0.09,
+          "label": "ESTIMATED"
+        },
+        "power_loss": {
+          "value": "0.045",
+          "unit": "W",
+          "min": 0.045,
+          "max": 0.045,
+          "label": "ESTIMATED"
+        },
+        "formulas": [
+          "R = ρ·2L/A",
+          "ΔV = I·R",
+          "P = I²·R"
+        ],
+        "teaches": "Thin or long wires waste voltage; motors and LED strips brown out at the far end.",
+        "label": "ESTIMATED",
+        "drop_fraction": {
+          "value": "0.018",
+          "unit": "",
+          "min": 0.018,
+          "max": 0.018,
+          "label": "ESTIMATED"
+        },
+        "verdicts": [
+          {
+            "check": "drop ≤ 3 % of supply",
+            "pass": true
+          }
+        ],
+        "ledger": {
+          "id": "chk-5c664714fc",
+          "project": "edith-orbit-r4-direct",
+          "pass": true,
+          "failed": [],
+          "label": "ESTIMATED"
+        }
+      }
+    }
+  ]
+}

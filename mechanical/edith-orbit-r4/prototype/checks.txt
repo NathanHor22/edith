@@ -1,0 +1,25 @@
+Only designed taper interference at 11 peg roots, 1.150 mm³ total.
+visor contacts the housing only at its four intended peg fits.
+frame contacts the housing only at its four intended peg fits.
+minus in and power out, minimum separation 0.550 mm.
+power in and minus out, minimum separation 0.550 mm.
+power in and plus out, minimum separation 0.550 mm.
+plus in and power out, minimum separation 0.431 mm.
+Modelled stems take up 0.35 mm slack then move 0.50 mm. Real switch limits unknown.
+Native right port, centred 15 x 7 mm external cable gauge through 16.8 x 7.6 mm clear opening.
+All three push bars clear each other at opposite extremes.
+Each key clears the shell in the rest, outward, mid-stroke and inward positions. Stops engage beyond travel.
+Nominal key stroke 0.85 mm from rest, including 0.35 mm assumed gap. Measure switch before use.
+Card, label, speaker, board, native socket and cable plug gauges clear all seven solids. No wire bend, plug engagement or real switch validated.
+body  104.00 x 132.00 x 13.40 mm   45.87 cm³ solid
+lid  104.00 x 132.00 x 6.15 mm   28.33 cm³ solid
+minus  62.10 x 12.83 x 4.20 mm   1.16 cm³ solid
+power  63.00 x 15.83 x 4.20 mm   1.21 cm³ solid
+plus  62.10 x 18.83 x 4.20 mm   1.22 cm³ solid
+visor  90.65 x 50.50 x 4.00 mm   2.56 cm³ solid
+frame  100.80 x 61.60 x 4.80 mm   2.95 cm³ solid
+STEP readback contains seven valid solids. STL readback checks passed.
+01-Top-fit.3mf contains 5 individually watertight bodies. Plate bounds checked in mm.
+02-Orbit.3mf contains 5 individually watertight bodies. Plate bounds checked in mm.
+03-Card-deck.3mf contains 2 individually watertight bodies. Plate bounds checked in mm.
+Physical fit, lid retention, PETG properties, microphone performance and battery safety remain untested.

@@ -1,0 +1,1372 @@
+{
+  "title": "Edith Orbit R4",
+  "project": "edith-orbit-r4-direct",
+  "features": [
+    "holds_load",
+    "printed_or_wooden_parts",
+    "overhang_or_arm",
+    "carries_current"
+  ],
+  "parts": [
+    {
+      "id": "body",
+      "label": "PETG shell",
+      "size": [
+        104,
+        85,
+        1.6
+      ],
+      "position": [
+        0,
+        -23.5,
+        0.8
+      ],
+      "color": "#eb3020",
+      "group": "case",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "front1",
+      "label": "",
+      "size": [
+        66,
+        38,
+        1.6
+      ],
+      "position": [
+        15,
+        27,
+        0.8
+      ],
+      "color": "#eb3020",
+      "group": "case",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "front2",
+      "label": "",
+      "size": [
+        5,
+        38,
+        1.6
+      ],
+      "position": [
+        -49.5,
+        27,
+        0.8
+      ],
+      "color": "#eb3020",
+      "group": "case",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "front3",
+      "label": "",
+      "size": [
+        104,
+        22,
+        1.6
+      ],
+      "position": [
+        0,
+        55,
+        0.8
+      ],
+      "color": "#eb3020",
+      "group": "case",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "wall4",
+      "label": "",
+      "size": [
+        2,
+        123,
+        11.6
+      ],
+      "position": [
+        51,
+        0,
+        7.4
+      ],
+      "color": "#eb3020",
+      "group": "case",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "wall5",
+      "label": "",
+      "size": [
+        2,
+        30,
+        11.6
+      ],
+      "position": [
+        -51,
+        51,
+        7.4
+      ],
+      "color": "#eb3020",
+      "group": "case",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "wall6",
+      "label": "",
+      "size": [
+        2,
+        82,
+        11.6
+      ],
+      "position": [
+        -51,
+        -24,
+        7.4
+      ],
+      "color": "#eb3020",
+      "group": "case",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "wall7",
+      "label": "",
+      "size": [
+        94,
+        2,
+        11.6
+      ],
+      "position": [
+        0,
+        -65,
+        7.4
+      ],
+      "color": "#eb3020",
+      "group": "case",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "wall8",
+      "label": "",
+      "size": [
+        96,
+        1.6,
+        11.6
+      ],
+      "position": [
+        0,
+        4,
+        7.4
+      ],
+      "color": "#eb3020",
+      "group": "case",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "wall9",
+      "label": "",
+      "size": [
+        91,
+        2,
+        11.6
+      ],
+      "position": [
+        0,
+        65,
+        7.4
+      ],
+      "color": "#eb3020",
+      "group": "case",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "wall10",
+      "label": "",
+      "size": [
+        1.2,
+        41,
+        6
+      ],
+      "position": [
+        -8,
+        26.5,
+        4.5
+      ],
+      "color": "#eb3020",
+      "group": "case",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "lid",
+      "label": "PETG back",
+      "size": [
+        104,
+        132,
+        1.8
+      ],
+      "position": [
+        0,
+        0,
+        14.3
+      ],
+      "color": "#303337",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "pilot",
+      "label": "Top fit gauge",
+      "size": [
+        104,
+        66,
+        2
+      ],
+      "position": [
+        0,
+        33,
+        1
+      ],
+      "color": "#eb3020",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "pilot_lid",
+      "label": "Gauge back",
+      "size": [
+        104,
+        66,
+        1.8
+      ],
+      "position": [
+        0,
+        33,
+        14.3
+      ],
+      "color": "#303337",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "minus",
+      "label": "Minus key",
+      "size": [
+        62,
+        4.6,
+        4.2
+      ],
+      "position": [
+        22,
+        9,
+        10.1
+      ],
+      "color": "#202429",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "power",
+      "label": "Power key",
+      "size": [
+        62.6,
+        5.05,
+        4.2
+      ],
+      "position": [
+        22.55,
+        16,
+        10.1
+      ],
+      "color": "#f1f0e7",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "plus",
+      "label": "Plus key",
+      "size": [
+        62,
+        4.6,
+        4.2
+      ],
+      "position": [
+        22,
+        23,
+        10.1
+      ],
+      "color": "#202429",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "visor",
+      "label": "Graphite visor",
+      "size": [
+        48,
+        9,
+        1.4
+      ],
+      "position": [
+        -25,
+        50,
+        -0.7
+      ],
+      "color": "#25282b",
+      "group": "visorset",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "right18",
+      "label": "",
+      "size": [
+        3,
+        40,
+        1.4
+      ],
+      "position": [
+        -48.3,
+        30,
+        -0.7
+      ],
+      "color": "#25282b",
+      "group": "visorset",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "left19",
+      "label": "",
+      "size": [
+        8,
+        40,
+        1.4
+      ],
+      "position": [
+        -6,
+        30,
+        -0.7
+      ],
+      "color": "#25282b",
+      "group": "visorset",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "chin",
+      "label": "",
+      "size": [
+        66,
+        17.5,
+        1.4
+      ],
+      "position": [
+        7.5,
+        14.6,
+        -0.7
+      ],
+      "color": "#25282b",
+      "group": "visorset",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "frame",
+      "label": "PETG card pocket",
+      "size": [
+        93,
+        6,
+        2.2
+      ],
+      "position": [
+        0,
+        -59.7,
+        -1.1
+      ],
+      "color": "#303337",
+      "group": "pocket",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "runner22",
+      "label": "",
+      "size": [
+        8,
+        58,
+        2.2
+      ],
+      "position": [
+        -46,
+        -31,
+        -1.1
+      ],
+      "color": "#303337",
+      "group": "pocket",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "runner23",
+      "label": "",
+      "size": [
+        8,
+        58,
+        2.2
+      ],
+      "position": [
+        46,
+        -31,
+        -1.1
+      ],
+      "color": "#303337",
+      "group": "pocket",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "paper",
+      "label": "Name card",
+      "size": [
+        86,
+        54,
+        0.38
+      ],
+      "position": [
+        0,
+        -30,
+        -0.55
+      ],
+      "color": "#f1f0e7",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "glass",
+      "label": "Waveshare display unit",
+      "size": [
+        40.55,
+        40.55,
+        2
+      ],
+      "position": [
+        -29.4,
+        26.5,
+        2.6
+      ],
+      "color": "#171620",
+      "group": "board",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "pcb",
+      "label": "",
+      "size": [
+        39,
+        40,
+        1.6
+      ],
+      "position": [
+        -29.4,
+        26.5,
+        7.8
+      ],
+      "color": "#226887",
+      "group": "board",
+      "qty": 0,
+      "shape": "board"
+    },
+    {
+      "id": "spk",
+      "label": "Oval speaker",
+      "size": [
+        40,
+        27,
+        10
+      ],
+      "position": [
+        28,
+        40.8,
+        7.8
+      ],
+      "color": "#232633",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "bat",
+      "label": "Inert battery gauge",
+      "size": [
+        94,
+        64,
+        9
+      ],
+      "position": [
+        0,
+        -29,
+        6.1
+      ],
+      "color": "#b4bebe",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "strap0",
+      "label": "Breakaway strap",
+      "size": [
+        10,
+        58,
+        1.8
+      ],
+      "position": [
+        -33,
+        89,
+        6
+      ],
+      "color": "#202429",
+      "group": "loop",
+      "qty": 1,
+      "shape": "box"
+    },
+    {
+      "id": "strap66",
+      "label": "Breakaway strap",
+      "size": [
+        10,
+        58,
+        1.8
+      ],
+      "position": [
+        33,
+        89,
+        6
+      ],
+      "color": "#202429",
+      "group": "loop",
+      "qty": 0,
+      "shape": "box"
+    },
+    {
+      "id": "tag",
+      "label": "04 visor label",
+      "position": [
+        19.5,
+        14.65,
+        -1.47
+      ],
+      "size": [
+        30,
+        15,
+        0.14
+      ],
+      "shape": "box",
+      "color": "#272a2d",
+      "qty": 1
+    },
+    {
+      "id": "socket",
+      "label": "",
+      "size": [
+        7.2,
+        9.5,
+        3.3
+      ],
+      "shape": "box",
+      "color": "#b7c4c7",
+      "qty": 0,
+      "position": [
+        -46.8,
+        26.5,
+        10.25
+      ],
+      "group": "board"
+    },
+    {
+      "id": "plug",
+      "label": "Loose USB-C cable",
+      "size": [
+        19,
+        15,
+        7
+      ],
+      "position": [
+        -59.9,
+        26.5,
+        10.25
+      ],
+      "shape": "box",
+      "color": "#282b2e",
+      "qty": 1
+    },
+    {
+      "id": "switch0",
+      "label": "",
+      "size": [
+        5.3,
+        4.5,
+        2.9
+      ],
+      "position": [
+        -11.95,
+        16.5,
+        10.05
+      ],
+      "shape": "box",
+      "color": "#78868c",
+      "group": "board",
+      "qty": 0
+    },
+    {
+      "id": "switch1",
+      "label": "",
+      "size": [
+        5.3,
+        4.5,
+        2.9
+      ],
+      "position": [
+        -11.95,
+        26.5,
+        10.05
+      ],
+      "shape": "box",
+      "color": "#78868c",
+      "group": "board",
+      "qty": 0
+    },
+    {
+      "id": "switch2",
+      "label": "",
+      "size": [
+        5.3,
+        4.5,
+        2.9
+      ],
+      "position": [
+        -11.95,
+        36.5,
+        10.05
+      ],
+      "shape": "box",
+      "color": "#78868c",
+      "group": "board",
+      "qty": 0
+    }
+  ],
+  "steps": [
+    {
+      "title": "Try the paper outline",
+      "add": [
+        "paper"
+      ],
+      "camera": [
+        -35,
+        25,
+        -160
+      ],
+      "target": [
+        0,
+        -30,
+        0
+      ],
+      "do": [
+        "Open **Edith-Orbit.html** and select a card color.",
+        "Replace **Nathan** with the name to print.",
+        "Choose **Print at 100%** and check the scale bar."
+      ],
+      "more": "The paper sheet contains a full-size 104 × 132 mm outline and an 86 × 54 mm removable name card, plus a 30 × 15 mm visor label. Compare it with your event pass. Body depth is 15.2 mm. The optional pocket brings the deepest point to 17.4 mm. The left power key adds 2.05 mm to the width at rest. The case replaces a pass holder. It is too thick for a normal plastic sleeve. Use the standalone HTML in a browser to save SVGs or print without scaling.",
+      "checks": []
+    },
+    {
+      "title": "Print the top section first",
+      "remove": [
+        "paper"
+      ],
+      "add": [
+        "pilot",
+        "pilot_lid"
+      ],
+      "camera": [
+        -86,
+        134,
+        182
+      ],
+      "target": [
+        0,
+        34,
+        4
+      ],
+      "explode": [
+        0,
+        0,
+        23
+      ],
+      "do": [
+        "Open **01-Top-fit.3mf** in Bambu Studio.",
+        "Choose your **A1** and **Generic PETG** profile.",
+        "Keep each part flat as supplied and print the top test set."
+      ],
+      "checks": [
+        {
+          "icon": "eye",
+          "expect": "Five test pieces"
+        }
+      ],
+      "more": "The plates are unsliced geometry in millimetres. Suggested starting values are 0.4 mm nozzle, 0.2 mm layers and three walls, subject to the installed nozzle. Check the layer preview and first-layer compensation. The gauge copies the upper 66 mm, including both strap slots, the speaker seat, left push bar tracks and native USB-C opening. The individual keys are also used with the full print."
+    },
+    {
+      "title": "Check the three switches",
+      "add": [
+        "minus",
+        "power",
+        "plus",
+        "board"
+      ],
+      "camera": [
+        12,
+        53,
+        177
+      ],
+      "target": [
+        0,
+        24,
+        5
+      ],
+      "do": [
+        "Leave **BAT** disconnected and unplug **USB-C**.",
+        "Set the raised center bar against **PWR** and line up **PLUS** and **BOOT** above and below it.",
+        "Hold the test back in place and check each key for free return."
+      ],
+      "callouts": [
+        {
+          "at": "minus",
+          "text": "BOOT",
+          "color": "#e89d57"
+        },
+        {
+          "at": "power",
+          "text": "PWR",
+          "color": "#e89d57"
+        },
+        {
+          "at": "plus",
+          "text": "PLUS",
+          "color": "#e89d57"
+        }
+      ],
+      "checks": [
+        {
+          "icon": "eye",
+          "expect": "Each key springs back"
+        }
+      ],
+      "more": "The switch contacts are 10 mm apart in the model. The outer buttons are 7 mm apart. The bars move 0.85 mm with a guessed 0.35 mm rest gap, so the last 0.50 mm must be checked against the actual switch travel. If a bar sticks, presses its neighbor or holds the switch down, stop. Check the three printed bars dry before trying them with the board."
+    },
+    {
+      "title": "Check the oval speaker",
+      "add": [
+        "spk"
+      ],
+      "camera": [
+        60,
+        83,
+        136
+      ],
+      "target": [
+        28,
+        40.8,
+        8
+      ],
+      "do": [
+        "Center the **speaker rim** over the seven swept slots.",
+        "Try the **lead exit** beside the display.",
+        "Check the **cone** and rubber edge for free movement."
+      ],
+      "checks": [
+        {
+          "icon": "eye",
+          "expect": "Only the rigid rim is supported"
+        }
+      ],
+      "more": "The horizontal speaker tray has 42 × 28.4 mm clearance for an estimated 40 × 27 × 10 mm driver. Check magnet height, terminal location and cone movement on the real part. Its electrical rating and exact outline remain unknown."
+    },
+    {
+      "title": "Test the direct USB-C opening",
+      "add": [
+        "plug"
+      ],
+      "camera": [
+        -140,
+        53,
+        80
+      ],
+      "target": [
+        -43,
+        26.5,
+        7
+      ],
+      "do": [
+        "Leave the far end of the **USB-C cable** unplugged.",
+        "Line up the plug with the **board socket** through the right edge.",
+        "Check that the shoulder clears and the **board** stays still."
+      ],
+      "wires": [
+        {
+          "points": [
+            [
+              -67,
+              26.5,
+              10.25
+            ],
+            [
+              -78,
+              26.5,
+              10.25
+            ],
+            [
+              -96,
+              23,
+              10.25
+            ]
+          ],
+          "color": "#33383a"
+        }
+      ],
+      "checks": [
+        {
+          "icon": "eye",
+          "expect": "No side load on the socket"
+        }
+      ],
+      "more": "No hub or internal extension is used. The cable connects directly to the original receptacle. The 16.8 × 7.6 mm opening has nominal clearance for a 15 × 7 mm shoulder. The socket center, height, setback and overmold need measurement. Never force the plug. The unplugged fit check draws no current. Sunday’s hypothetical 1 m external cable at 0.5 A drops 0.36 V with 0.05 mm² conductors, exceeding its 3% criterion. With 0.20 mm² it drops 0.09 V, using ΔV = 2IρL/A and ρ = 0.018 Ω·mm²/m. These estimates say nothing about your cable or charging suitability."
+    },
+    {
+      "title": "Print the portrait shell",
+      "remove": [
+        "pilot",
+        "pilot_lid",
+        "minus",
+        "power",
+        "plus",
+        "board",
+        "plug",
+        "spk"
+      ],
+      "add": [
+        "case"
+      ],
+      "camera": [
+        -109,
+        87,
+        229
+      ],
+      "do": [
+        "After the **upper gauge** fits, compare pack measurements with the 94 × 64 × 9 mm bay.",
+        "Open **02-Orbit.3mf** after the top section fits.",
+        "Print the **front**, **back** and **three keys** in the supplied positions."
+      ],
+      "more": "Use a dummy while testing. Verify the pack maker’s required clearances, insulation, protection-board end and lead exit first. The 606090 option in the earlier listing does not establish pack dimensions. The body target is just under A6. This is a prototype without drop, charging or wear qualification. The shared Waveshare drawing and A1 records in Sunday are unreviewed. No exact bare-board drawing or PETG strength sheet was available.",
+      "checks": []
+    },
+    {
+      "title": "Seat the three sliding bars",
+      "add": [
+        "power",
+        "minus",
+        "plus"
+      ],
+      "camera": [
+        46,
+        52,
+        143
+      ],
+      "target": [
+        20,
+        21,
+        8
+      ],
+      "do": [
+        "Put the longest bend in the upper **PLUS** track.",
+        "Seat the scalloped cap in the middle **PWR** track.",
+        "Lay the shallow bend in **BOOT** below it.",
+        "Keep every **collar** inside the side wall."
+      ],
+      "callouts": [
+        {
+          "at": "power",
+          "text": "Power",
+          "color": "#e89d57"
+        }
+      ],
+      "more": "The raised middle control operates power by feel. PLUS handles wake and actions. The user sees the buttons on the left from the front. On a rear view the positions are mirrored. USB can keep the device powered. Use the Controls view in Edith-Orbit.html to inspect the motion.",
+      "checks": []
+    },
+    {
+      "title": "Turn the connected screen and board together",
+      "add": [
+        "board"
+      ],
+      "camera": [
+        64,
+        103,
+        161
+      ],
+      "target": [
+        -28,
+        26.5,
+        6
+      ],
+      "do": [
+        "As viewed from the front, turn the **display unit** 90° counterclockwise from USB at the bottom.",
+        "Aim **USB-C** at the right edge and the switches toward the sliding bars.",
+        "Seat the **glass border** inside the short guides without twisting the ribbon."
+      ],
+      "arrows": [
+        {
+          "at": [
+            0,
+            19,
+            8
+          ],
+          "dir": [
+            0,
+            -1,
+            0
+          ],
+          "len": 15,
+          "text": "USB-C end"
+        }
+      ],
+      "checks": [
+        {
+          "icon": "eye",
+          "expect": "No pressure on the display"
+        }
+      ],
+      "more": "Keep the screen attached. Check the actual 40 × 39 mm board estimate, 41.2 mm glass seat, microphone alignment and all contact points. The preview assumes the image is rotated 90° clockwise relative to the module to stay upright. Check the current orientation before changing firmware. No software was changed."
+    },
+    {
+      "title": "Seat the speaker behind the grille",
+      "add": [
+        "spk"
+      ],
+      "camera": [
+        -41,
+        119,
+        174
+      ],
+      "target": [
+        20,
+        37,
+        7
+      ],
+      "do": [
+        "Face the **speaker** into the grille.",
+        "Keep the **SPK** pair clear of the sliding bars and lid pins."
+      ],
+      "wires": [
+        {
+          "points": [
+            [
+              8,
+              32,
+              6
+            ],
+            [
+              3,
+              35,
+              5
+            ],
+            [
+              1,
+              42,
+              8
+            ],
+            [
+              -6,
+              48,
+              10
+            ],
+            [
+              -24,
+              47.5,
+              11
+            ],
+            [
+              -46,
+              45,
+              11.5
+            ],
+            [
+              -46,
+              36.5,
+              11.9
+            ]
+          ],
+          "color": "#262733"
+        },
+        {
+          "points": [
+            [
+              8,
+              34,
+              6
+            ],
+            [
+              3,
+              37,
+              5
+            ],
+            [
+              1,
+              44,
+              8
+            ],
+            [
+              -6,
+              50,
+              10
+            ],
+            [
+              -24,
+              49.5,
+              11
+            ],
+            [
+              -46,
+              47,
+              11.5
+            ],
+            [
+              -46,
+              38.5,
+              11.9
+            ]
+          ],
+          "color": "#e65335"
+        }
+      ],
+      "more": "Red and black trace the existing speaker lead pair. Leave SPK disconnected during the fit check. The route is illustrative and connector polarity needs verification.",
+      "checks": []
+    },
+    {
+      "title": "Check the switch return",
+      "add": [],
+      "do": [
+        "Keep **USB-C** and **BAT** disconnected.",
+        "Press and release **PWR**, **PLUS** and **BOOT** one at a time.",
+        "Check the **guides** for rubbing or motion in a neighboring bar."
+      ],
+      "camera": [
+        -5,
+        30,
+        168
+      ],
+      "target": [
+        8,
+        21,
+        8
+      ],
+      "checks": [
+        {
+          "icon": "eye",
+          "expect": "Three free returns"
+        },
+        {
+          "icon": "eye",
+          "expect": "No side contact at full stroke"
+        }
+      ],
+      "more": "The switch springs must be able to return the sliders. Test the full stroke gently. Offset tips can make long bars bind. A soft or sticky key means the fit needs adjustment. The revised bars maintain a 4.2 × 4.2 mm section through the bends. The smallest modeled clearance between moving bars is 0.43 mm. ESTIMATED transverse deflection is 0.244 mm under 2 N over an idealized 22.5 mm cantilever, using δ = FL³/(3EI), E = 1.2 GPa. The stress estimate is 3.64 MPa, giving a factor of 3.29 against an assumed 12 MPa limit. The 7 mm end estimate is 0.007 mm. Neither check covers sliding friction, key return, layer bonding or shock.",
+      "forces": [
+        {
+          "at": [
+            54,
+            16,
+            10.1
+          ],
+          "dir": [
+            -1,
+            0,
+            0
+          ],
+          "newtons": 2,
+          "label": "Illustrative push",
+          "color": "#ec4724"
+        }
+      ]
+    },
+    {
+      "title": "Check the battery space with a dummy",
+      "add": [
+        "bat"
+      ],
+      "camera": [
+        40,
+        55,
+        240
+      ],
+      "do": [
+        "Place an inert **pack gauge** in the lower bay.",
+        "Check the upper gap toward **BAT** and the space for the protected end.",
+        "Stop if anything crosses the pouch outline or pushes on the back."
+      ],
+      "checks": [
+        {
+          "icon": "eye",
+          "expect": "No live cell in this test"
+        }
+      ],
+      "more": "The reserved 94 × 64 × 9 mm envelope is a design target only. The real pack, cable bend and manufacturer’s expansion allowance are unverified. The 2.4 mm reinforced rear strip estimates 0.212 mm movement at a 1 N point load over 65.5 mm using δ = PL³/(48EI), with hypothetical E = 1.2 GPa. This strip calculation does not establish battery safety.",
+      "forces": [
+        {
+          "at": [
+            0,
+            -29,
+            15.2
+          ],
+          "dir": [
+            0,
+            0,
+            -1
+          ],
+          "newtons": 1,
+          "label": "Model only",
+          "color": "#e69c49"
+        }
+      ]
+    },
+    {
+      "title": "Check the back cover",
+      "add": [
+        "lid"
+      ],
+      "camera": [
+        -110,
+        86,
+        235
+      ],
+      "do": [
+        "Line up the **tapered pins** with their holes.",
+        "Press only at the **perimeter** of the unpowered test shell.",
+        "Check that the seam stays flat and all three keys return."
+      ],
+      "checks": [
+        {
+          "icon": "eye",
+          "expect": "No bowing or pressure"
+        }
+      ],
+      "more": "The back uses eleven friction pegs. The card frame and visor each use four smaller pegs. Their retention, wear and drop resistance must be tested physically. The small peg section under 3 N has ESTIMATED shear factor 4.64 from Aτ/F with hypothetical allowable shear 6 MPa. Withdrawal force remains unknown."
+    },
+    {
+      "title": "Print the trim face down",
+      "add": [],
+      "camera": [
+        -98,
+        32,
+        -229
+      ],
+      "target": [
+        0,
+        0,
+        0
+      ],
+      "do": [
+        "Open **03-Card-deck.3mf** in Bambu Studio.",
+        "Leave the **visor** and **card frame** flat with the pins pointing up.",
+        "Use your **Generic PETG** profile and inspect the pin bases."
+      ],
+      "more": "The dark parts are separate prints. Use a second spool between plates or print all parts in one color. No multi-material unit is required."
+    },
+    {
+      "title": "Fit the instrument visor",
+      "add": [
+        "visorset"
+      ],
+      "camera": [
+        -48,
+        67,
+        -178
+      ],
+      "target": [
+        0,
+        32,
+        0
+      ],
+      "do": [
+        "Align the four **visor pins** with their sockets around the screen.",
+        "Support the **shell** and press gently over each pin.",
+        "Keep the **grille** and both strap slots clear."
+      ],
+      "checks": [
+        {
+          "icon": "eye",
+          "expect": "Screen and sound slots remain open"
+        }
+      ],
+      "more": "The left side of the visor carries the 04 marking. The three small slots above the display expose the printed shell. Stop if a pin starts to split. Preview colors assume vermilion and graphite generic PETG, with an optional ivory power key."
+    },
+    {
+      "title": "Apply the 04 marking",
+      "add": [
+        "tag"
+      ],
+      "camera": [
+        5,
+        18,
+        -120
+      ],
+      "target": [
+        20,
+        14,
+        0
+      ],
+      "do": [
+        "Cut the **30 × 15 mm marking** from thin nonmetallic adhesive stock.",
+        "Center it on the **flat pad** under the speaker.",
+        "Keep the **power icon** and the seven slots clear."
+      ],
+      "more": "This exterior graphic is optional. Use the 04 label supplied with your chosen card. The right-hand USB-C opening and speaker slots must stay clear."
+    },
+    {
+      "title": "Fit the card pocket",
+      "add": [
+        "pocket"
+      ],
+      "camera": [
+        -57,
+        28,
+        -172
+      ],
+      "target": [
+        0,
+        -25,
+        0
+      ],
+      "do": [
+        "Point the **open end** toward the display.",
+        "Align the four **side pins** with the matching sockets.",
+        "Press the frame at the side rails."
+      ],
+      "more": "The removable pocket projects 2.2 mm from the front. The thin channel behind its lip is for a flexible paper card. Do not force a rigid access badge into the slot.",
+      "checks": []
+    },
+    {
+      "title": "Slide in your name card",
+      "add": [
+        "paper"
+      ],
+      "camera": [
+        -60,
+        70,
+        -222
+      ],
+      "do": [
+        "Trim the **paper card** to the printed edges.",
+        "Feed the lower edge into the **two rails** from above.",
+        "Check that the name remains visible with the display off."
+      ],
+      "more": "The card is 86 × 54 mm. The printable sheet also includes the visor marking. The instrument display in the design preview is artwork only. Firmware stays unchanged.",
+      "checks": []
+    },
+    {
+      "title": "Test both strap bridges on a bench",
+      "add": [
+        "loop"
+      ],
+      "camera": [
+        -82,
+        85,
+        -302
+      ],
+      "target": [
+        0,
+        17,
+        0
+      ],
+      "do": [
+        "Use a **breakaway lanyard** with two ends that fit freely.",
+        "Check each **bridge** on the empty shell over a padded bench.",
+        "Try a weighted dummy off the body and inspect the pegs and slots."
+      ],
+      "forces": [
+        {
+          "at": [
+            6,
+            -22,
+            3
+          ],
+          "dir": [
+            0,
+            -1,
+            0
+          ],
+          "newtons": 5,
+          "label": "Example load",
+          "color": "#e39353"
+        },
+        {
+          "at": [
+            -33,
+            60,
+            6
+          ],
+          "dir": [
+            0,
+            1,
+            0
+          ],
+          "newtons": 2.045,
+          "label": "2.05 N est.",
+          "color": "#26a389"
+        },
+        {
+          "at": [
+            33,
+            60,
+            6
+          ],
+          "dir": [
+            0,
+            1,
+            0
+          ],
+          "newtons": 2.955,
+          "label": "2.95 N est.",
+          "color": "#26a389"
+        }
+      ],
+      "checks": [
+        {
+          "icon": "eye",
+          "expect": "Inspect both strap bridges"
+        },
+        {
+          "icon": "eye",
+          "expect": "No live pack or wear test"
+        }
+      ],
+      "more": "The render illustrates the strap ends only. At an ESTIMATED 5 N load offset by 6 mm, ΣF = 0 and ΣM = 0 give 2.05 and 2.95 N vertical reactions. A single bridge carrying 5 N over 14 mm gives about 0.004 mm deflection with δ = PL³/(48EI). These idealized checks cannot verify angled loads, shock, breakaway force or fatigue. Do not wear the prototype until physical retention, pull and thermal tests are complete."
+    }
+  ],
+  "camera": [
+    -62,
+    57,
+    -280
+  ],
+  "floor": -83,
+  "forceScale": 10,
+  "note": "Unpowered R4 fit study. The board faces the right side for direct USB-C access. All sizes are trial values. Use an inert pack gauge. Do not wear or charge the prototype."
+}

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="123mm" height="54mm" viewBox="0 0 1230 540" font-family="Arial,Helvetica,sans-serif"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="540" viewBox="0 0 860 540" font-family="Arial,Helvetica,sans-serif">
+ <rect width="860" height="540" rx="14" fill="#f2f1e9"/>
+ <g fill="#14171a"><g transform="translate(67 47) skewX(-16)"><path d="M0 0H43L38 9H13V13H36V21H13V25H44L38 34H0ZM47 0H82L91 8V26L82 34H47ZM60 9V25H75L78 22V12L75 9ZM96 0H109V34H96ZM114 0H156V10H142V34H129V10H114ZM161 0H174V12H191V0H204V34H191V22H174V34H161Z" fill-rule="evenodd"/></g>
+ <text x="299" y="76" font-family="Arial,sans-serif" font-size="24" font-weight="bold" letter-spacing="5">ORBIT</text>
+ <path d="M60 112H800V116H60Z"/>
+ <text x="799" y="77" font-weight="bold" font-size="21" text-anchor="end" letter-spacing="3">エディス</text>
+ <text transform="translate(47 301) skewX(-12)" textLength="699" lengthAdjust="spacingAndGlyphs" font-family="Arial Black,Arial,sans-serif" font-size="180" font-weight="900" stroke="#14171a" stroke-width="2.5" letter-spacing="-6">NATHAN</text>
+ <path d="M60 351H800V355H60Z"/>
+ <text x="60" y="403" font-size="23" font-weight="bold" letter-spacing="3.2">PILOT</text>
+ <text x="181" y="403" font-family="Consolas,monospace" font-size="24">/ 04</text>
+ <path d="M61 431H256V438H61Z"/>
+ <g transform="translate(293 386) skewX(-24)"><rect x="0" width="6" height="52"/><rect x="14" width="6" height="52"/><rect x="28" width="6" height="52"/><rect x="42" width="6" height="52"/><rect x="56" width="6" height="52"/><rect x="70" width="6" height="52"/></g>
+ </g>
+ <g fill="#ed3323"><path d="M528 376H860V542H453Z"/>
+ <path d="M502 376H516L441 542H427Z M477 376H490L415 542H402Z"/></g>
+ <g fill="#fbfaf4" transform="translate(680 391) scale(.77)"><path d="M0 92 33 4H157L135 26H60L55 39H123L102 60H47L43 71H101L80 92Z"/></g></svg><svg x="930" y="0" xmlns="http://www.w3.org/2000/svg" width="300" height="150" viewBox="0 0 300 150" font-family="Arial,Helvetica,sans-serif"><rect width="300" height="150" rx="10" fill="#25282b"/>
+ <g fill="#f4f3ea">
+ <text x="9" y="34" font-weight="bold" font-size="24" letter-spacing="4">TYPE</text>
+ <path d="M9 47H107V51H9Z"/>
+ <g transform="translate(148 13) skewX(-11) scale(.84 .91)" fill-rule="evenodd">
+ <path d="M0 18 16 0H66L79 14V118L63 134H11L0 120ZM28 27V107H51V27ZM86 89L127 0H166V79H176V106H166V134H137V106H86ZM115 79H137V32Z"/>
+ </g>
+ <text x="8" y="131" font-weight="bold" letter-spacing="2.8" font-size="23">ORBIT</text>
+ </g>
+ <path fill="#ed3323" d="M20 67H112L100 99H8Z"/></svg></svg>
