@@ -12,6 +12,18 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 027 · microphone selection and battery measurements
+
+The [audio policy](audio/README.md) now compares each microphone with its own
+recent background. The USB bench reports the selected input, peak RMS counts
+and clipping without logging a second audio stream. The wearer still has to
+start each question and can stop or cancel it.
+
+Use [battery observation](power/README.md) for supervised charging, runtime
+and powered-off retention trials. USB command `p` returns an estimated
+voltage and charge status. Command `i` reports the last completed interval
+away from the USB host on this boot. Neither wakes the panel.
+
 ## Batch 026 · instrument dial
 
 The red index rests at noon on the identity and prompt screens. While recording

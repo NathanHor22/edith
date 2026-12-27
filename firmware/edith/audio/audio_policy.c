@@ -5,10 +5,8 @@ enum {
     ONSET_FRAMES = 3,
     MIN_VOICE_FRAMES = 6,
     WAIT_FRAMES = 200,
-    VOICE_RMS = 320,
-    RELEASE_RMS = 240,
-    QUIET_ROOM_RMS = 55,
-    QUIET_ROOM_FRAMES = 3,
+    IMMEDIATE_RMS = 900,
+    FLOOR_MIN_RMS = 55,
     SOFT_VOICE_RMS = 160,
     SOFT_RELEASE_RMS = 110,
     CLIP_LEVEL = 32700,
@@ -35,10 +33,9 @@ static level_t measure(const int16_t *stereo, unsigned channel)
     return (level_t){squares * EDITH_AUDIO_FRAME - (uint64_t)(sum * sum), clips};
 }
 
-static bool voiced(level_t level, uint64_t rms)
+static uint32_t power_of(level_t level)
 {
-    uint64_t threshold = rms * EDITH_AUDIO_FRAME;
-    return level.variance >= threshold * threshold;
+    return (uint32_t)(level.variance / (EDITH_AUDIO_FRAME * EDITH_AUDIO_FRAME));
 }
 
 static void put_le(uint8_t *out, uint32_t value, unsigned bytes)
@@ -65,48 +62,63 @@ void edith_audio_policy_init(edith_audio_policy_t *policy, uint8_t *wav)
     policy->wav = wav;
 }
 
-static void detect_onset(edith_audio_policy_t *policy, const int16_t *stereo,
-                         level_t left, level_t right)
+// Estimate each background separately, only from frames after the recording
+// indicator. The third lowest of up to 20 samples tolerates two short dropouts.
+static uint32_t noise_power(const uint32_t *history, unsigned n)
 {
-    // Only use the softer threshold after both inputs have been quiet together.
-    // Never open the microphone before consent to estimate the noise level.
-    if (!voiced(left, QUIET_ROOM_RMS) && !voiced(right, QUIET_ROOM_RMS)) {
-        if (++policy->quiet_frames >= QUIET_ROOM_FRAMES) policy->quiet_room = true;
-    } else {
-        policy->quiet_frames = 0;
+    if (n < ONSET_FRAMES) return IMMEDIATE_RMS * IMMEDIATE_RMS / 4;
+    uint32_t a = UINT32_MAX, b = UINT32_MAX, c = UINT32_MAX;
+    for (unsigned i = 0; i < n; ++i) {
+        uint32_t p = history[i];
+        if (p < a) { c = b; b = a; a = p; }
+        else if (p < b) { c = b; b = p; }
+        else if (p < c) c = p;
     }
-    unsigned onset_rms = policy->quiet_room ? SOFT_VOICE_RMS : VOICE_RMS;
-    unsigned slot = (policy->elapsed - 1) % EDITH_AUDIO_PREROLL;
-    memcpy(policy->preroll[slot], stereo, sizeof(policy->preroll[slot]));
-    if (!voiced(left, onset_rms) && !voiced(right, onset_rms)) {
-        policy->onset = 0;
-        memset(policy->onset_energy, 0, sizeof(policy->onset_energy));
-        memset(policy->onset_clips, 0, sizeof(policy->onset_clips));
-        return;
-    }
-    policy->onset_energy[0] += left.variance;
-    policy->onset_energy[1] += right.variance;
-    policy->onset_clips[0] += left.clips;
-    policy->onset_clips[1] += right.clips;
-    if (++policy->onset < ONSET_FRAMES) {
-        return;
-    }
+    return c > FLOOR_MIN_RMS * FLOOR_MIN_RMS ? c : FLOOR_MIN_RMS * FLOOR_MIN_RMS;
+}
 
-    /* Prefer a clean channel if its onset reaches the voice threshold. */
-    bool usable[2];
-    uint64_t threshold = onset_rms * EDITH_AUDIO_FRAME;
+static void detect_onset(edith_audio_policy_t *policy, const int16_t *stereo,
+                         const level_t levels[2])
+{
+    unsigned prior = policy->elapsed - 1, slot = prior % EDITH_AUDIO_PREROLL;
+    unsigned n = prior < EDITH_AUDIO_PREROLL ? prior : EDITH_AUDIO_PREROLL;
+    memcpy(policy->preroll[slot], stereo, sizeof(policy->preroll[slot]));
     for (unsigned i = 0; i < 2; ++i) {
-        usable[i] = policy->onset_clips[i] < CLIP_SAMPLES &&
-                    policy->onset_energy[i] >= ONSET_FRAMES * threshold * threshold;
+        // Freeze each estimate during a candidate so it cannot learn the onset.
+        if (policy->onset[i] == 0)
+            policy->floor_power[i] = noise_power(policy->history[i], n);
+        uint32_t p = power_of(levels[i]);
+        policy->history[i][slot] = p;
+        if (p < SOFT_VOICE_RMS * SOFT_VOICE_RMS || p < 4ULL * policy->floor_power[i]) {
+            policy->onset[i] = 0;
+            policy->onset_energy[i] = 0;
+            policy->onset_clips[i] = 0;
+        } else {
+            ++policy->onset[i];
+            policy->onset_energy[i] += p;
+            policy->onset_clips[i] += levels[i].clips;
+        }
     }
-    policy->channel = usable[0] != usable[1] ? (unsigned)usable[1] :
-                      (unsigned)(policy->onset_energy[1] > policy->onset_energy[0]);
+    bool first = policy->onset[0] == ONSET_FRAMES, second = policy->onset[1] == ONSET_FRAMES;
+    if (!first && !second) return;
+    bool clean0 = first && policy->onset_clips[0] < CLIP_SAMPLES;
+    bool clean1 = second && policy->onset_clips[1] < CLIP_SAMPLES;
+    // Compare signal/background ratios without division. Lock for the whole WAV.
+    bool clearer = policy->onset_energy[1] * policy->floor_power[0] >
+                   policy->onset_energy[0] * policy->floor_power[1];
+    policy->channel = first != second ? second : clean0 != clean1 ? clean1 : clearer;
+    // Hysteresis: onset at 2x background RMS, release at 4/3x.
+    uint64_t release = 16ULL * policy->floor_power[policy->channel] / 9;
+    if (n < 2 * ONSET_FRAMES - 1) release = 240 * 240; // no measured baseline at immediate start
+    policy->release_power = release > SOFT_RELEASE_RMS * SOFT_RELEASE_RMS ?
+                            release : SOFT_RELEASE_RMS * SOFT_RELEASE_RMS;
     policy->active = true;
     unsigned count = policy->elapsed < EDITH_AUDIO_PREROLL ? policy->elapsed : EDITH_AUDIO_PREROLL;
     for (unsigned i = policy->elapsed - count; i < policy->elapsed; ++i) {
         const int16_t *frame = policy->preroll[i % EDITH_AUDIO_PREROLL];
         level_t level = measure(frame, policy->channel);
-        policy->voiced += voiced(level, policy->quiet_room ? SOFT_RELEASE_RMS : RELEASE_RMS);
+        if (i >= policy->elapsed - ONSET_FRAMES)
+            policy->voiced += power_of(level) >= policy->release_power;
         policy->clipping |= level.clips >= CLIP_SAMPLES;
         append(policy, frame);
     }
@@ -120,15 +132,15 @@ bool edith_audio_policy_push(edith_audio_policy_t *policy, const int16_t *stereo
     ++policy->elapsed;
     level_t levels[2] = {measure(stereo, 0), measure(stereo, 1)};
     for (unsigned i = 0; i < 2; ++i) {
-        uint32_t power = (uint32_t)(levels[i].variance / (EDITH_AUDIO_FRAME * EDITH_AUDIO_FRAME));
+        uint32_t power = power_of(levels[i]);
         if (power > policy->max_power[i]) policy->max_power[i] = power;
     }
     if (!policy->active) {
-        detect_onset(policy, stereo, levels[0], levels[1]);
+        detect_onset(policy, stereo, levels);
         policy->done = !policy->active && policy->elapsed >= WAIT_FRAMES;
     } else {
         level_t level = levels[policy->channel];
-        bool voice = voiced(level, policy->quiet_room ? SOFT_RELEASE_RMS : RELEASE_RMS);
+        bool voice = power_of(level) >= policy->release_power;
         policy->voiced += voice;
         policy->silence = voice ? 0 : policy->silence + 1;
         policy->clipping |= level.clips >= CLIP_SAMPLES;

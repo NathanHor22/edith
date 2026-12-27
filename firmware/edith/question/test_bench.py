@@ -190,6 +190,7 @@ class TrialSerial(FakeSerial):
             if state == 5:
                 self.simulate_consented_question()
                 self._line("I (111) question: stop pause frames 315 below 60")
+                self._line("I (115) question: mic 2 power 250000/360000 voiced 120 of 315 clipped 0")
             self._line(f"I (41) edith: keys plus 0 minus {minus} down 0 0 state {state}")
         elif data.startswith(b"Q DISARM "):
             self.commands.append(data.decode().strip())
@@ -220,6 +221,7 @@ def test_local_trial_requires_opt_in_for_visible_text(show):
     assert keys.commands[-1].startswith("Q DISARM ")
     assert any("Too quiet" in line for line in output)
     assert "Capture ended by pause. Sampled 6300 ms. Final low-level interval 1200 ms." in output
+    assert "Selected input 2. Peak frame RMS 500/600. Above threshold 2400 ms. Clipping no." in output
     assert sum(phrase in line for line in output) == int(show)
 
 

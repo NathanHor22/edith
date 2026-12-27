@@ -242,9 +242,10 @@ cleanup:
     if (err == ESP_OK) {
         *result = edith_audio_policy_finish(policy);
         result->time_limit |= deadline_hit;
-        ESP_LOGI("question", "max frame power %u/%u voiced %u of %u",
+        ESP_LOGI("question", "mic %u power %u/%u voiced %u of %u clipped %d",
+                 policy->active ? policy->channel + 1 : 0,
                  (unsigned)policy->max_power[0], (unsigned)policy->max_power[1],
-                 policy->voiced, policy->elapsed);
+                 policy->voiced, policy->elapsed, result->clipping);
     }
     if (policy) erase_buffer(policy, sizeof *policy);
     free(policy);

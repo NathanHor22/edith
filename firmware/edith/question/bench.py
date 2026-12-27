@@ -4,6 +4,7 @@ import base64
 import binascii
 import hashlib
 import json
+import math
 import os
 import re
 import time
@@ -20,6 +21,7 @@ QUESTION = re.compile(r"[0-9a-f]{32}\Z")
 HASH = re.compile(r"[0-9a-f]{64}\Z")
 STOP = re.compile(rb"question: stop (pause|plus|limit|quiet) frames (\d{1,4}) below (\d{1,4})\b")
 KEYS = re.compile(rb"edith: keys plus (\d+) minus (\d+) down ([01]) ([01]) state (\d+)\b")
+LEVELS = re.compile(rb"question: mic ([012]) power (\d{1,10})/(\d{1,10}) voiced (\d{1,4}) of (\d{1,4}) clipped ([01])\b")
 
 
 class BenchError(Exception):
@@ -165,6 +167,13 @@ class BenchBridge:
                     reason, frames, below = stop.groups()
                     report(f"Capture ended by {reason.decode('ascii')}. "
                            f"Sampled {int(frames) * 20} ms. Final low-level interval {int(below) * 20} ms.")
+                levels = LEVELS.search(line) if report else None
+                if levels:
+                    channel, left, right, voiced, total, clipped = map(int, levels.groups())
+                    if voiced <= total <= 1000 and max(left, right) <= 32768 ** 2:
+                        report(f"Selected input {channel or 'none'}. Peak frame RMS "
+                               f"{math.isqrt(left)}/{math.isqrt(right)}. "
+                               f"Above threshold {voiced * 20} ms. Clipping {'yes' if clipped else 'no'}.")
                 line.clear()
         raise BenchError("No badge key status received")
 

@@ -7,7 +7,7 @@ recommendation. They should leave with a private email containing only the conta
 each person agreed to share. A separate, deliberate action lets them ask the speaker a
 question. Networking never records a conversation.
 
-**Current stage — compact firmware 0.26.0 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.27.1 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 runs a demo identity dial, lift and button wake, six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. The physical badge does not yet exchange contacts. The
 two-party and event workflows run with synthetic attendees on a laptop. One spoken
@@ -15,6 +15,8 @@ question reached local moderation from the physical badge over USB.
 
 **One badge first.** Run the [USB check and local voice trial](firmware/edith/question/README.md#one-badge-voice-check).
 The [Agora trial](voice/AGORA.md) adds online transcription with local fallback for opted-in recordings.
+See the [microphone policy](firmware/edith/audio/README.md) and [battery trials](firmware/edith/power/README.md)
+for bench diagnostics and limits.
 Finish the [single-badge checks](docs/FIELD.md#one-badge-first) before trying a second badge.
 
 ## Rehearse locally

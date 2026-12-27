@@ -84,7 +84,7 @@ int main(void)
     assert(!feed(20, 15, 8));
     assert(!feed(95, 75, 6));
     assert(!feed(200, 115, 8));
-    assert(policy.active && policy.quiet_room);
+    assert(policy.active && policy.release_power == 110 * 110);
     assert(!feed(20, 15, 45));
     assert(!feed(260, 90, 9));
     assert(feed(0, 0, EDITH_AUDIO_END_SILENCE));
@@ -107,15 +107,47 @@ int main(void)
     assert((read_le(44 + (8 + 12 + 23) * 640) & 0xffff) == 95);
     assert((read_le(44 + (8 + 12 + 23 + 19) * 640) & 0xffff) == 95);
 
-    // A noisy channel prevents lowering the threshold. A new capture must
-    // forget the quiet-room decision from the previous question.
+    // Unchanging noise is not speech. New questions start with fresh floors.
     edith_audio_policy_init(&policy, wav);
     assert(feed(210, 10, 200));
-    assert(!policy.quiet_room && edith_audio_policy_finish(&policy).weak);
+    assert(policy.floor_power[0] == 210 * 210 && edith_audio_policy_finish(&policy).weak);
     edith_audio_policy_init(&policy, wav);
     assert(!feed(0, 0, 10));
     assert(feed(95, 115, 190));
-    assert(policy.quiet_room && edith_audio_policy_finish(&policy).weak);
+    assert(edith_audio_policy_finish(&policy).weak);
+
+    // Previously the left channel alone triggered an upload after 60 ms.
+    edith_audio_policy_init(&policy, wav);
+    assert(feed(480, 90, 200));
+    assert(edith_audio_policy_finish(&policy).weak && !policy.active);
+
+    // A soft phrase can start on the quiet input even with a noisy neighbour.
+    edith_audio_policy_init(&policy, wav);
+    assert(!feed(470, 30, 25));
+    assert(!feed(475, 205, 10));
+    assert(policy.channel == 1 && policy.active);
+    assert(feed(475, 30, EDITH_AUDIO_END_SILENCE));
+    assert(!edith_audio_policy_finish(&policy).weak && policy.voiced == 10);
+
+    // Both pass. The quieter channel has better contrast. Keep it even if
+    // the other mic gets louder mid-phrase, and stop over steady background.
+    edith_audio_policy_init(&policy, wav);
+    assert(!feed(420, 200, 22));
+    assert(!feed(1100, 900, 9));
+    assert(policy.active && policy.channel == 1);
+    assert(!feed(3900, 650, 6));
+    assert(feed(4000, 265, EDITH_AUDIO_END_SILENCE));
+    assert((read_le(44 + (lead + 9) * 640) & 0xffff) == 650);
+    assert(!edith_audio_policy_finish(&policy).weak && policy.voiced == 15);
+
+    // Alternating one-frame clicks must not combine into an onset.
+    edith_audio_policy_init(&policy, wav);
+    assert(!feed(40, 45, 10));
+    for (unsigned i = 0; i < 10; ++i) {
+        assert(!feed(1200, 45, 1));
+        assert(!feed(40, 900, 1));
+    }
+    assert(!policy.active && edith_audio_policy_finish(&policy).weak);
 
     edith_audio_policy_init(&policy, wav);
     wav[EDITH_AUDIO_WAV_CAPACITY] = 0xab;

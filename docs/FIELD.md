@@ -24,6 +24,17 @@ The first pilot uses one compact unit, one test identity and one laptop. Work do
 this list before starting a two-badge trial. The targets are proposed acceptance
 criteria. Keep raw speech, transcripts and device identifiers private.
 
+**Batch 027.** The new microphone selection policy rejected two steady-noise
+samples previously accepted by the old policy. On eight generated mixes of
+one speech clip with differing noise levels it retained the final phrase's
+time interval. These are sample retention checks. They do not measure
+transcription accuracy or isolate a competing speaker. A 15.34 s on-badge
+trial selected input 2 with no clipping or USB retries. Both engines returned
+text. They differed on the opening, which has no verified reference.
+The [battery monitor](../firmware/edith/power/README.md) observed a rising
+terminal voltage with the charging indication active. The initial connection
+time is unknown. Battery runtime and powered-off retention remain open.
+
 | Check | What to demonstrate | Current evidence |
 | --- | --- | --- |
 | Speech and controls | Ask ten different questions at normal and soft volume. Include names, numbers, acronyms and a brief pause. Compare the actual words and meaning. Reject silence, finish with PLUS, cancel with MINUS, and check the microphone stays off outside a question. | On 0.24.2 both local models got the numbers but missed a final acronym confirmed by the wearer. The 0.24.3 policy retained the end of all 18 simulated quiet endings. The wearer confirmed the ending of one 0.24.3 local transcript. The ten-question trial remains open. |

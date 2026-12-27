@@ -12,14 +12,26 @@ Only use the first `result.wav_bytes` on `ESP_OK`. Request a permit at `POST /v1
 | `clipping` | “The mic overloaded. Speak more softly or move back.” A WAV is available if `wav_bytes` is nonzero. |
 | `time_limit` | The capture reached its wall-clock deadline or its 20-second sample budget. |
 
-The policy measures DC-removed RMS in 20 ms frames after a 100 ms startup discard.
-It waits up to four seconds for three consecutive above-threshold frames and
-keeps up to 400 ms of the recent input, including the onset. It selects one
-channel for the clip, preferring a usable clean channel, then higher onset energy.
-The default onset and release thresholds are 320 and 240 RMS counts. If both
-inputs fall below 55 for three consecutive frames before speech, the thresholds
-drop to 160 and 110 for this question only. The mic stays off until the physical
-press and visible recording prompt.
+### Batch 027 · choosing a microphone
+
+The policy measures DC-removed power in 20 ms frames after a 100 ms startup
+discard. The microphone stays off until a fresh physical press and a visible
+recording prompt. No calibration runs between questions.
+
+Each input gets its own estimate of background power. The third lowest of
+up to 20 recent frames ignores two short dropouts. A minimum background of
+55 RMS counts keeps a quiet input from getting a near-infinite score. Before
+three baseline frames are available, only strong starts at or above 900 RMS
+can trigger. The ring retains up to 400 ms around onset.
+
+An input needs three consecutive frames at twice its background RMS or more,
+with a minimum of 160. Freeze the estimate during that candidate. If both
+inputs qualify together, prefer the one without clipping, then the higher
+signal-to-background power ratio. Lock that one channel for the whole WAV.
+The release threshold is four thirds of its background RMS, at least 110,
+or 240 for an immediate start. Playback gain is separate and applies only
+to the Agora copy. This policy cannot separate two people talking into the
+same microphone or reliably reject sudden loud background speech.
 
 After 1.2 seconds below the release threshold, the policy ends the clip. The
 WAV keeps the complete interval because it can contain quiet final syllables.
@@ -51,8 +63,9 @@ now reapplies 30 dB after enable on every capture and verifies both inputs are
 enabled at code 10. A readback failure is a hardware error. It does not present
 as a quiet speaker.
 
-The bench log reports only maximum DC-removed frame power per channel, voiced
-frame count and clip status. Power is in squared PCM sample units. It contains no
+The bench log reports the selected input, maximum DC-removed frame power per
+channel, above-threshold frame count and clip status. Input zero means no
+onset. The USB helper shows integer RMS counts. The diagnostic contains no
 waveform. Both channels returned a signal on the physical board. One question
 passed the original speech threshold, reached the laptop over USB, received its
 matching receipt and produced a nonempty local transcript. This single test does
@@ -82,4 +95,4 @@ Waveshare's schematic connects the two microphones to ES7210 MIC1 and MIC2. Its 
 
 ## Host tests
 
-Run `./firmware/edith/audio/test.ps1` with MSVC Build Tools on Windows. It compiles the portable policy and exercises generated PCM for DC rejection, per-channel power, channel selection, weak and clipped signals, VAD tail trimming, WAV fields and the 20-second limit.
+Run `./firmware/edith/audio/test.ps1` with MSVC Build Tools on Windows. It compiles the portable policy and exercises generated PCM for DC rejection, steady noise, alternating impacts, channel selection, weak and clipped signals, quiet endings, WAV fields and the 20-second limit.

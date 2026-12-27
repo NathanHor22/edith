@@ -3,6 +3,7 @@
 // The display wakes on the button, a lift to view or serial 'w', and sleeps 6 s later.
 // Serial 'j' and 't' probe and exercise the microSD test journal (store.c).
 #include "card.h"
+#include "power.h"
 #include "edith_question.h"
 #include "radio.h"
 #include "store.h"
@@ -204,6 +205,8 @@ static void usb_input(int c, uint32_t now) {
                  gpio_get_level(PIN_BUTTON) == 0, gpio_get_level(PIN_MINUS) == 0,
                  (int)edith_question_view().state);
     }
+    if (c == 'p') power_report();
+    if (c == 'i') power_interval();
     if (c == 'w') wake_request(&wake, now, WAKE_SERIAL);
     if (c == 'b' && edith_question_view().state == EDITH_QUESTION_IDLE) radio_find(now);
     if ((c == 'j' || c == 't') && !store_request(c)) ESP_LOGW(TAG, "storage busy");
@@ -301,10 +304,11 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B26 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B27 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "demo card, offline. Bluetooth on demand only. Audio off");
 
+    power_init();
     lcd_ok = lcd_init() == ESP_OK;
     if (!lcd_ok) ESP_LOGE(TAG, "display init failed");
     i2c_master_bus_config_t bus = {
@@ -355,6 +359,7 @@ void app_main(void) {
             usb_input(c, now);
         }
         radio_tick(now);
+        power_tick(now, lit);
         if (now - last_imu >= IMU_PERIOD_MS) {
             last_imu = now;
             if (imu_ok) {

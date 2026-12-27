@@ -27,10 +27,11 @@ typedef struct {
     uint8_t *wav;
     int16_t preroll[EDITH_AUDIO_PREROLL][EDITH_AUDIO_FRAME * 2];
     uint64_t onset_energy[2];
-    uint32_t max_power[2];
-    unsigned onset_clips[2];
-    unsigned elapsed, written, onset, voiced, silence, channel, quiet_frames;
-    bool quiet_room, active, clipping, done;
+    uint32_t max_power[2], history[2][EDITH_AUDIO_PREROLL], floor_power[2];
+    uint64_t release_power;
+    unsigned onset_clips[2], onset[2];
+    unsigned elapsed, written, voiced, silence, channel;
+    bool active, clipping, done;
 } edith_audio_policy_t;
 
 void edith_audio_policy_init(edith_audio_policy_t *policy, uint8_t *wav);
