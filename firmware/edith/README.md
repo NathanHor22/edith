@@ -134,6 +134,10 @@ only after boot. The USB pins are untouched.
 ## Serial
 
 USB Serial/JTAG at any baud rate. Logs carry the `edith` tag and contain no personal data.
+On the Windows test machine, closing a serial port opened with both DTR and RTS asserted reset
+the board (`ESP_RST_USB`, reason 11). The PlatformIO monitor configuration keeps both lines
+deasserted. When using a separate serial client, set both lines low before opening the port.
+On the bench, closing and reopening with both lines low preserved uptime and wake counts.
 
 ```text
 I edith: EDITH B02 0.2.0 (<date> <time>, IDF v5.5.3), reset reason 1
