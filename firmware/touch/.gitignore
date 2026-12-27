@@ -1,0 +1,3 @@
+.pio/
+sdkconfig.edith-touch
+host_test/build/
