@@ -92,6 +92,18 @@ static const char *active_field(venue_usb_field_t field) {
     return state.active.bytes + state.active.fields[field];
 }
 
+bool venue_live_ready(const char *session, uint64_t required_ms) {
+    if (!state_lock || !venue_id_valid(session)) return false;
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    const uint64_t now = monotonic_ms();
+    expire_locked(now);
+    bool ready = !in_flight && !state.stage.expires_ms &&
+                 state.active.expires_ms > now && state.active.expires_ms - now >= required_ms &&
+                 strcmp(session, active_field(VENUE_USB_SESSION)) == 0;
+    xSemaphoreGive(state_lock);
+    return ready;
+}
+
 static void on_completion(venue_result_t result, void *unused) {
     (void)unused;
     xSemaphoreTake(state_lock, portMAX_DELAY);

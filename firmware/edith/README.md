@@ -41,7 +41,10 @@ needs neither Pillow nor a font download.
 
 ## Batches 021–024 · supervised Q&A
 
-The [USB bench bridge](question/README.md) opens a 60-second question window. Press PLUS
+The [live pilot](question/README.md#opt-in-live-pilot) can submit one question
+on completion during a five-minute interval. It requires explicit venue
+provisioning. The default [USB bench bridge](question/README.md) opens a
+60-second question window. Press PLUS
 once after the prompt appears, speak near the microphone, then pause for 1.2 seconds
 or press PLUS again to finish. MINUS
 discards the question. The recording indicator has to be drawn before capture can start.

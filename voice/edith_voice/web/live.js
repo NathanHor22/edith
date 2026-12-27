@@ -59,7 +59,8 @@ function setMode() {
   $("sid").required = !open;
   $("event").required = $("hall").required = open;
   $("keyLabel").textContent = mode === "stage" ? "Screen token" : "Staff token";
-  $("enter").textContent = open ? "Open Q&A for 60 seconds" : mode === "stage" ? "Show questions" : "Review questions";
+  $("enter").textContent = open ? "Open Q&A" : mode === "stage" ? "Show questions" :
+    mode === "speaker" ? "Show private drafts" : "Review questions";
 }
 
 function leave() {
@@ -87,7 +88,8 @@ function tick() {
   const pad = n => String(n).padStart(2, "0");
   $("clock").textContent = pad(Math.floor(remaining / 60)) + ":" + pad(remaining % 60);
   $("phase").textContent = open ? "Q&A open" : remaining ? "Uploading" : "Q&A closed";
-  $("prompt").textContent = open && !frame.received ? "Ask a question on your badge." :
+  $("prompt").textContent = current.view === "speaker" ? "Waiting for questions." :
+    open && !frame.received ? "Ask a question on your badge." :
     "Waiting for the first published question.";
 }
 
@@ -169,7 +171,7 @@ function showDrafts(session, queue) {
   $("waiting").hidden = queue.length > 0;
 }
 
-function showQuestions(groups) {
+function showQuestions(groups, privateFeed = false) {
   const fragment = document.createDocumentFragment();
   for (const group of groups) {
     const row = document.createElement("div");
@@ -177,7 +179,7 @@ function showQuestions(groups) {
     const text = document.createElement("span");
     text.textContent = group.text;
     const count = document.createElement("b");
-    count.textContent = "×" + group.count;
+    count.textContent = privateFeed ? (group.approved ? "Published" : "Draft") : "×" + group.count;
     row.append(text, count);
     fragment.append(row);
   }
@@ -194,6 +196,8 @@ function render(session, frame) {
     $("session").textContent = session.id;
     $("link").href = "live#" + session.id;
     $("room").textContent = frame.room;
+    $("heading").textContent = session.view === "speaker" ? "Private · includes unreviewed drafts" : "Audience questions";
+    $("published").hidden = session.view === "speaker";
     $("display").hidden = false;
   }
   Object.assign(session.frame, frame);
@@ -206,12 +210,13 @@ function render(session, frame) {
     $("unavailable").textContent = frame.unavailable ? frame.unavailable + " unavailable" : "";
   }
   if (frame.groups) showQuestions(frame.groups);
+  if (frame.feed) showQuestions(frame.feed, true);
   if (frame.queue) showDrafts(session, frame.queue);
   tick();
 }
 
 async function follow(session) {
-  const path = "v1/sessions/" + session.id + "/live?view=" + (session.moderate ? "moderator" : "stage");
+  const path = "v1/sessions/" + session.id + "/live?view=" + session.view;
   let delay = 400;
   while (session === current) {
     const attempt = new AbortController();
@@ -265,8 +270,9 @@ async function follow(session) {
 $("login").addEventListener("submit", async event => {
   event.preventDefault();
   if (current) return;
+  const view = $("mode").value === "open" ? "moderator" : $("mode").value;
   const session = {token: $("key").value.trim(), id: $("sid").value,
-                   moderate: $("mode").value !== "stage", abort: new AbortController()};
+                   view, moderate: view === "moderator", abort: new AbortController()};
   current = session;
   $("key").value = "";
   $("enter").disabled = true;
@@ -278,11 +284,12 @@ $("login").addEventListener("submit", async event => {
     try {
       const eventId = $("event").value;
       const room = $("hall").value;
-      if (opening?.room !== room || opening.eventId !== eventId) {
-        opening = {room, eventId, operation: crypto.randomUUID()};
+      const windowSeconds = Number($("duration").value);
+      if (opening?.room !== room || opening.eventId !== eventId || opening.windowSeconds !== windowSeconds) {
+        opening = {room, eventId, windowSeconds, operation: crypto.randomUUID()};
       }
       const response = await fetch("v1/events/" + eventId + "/sessions", requestOptions(session, {
-        room, operation: opening.operation, upload_grace_seconds: 45
+        room, operation: opening.operation, upload_grace_seconds: 45, window_seconds: windowSeconds
       }));
       if (!response.ok) throw new Error();
       session.id = (await response.json()).id;

@@ -10,6 +10,43 @@ static void press(question_policy_t *policy, uint64_t time)
 
 int main(void)
 {
+    question_policy_t live = {0};
+    assert(question_policy_live(&live, 10));
+    assert(!question_policy_live(&live, 20));
+    assert(question_policy_view(&live, 50).live && !live.send_requested);
+    press(&live, 100);
+    question_policy_visible(&live, 150, live.generation);
+    question_policy_finish(&live, 200, live.generation, EDITH_QUESTION_WEAK);
+    assert(!live.send_requested);
+    question_policy_buttons(&live, 220, false, false);
+    question_policy_buttons(&live, 260, false, false);
+    press(&live, 300);
+    question_policy_visible(&live, 350, live.generation);
+    question_policy_finish(&live, 1000, live.generation, EDITH_QUESTION_WAITING);
+    assert(live.send_requested && question_policy_send(&live));
+    question_policy_complete(&live, 1500, false);
+    assert(!live.send_requested && live.state == EDITH_QUESTION_WAITING);
+    question_policy_buttons(&live, 1510, false, false);
+    question_policy_buttons(&live, 1550, false, false);
+    press(&live, 1600);
+    assert(live.send_requested && question_policy_send(&live));
+    question_policy_complete(&live, 2000, true);
+    assert(live.state == EDITH_QUESTION_SAVED && !live.send_requested);
+    question_policy_tick(&live, 5000);
+    assert(live.state == EDITH_QUESTION_IDLE && !live.live);
+    question_policy_buttons(&live, 5010, false, false);
+    question_policy_buttons(&live, 5050, false, false);
+    assert(question_policy_live(&live, 5100));
+    press(&live, 305000);
+    question_policy_visible(&live, 305050, live.generation);
+    assert(question_policy_view(&live, 305100).seconds_left == 20);
+    question_policy_finish(&live, 325050, live.generation, EDITH_QUESTION_WAITING);
+    assert(live.send_requested && question_policy_send(&live));
+    question_policy_complete(&live, 326000, true);
+    assert(live.state == EDITH_QUESTION_SAVED);
+    question_policy_disarm(&live);
+    assert(question_policy_arm(&live, 340000) && !live.live);
+
     question_policy_t policy = {0};
 
     question_policy_buttons(&policy, 95, true, false);

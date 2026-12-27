@@ -31,9 +31,61 @@ moderate => {
 }
 """
 
+# Only in a disposable loopback venue. Prefix a unique synthetic marker to
+# distinguish questions whose transcripts would otherwise group together.
+OBSERVE_ALL = r"""
+moderate => {
+    const state = window.measure = {};
+    new MutationObserver(() => {
+        if (moderate) {
+            for (const [key, row] of drafts) {
+                const [device] = JSON.parse(key);
+                const id = device.match(/^badge-(\d+)$/)[1];
+                if (state[id]) continue;
+                const editor = row.querySelector("textarea");
+                if (!editor.value.trim()) throw Error("blank synthetic question");
+                state[id] = Date.now();
+                editor.value = "[" + id + "] " + editor.value;
+                row.querySelector("[data-decision=approve]").click();
+            }
+        } else {
+            for (const text of document.querySelectorAll("#groups .question span")) {
+                const id = text.textContent.match(/^\[(\d+)\] /)[1];
+                state[id] ??= Date.now();
+            }
+        }
+    }).observe(document.getElementById(moderate ? "queue" : "groups"), {childList:true});
+}
+"""
+
+
+async def report_all(pages, receipts, finishes):
+    expected = {str(i) for i in range(len(finishes))}
+    results = []
+    for page in pages:
+        await page.wait_for_function("n => Object.keys(measure).length === n",
+                                     arg=len(finishes), timeout=30000)
+        seen = await page.evaluate("measure")
+        assert set(seen) == expected
+        results.append([seen[str(i)] / 1000 for i in range(len(finishes))])
+    moderator, stage = results
+    assert await pages[1].locator("#queue textarea").count() == 0
+    assert await pages[1].locator(".question").count() == len(finishes)
+    for name, ends, starts in [
+        ("Finish to receipt", [r["received"] for r in receipts], finishes),
+        ("Finish to moderator", moderator, finishes),
+        ("Finish to stage (instant synthetic approval)", stage, finishes),
+        ("Synthetic click to stage", stage, moderator),
+    ]:
+        delays = sorted(e - s for e, s in zip(ends, starts, strict=True))
+        assert delays[0] >= -0.002
+        print(f"{name}: p50 {delays[math.ceil(len(delays)*.5)-1]:.3f}s, "
+              f"p95 {delays[math.ceil(len(delays)*.95)-1]:.3f}s, max {delays[-1]:.3f}s, "
+              f"under 60s {sum(d < 60 for d in delays)}/{len(delays)}", flush=True)
+
 
 @asynccontextmanager
-async def screens(url, sid, staff, screen):
+async def screens(url, sid, staff, screen, *, measure_all=False):
     if not url.startswith("http://127.0.0.1:"):
         raise ValueError("only the loopback benchmark can approve synthetic questions")
     async with async_playwright() as driver:
@@ -51,7 +103,7 @@ async def screens(url, sid, staff, screen):
                 await page.fill("#key", token)
                 await page.click("#enter")
                 await page.wait_for_selector('#status[data-state="live"]', timeout=8000)
-                await page.evaluate(OBSERVE, moderate)
+                await page.evaluate(OBSERVE_ALL if measure_all else OBSERVE, moderate)
                 pages.append(page)
             yield pages
         finally:

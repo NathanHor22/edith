@@ -15,6 +15,7 @@ typedef struct {
     edith_question_state_t state;
     uint32_t generation;
     unsigned seconds_left;
+    bool live;
 } edith_question_view_t;
 
 typedef struct {
@@ -22,11 +23,13 @@ typedef struct {
     uint32_t generation;
     uint64_t armed_at, armed_until, recording_at, recording_until;
     bool plus_raw, minus_raw, plus_down, minus_down, finish_requested;
+    bool live, send_requested;
     uint64_t plus_changed, minus_changed;
 } question_policy_t;
 
 void question_policy_tick(question_policy_t *policy, uint64_t now);
 bool question_policy_arm(question_policy_t *policy, uint64_t now);
+bool question_policy_live(question_policy_t *policy, uint64_t now);
 void question_policy_disarm(question_policy_t *policy);
 void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus, bool minus);
 void question_policy_visible(question_policy_t *policy, uint64_t now, uint32_t generation);

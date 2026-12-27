@@ -34,6 +34,10 @@ cancellation between network operations.
 
 ## Badge API
 
+The compact badge supports an optional [five-minute live pilot](../question/README.md#opt-in-live-pilot).
+Pass `--ttl 360 --live` only when the wearer intends to submit a question
+on completion. Standard provisioning leaves automatic submission off.
+
 Call `venue_live_init()` before accepting commands. Call
 `venue_live_usb_line(line, length, out)` only with a complete physical USB
 line. Strip CR/LF, drop an overlong frame through the next newline, and

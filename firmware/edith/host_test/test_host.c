@@ -248,8 +248,10 @@ static void test_card(void) {
     CHECK(memcmp(full + CARD_W * 216, part, 24 * CARD_W * sizeof *full) == 0);
 
     for (int state = EDITH_QUESTION_IDLE; state <= EDITH_QUESTION_SENDING; ++state) {
-        edith_question_view_t v = {(edith_question_state_t)state, 0, 20};
-        for (int discovery = 0; discovery <= 1; ++discovery) {
+        edith_question_view_t v = {(edith_question_state_t)state, 0, 20, false};
+        for (int mode = 0; mode <= 3; ++mode) {
+            int discovery = mode % 2;
+            v.live = mode >= 2;
             card_compact(full, 0, CARD_H, v, discovery != 0);
             CHECK(full[0] == paper && full[CARD_W * CARD_H - 1] == ink);
             CHECK(count(30, 40, 180, 28, ink) > 25);
@@ -268,7 +270,7 @@ static void test_card(void) {
             }
         }
     }
-    edith_question_view_t v = {EDITH_QUESTION_RECORDING, 0, 0};
+    edith_question_view_t v = {EDITH_QUESTION_RECORDING, 0, 0, false};
     for (unsigned t = 0; t <= 20; ++t) {
         v.seconds_left = t;
         card_compact(full, 0, CARD_H, v, false);

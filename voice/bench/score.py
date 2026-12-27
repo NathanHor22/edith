@@ -50,6 +50,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     model_arguments(parser)
     parser.add_argument("--clips", type=Path, required=True)
+    parser.add_argument("--wav", action="store_true", help="score the original PCM WAV as the badge sends it")
     parser.add_argument("--references", type=Path, required=True,
                         help="UTF-8, one line per numbered WAV starting at 0.wav")
     args = parser.parse_args()
@@ -61,7 +62,7 @@ def main():
     model = load_model(args)
 
     def transcribe(i):
-        data, _ = encode(args.clips / f"{i}.wav")
+        data, _ = encode(args.clips / f"{i}.wav", raw=args.wav)
         try:
             return model(data)
         except ValueError as error:

@@ -123,7 +123,7 @@ static void identity(strip_t s) {
     label(s, mark, "DEMO / OFFLINE", 120, 157, 1, MUTED);
 }
 
-static void counter(strip_t s, int seconds) {
+static void counter(strip_t s, int seconds, bool live) {
     label(s, mark, "RECORDING", 129, 58, 2, INK);
     disk(s, 62 * 4, 53 * 4, 18, RED);
     for (int i = 0; i < 2; ++i) {
@@ -137,7 +137,7 @@ static void counter(strip_t s, int seconds) {
     label(s, body, "Seconds left", 120, 163, 0, MUTED);
     action(s, 60, '-', "Cancel");
     rect(s, 119, 205, 1, 24, RGB(104, 106, 99));
-    action(s, 180, '+', "Finish");
+    action(s, 180, '+', live ? "Send" : "Finish");
 }
 
 typedef struct {
@@ -161,7 +161,7 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, b
     rect(s, 0, 194, CARD_W, 46, INK);
     dial(s, recording ? seconds * 3 : 30);
     if (recording) {
-        counter(s, seconds);
+        counter(s, seconds, view.live);
     } else if (view.state == EDITH_QUESTION_IDLE && !discovery) {
         identity(s);
         label(s, body, "Hold", 59, 222, 0, PAPER);
@@ -178,7 +178,12 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, b
             [EDITH_QUESTION_ERROR]     = {"Try again", "Capture failed", "Retry", '+'},
             [EDITH_QUESTION_SENDING]   = {"Sending", "Wi-Fi", "Please wait", 0},
         };
-        message(s, view.state == EDITH_QUESTION_IDLE, messages[view.state]);
+        message_t msg = messages[view.state];
+        if (view.live && view.state == EDITH_QUESTION_ARMED)
+            msg = (message_t){"Open", "Mic at 5-10 cm", "Ask and send", '+'};
+        if (view.live && view.state == EDITH_QUESTION_WAITING)
+            msg = (message_t){"Unsent", "- to discard", "Retry", '+'};
+        message(s, view.state == EDITH_QUESTION_IDLE, msg);
     }
 }
 

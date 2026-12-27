@@ -42,14 +42,29 @@ def approved_groups(rows):
     return list(groups.values())
 
 
-def snapshot(db, sid, moderate):
+def snapshot(db, sid, moderate, *, speaker=False):
     # One statement sees a consistent commit even during cross-process GPU writes.
     # Never read BLOBs. Keep private columns out of the projection for stage viewers.
-    columns = """, device, id, CASE WHEN state='review' THEN transcript END AS draft,
-                  CASE WHEN state='review' THEN alternative END AS alternative""" if moderate else ""
+    columns = ""
+    if moderate or speaker:
+        columns = ", CASE WHEN state='review' THEN transcript END AS draft"
+    if moderate:
+        columns += ", device, id, CASE WHEN state='review' THEN alternative END AS alternative"
     rows = db.execute(f"""SELECT state, group_id, approved_text{columns} FROM questions
                           WHERE session=? ORDER BY received, device, id""", (sid,)).fetchall()
     counts = Counter(row["state"] for row in rows)
+    if speaker:
+        # A private lectern can see new questions even while the moderator
+        # is busy. No identifiers, alternative drafts or rejected text.
+        feed = []
+        for row in reversed(rows):
+            if row["state"] in ("review", "approved"):
+                approved = row["state"] == "approved"
+                feed.append({"text": row["approved_text"] if approved else row["draft"],
+                             "approved": approved})
+                if len(feed) == 500:
+                    break
+        return {"received": len(rows), "published": counts["approved"], "feed": feed}
     groups = approved_groups(row for row in rows if row["state"] == "approved")
     # Frequent questions first, latest submission first on ties.
     groups.reverse()
@@ -69,7 +84,7 @@ def snapshot(db, sid, moderate):
     return data
 
 
-def stream(store, sid, moderate, authorize):
+def stream(store, sid, moderate, authorize, *, speaker=False):
     # Authorize before sending HTTP 200, then check for revocation on every read.
     def read():
         with store.transaction() as db:
@@ -78,7 +93,7 @@ def stream(store, sid, moderate, authorize):
                 raise HTTPException(404, "unknown session")
             authorize(session["event"])
             return {"room": session["room"], "deadline": session["deadline"], "finish": session["finish"],
-                    **snapshot(db, sid, moderate)}
+                    **snapshot(db, sid, moderate, speaker=speaker)}
 
     first = read()
 

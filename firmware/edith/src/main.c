@@ -375,9 +375,12 @@ void app_main(void) {
             (next.state == EDITH_QUESTION_RECORDING && next.seconds_left != view.seconds_left);
         if (next.generation != view.generation)
             ESP_LOGI(TAG, "question state %d", (int)next.state);
+        if (next.live && next.state == EDITH_QUESTION_ARMED && !view.live)
+            wake_request(&wake, now, WAKE_SERIAL);
         view = next;
         discovering = radio_active();
-        bool should_light = wake.on || view.state != EDITH_QUESTION_IDLE;
+        bool live_wait = view.live && view.state == EDITH_QUESTION_ARMED;
+        bool should_light = wake.on || (view.state != EDITH_QUESTION_IDLE && !live_wait);
         bool drew = false;
         if (should_light != lit) drew = display(should_light) && should_light;
         else if (lit && changed && lcd_ok) {

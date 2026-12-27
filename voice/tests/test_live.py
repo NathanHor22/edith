@@ -3,6 +3,7 @@ import asyncio
 import io
 import json
 import os
+import re
 import socket
 import sys
 import time
@@ -54,6 +55,41 @@ def open_room(client):
                          json={"room": "hall", "operation": "one"})
     assert result.status_code == 200
     return result.json()["id"]
+
+
+def test_rolling_session_timing_and_replay(venue):
+    client, _ = venue
+    endpoint = "/v1/events/demo/sessions"
+    body = {"room": "hall", "operation": "one", "window_seconds": 360, "upload_grace_seconds": 45}
+    session = client.post(endpoint, headers=STAFF, json=body).raise_for_status().json()
+    assert session["deadline"] - session["opens"] == 360
+    assert session["finish"] - session["deadline"] == 45
+    assert client.post(endpoint, headers=STAFF, json=body).json() == session
+    for value, code in [(60, 409), (59, 422), (3601, 422), ("360", 422)]:
+        assert client.post(endpoint, headers=STAFF, json={**body, "window_seconds": value}).status_code == code
+
+
+def test_speaker_sees_new_drafts_behind_backlog_without_badge_ids(venue):
+    client, worker = venue
+    sid = open_room(client)
+    url = f"/v1/sessions/{sid}/live?view=speaker"
+    assert client.get(url, headers=VIEW).status_code == 401
+    enqueue(worker, sid, 25)
+    with worker.transaction(write=True) as db:
+        db.execute("UPDATE questions SET state='review', transcript='question '||received, alternative='secret'")
+        db.execute("UPDATE questions SET state='rejected' WHERE received=23")
+        db.execute("UPDATE questions SET state='approved', approved_text='edited' WHERE received=22")
+    with client.stream("GET", url, headers=STAFF) as response:
+        line = next(response.iter_lines())
+        frame = json.loads(line)
+        assert "private-badge" not in line and "secret" not in line
+        assert "question 23" not in line and "question 22" not in line
+        assert len(frame["feed"]) == 24 and "queue" not in frame
+        assert frame["feed"][:2] == [{"text": "question 24.0", "approved": False},
+                                     {"text": "edited", "approved": True}]
+    with worker.transaction() as db:
+        public = snapshot(db, sid, False)
+        assert "feed" not in public and public["groups"] == [{"text": "edited", "count": 1}]
 
 
 def enqueue(store, sid, count=1):
@@ -186,6 +222,7 @@ def test_browser_publication_and_reconnect(venue, tmp_path):
             page.set_default_timeout(6000)
         staff.goto(str(client.base_url.join("/live")))
         staff.select_option("#mode", "open")
+        staff.select_option("#duration", "360")
         staff.fill("#event", "demo")
         staff.fill("#hall", "Auditorium")
         staff.fill("#key", ADMIN)
@@ -221,6 +258,15 @@ def test_browser_publication_and_reconnect(venue, tmp_path):
         editor.fill(text)
         assert work_one(worker, lambda _: "Another private draft")
         expect(staff.locator("#pending")).to_have_text("2")
+        speaker = browser.new_page(viewport={"width": 360, "height": 740})
+        speaker.goto(str(client.base_url.join("/live")) + "#" + sid)
+        speaker.select_option("#mode", "speaker")
+        speaker.fill("#key", ADMIN)
+        speaker.click("#enter")
+        expect(speaker.locator("#heading")).to_contain_text("Private")
+        expect(speaker.locator(".question span").first).to_have_text("Another private draft")
+        expect(speaker.locator("#queue textarea")).to_have_count(0)
+        expect(speaker.locator("#clock")).to_have_text(re.compile(r"0[56]:\d\d"))
         expect(editor).to_have_value(text)
         staff.screenshot(path=tmp_path / "staff.png")
         assert "private" not in stage.inner_text("body") and "这个系统" not in stage.inner_text("body")
@@ -229,6 +275,13 @@ def test_browser_publication_and_reconnect(venue, tmp_path):
         expect(staff.locator("#pending")).to_have_text("1")
         staff.get_by_text("Dismiss", exact=True).click()
         expect(staff.locator("#pending")).to_have_text("0")
+        # Each view consumes its own stream. Wait for the lectern to see
+        # the dismissal before resolving a single-element text locator.
+        expect(speaker.locator(".question")).to_have_count(1)
+        expect(speaker.locator(".question span")).to_have_text(text)
+        expect(speaker.locator(".question b")).to_have_text("Published")
+        speaker.click("#exit")
+        expect(speaker.locator(".question")).to_have_count(0)
         stage.screenshot(path=tmp_path / "stage.png")
         for page in [staff, stage]:
             page.set_viewport_size({"width": 360, "height": 740})

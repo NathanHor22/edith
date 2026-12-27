@@ -43,6 +43,13 @@ class ProvisionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "^badge rejected the configuration frame$"):
             exchange(serial, "DATA", "V DATA 00000001 0 012345")
 
+    def test_optional_live_mode_requires_the_requested_session(self):
+        serial = MockSerial([b"Q LIVE wrong\n", b"Q LI", b"VE demo\r\n"])
+        exchange(serial, "LIVE", "Q LIVE demo")
+        self.assertEqual(serial.command, b"Q LIVE demo\n")
+        with self.assertRaisesRegex(ValueError, "rejected"):
+            exchange(MockSerial([b"Q ERROR state demo\n"]), "LIVE", "Q LIVE demo")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,11 +29,13 @@ from edith_voice.store import SHARDS
 from edith_voice.worker import load_model, model_arguments, run_pool
 
 
-def encode(path):
+def encode(path, *, raw=False):
     with wave.open(str(path), "rb") as wav:
         if wav.getparams()[:3] != (1, 2, 16000) or not 0 < wav.getnframes() <= 320000:
             raise ValueError("expected up to 20 seconds of 16 kHz mono PCM16")
         pcm = wav.readframes(wav.getnframes())
+    if raw:
+        return path.read_bytes(), len(pcm) / 32000
     buf = io.BytesIO()
     with av.open(buf, "w", format="ogg") as out:
         stream = out.add_stream("libopus", rate=16000)
@@ -92,27 +94,39 @@ def endpoint(store, staff, screen=None):
 
 
 async def upload(url, staff, badges, clips, limit, *, at_close=False, last_second=False, launched=None,
-                 screen=None, completed=None):
+                 screen=None, completed=None, spread=None):
     # An admitted badge must not wait behind the other 475 permit requests
     # for a connection from a shared load-generator pool.
     async with AsyncExitStack() as stack:
         context = ssl.create_default_context()
         clients = [await stack.enter_async_context(httpx.AsyncClient(
-            base_url=url, trust_env=False, timeout=30, verify=context)) for _ in badges]
+            base_url=url, trust_env=False, timeout=30, verify=context)) for _ in clips]
         result = await clients[0].post("/v1/events/pilot/sessions", headers={"Authorization": f"Bearer {staff}"},
-                                      json={"operation": "test", "room": "hall",
+                                      json={"operation": "test", "room": "hall", "window_seconds": 60 + (spread or 0),
                                             "upload_grace_seconds": 45 if at_close else 20})
         session = result.raise_for_status().json()
         path = f"/v1/sessions/{session['id']}/permits"
         if screen:
-            from display import screens, report
-            pages = await stack.enter_async_context(screens(url, session["id"], staff, screen))
+            from display import screens, report, report_all
+            pages = await stack.enter_async_context(screens(url, session["id"], staff, screen,
+                                                           measure_all=spread is not None))
         recorded_at = session["opens"]
         if at_close:
             recorded_at = session["deadline"] - (0.1 if last_second else 20)
             wait = max(0, recorded_at + 20 - time.time() + 0.05)
             print(f"Waiting {wait:.1f}s for recording to finish before requesting permits.", flush=True)
             await asyncio.sleep(wait)
+        finishes = []
+        if spread is not None:
+            # Give the fleet time to hear the announcement and record up to 20s.
+            # Start latency at scheduled finish, including client contention and retries.
+            first = time.time() + 26
+            rng = random.Random(284)
+            finishes = [first + rng.uniform(0, spread) for _ in clips]
+            finishes[0] = first
+            if len(finishes) > 1:
+                finishes[-1] = first + spread
+            await asyncio.sleep(max(0, first - time.time()))
         launch_ms = time.time() * 1000
         if launched:
             launched.set()
@@ -122,12 +136,17 @@ async def upload(url, staff, badges, clips, limit, *, at_close=False, last_secon
 
         async def submit(i):
             nonlocal retries, peak, active
+            if finishes:
+                await asyncio.sleep(max(0, finishes[i] - time.time()))
             client = clients[i]
+            body = clips[i]
+            duration = (len(body)-44) / 32000 if body.startswith(b"RIFF") else 20
+            began = finishes[i] - duration if finishes else recorded_at
             headers = {"Authorization": f"Bearer {badges[i]}", "X-Device": f"badge-{i}"}
             # Every badge deliberately uses the same local question number.
             while True:
                 res = await client.post(path, headers=headers,
-                                        json={"question": "q1", "started_at": recorded_at})
+                                        json={"question": "q1", "started_at": began})
                 if res.status_code == 429:
                     retries += 1
                     await asyncio.sleep(float(res.headers["Retry-After"]) + random.uniform(0, 2))
@@ -135,7 +154,6 @@ async def upload(url, staff, badges, clips, limit, *, at_close=False, last_secon
                 lease = res.raise_for_status().json()
                 if "receipt" in lease:
                     return lease["receipt"]
-                body = clips[i]
                 active += 1
                 peak = max(peak, active)
                 try:
@@ -148,10 +166,13 @@ async def upload(url, staff, badges, clips, limit, *, at_close=False, last_secon
                     retries += 1
                     await asyncio.sleep(1 + random.random())
                     continue
-                return res.raise_for_status().json()
+                result = res.raise_for_status().json()
+                if finishes:
+                    await client.aclose()
+                return result
 
         async with asyncio.TaskGroup() as group:
-            requests = [group.create_task(submit(i)) for i in range(len(badges))]
+            requests = [group.create_task(submit(i)) for i in range(len(clips))]
         receipts = [task.result() for task in requests]
         elapsed = time.perf_counter() - start
         assert all(r["sha256"] == hashlib.sha256(body).hexdigest() for r, body in zip(receipts, clips))
@@ -163,7 +184,10 @@ async def upload(url, staff, badges, clips, limit, *, at_close=False, last_secon
             await asyncio.gather(*(client.aclose() for client in clients))
             while not completed.is_set():
                 await asyncio.sleep(0.1)
-            await report(pages, receipts, launch_ms)
+            if finishes:
+                await report_all(pages, receipts, finishes)
+            else:
+                await report(pages, receipts, launch_ms)
 
 
 def check_redis(store):
@@ -229,7 +253,7 @@ def drain(store, model, count, workers, cancel=None):
           f"max {latencies[-1]:.2f}s.", flush=True)
 
 
-async def simultaneous(url, staff, badges, clips, limit, start, completed, at_close, last_second, screen):
+async def simultaneous(url, staff, badges, clips, limit, start, completed, at_close, last_second, screen, spread):
     """Keep the control connections up through both upload and inference."""
     from websockets.asyncio.client import connect
 
@@ -255,6 +279,8 @@ async def simultaneous(url, staff, badges, clips, limit, start, completed, at_cl
                 await ws.send('{"type":"heartbeat"}')
                 state = json.loads(await asyncio.wait_for(ws.recv(), 15))
                 delays.append(time.perf_counter() - start)
+                if i == 0 and delays[-1] > 2:
+                    print(f"Slow control reply {delays[-1]:.2f}s", flush=True)
                 if state["sessions"]:
                     notified.add(i)
 
@@ -267,7 +293,7 @@ async def simultaneous(url, staff, badges, clips, limit, start, completed, at_cl
                     await asyncio.sleep(0.1)
             print(f"Control sockets ready {len(ready)}", flush=True)
             await upload(url, staff, badges, clips, limit, at_close=at_close,
-                         last_second=last_second, launched=start, screen=screen, completed=completed)
+                         last_second=last_second, launched=start, screen=screen, completed=completed, spread=spread)
             while not completed.is_set():
                 await asyncio.sleep(0.1)
             async with asyncio.timeout(15):
@@ -286,16 +312,16 @@ def fleet(*args):
     asyncio.run(simultaneous(*args))
 
 
-def live_test(url, staff, badges, clips, store, model, workers, at_close, last_second, screen=None):
+def live_test(url, staff, badges, clips, store, model, workers, at_close, last_second, screen=None, spread=None):
     ctx = multiprocessing.get_context("spawn")
     start, completed = ctx.Event(), ctx.Event()
     process = ctx.Process(target=fleet, args=(url, staff, badges, clips, store.lease_limit, start, completed,
-                                             at_close, last_second, screen))
+                                             at_close, last_second, screen, spread))
     process.start()
     try:
-        if not start.wait(140 if at_close else 60):
+        if not start.wait(140 if at_close or spread is not None else 60):
             raise TimeoutError("fleet did not connect")
-        drain(store, model, len(badges), workers, cancel=lambda: not process.is_alive())
+        drain(store, model, len(clips), workers, cancel=lambda: not process.is_alive())
     finally:
         completed.set()
         process.join(45)
@@ -308,14 +334,21 @@ def main():
     parser.add_argument("--clips", type=Path, required=True)
     model_arguments(parser)
     parser.add_argument("--count", type=int, default=500)
+    parser.add_argument("--online", type=int, help="total connected badges, including silent listeners")
+    parser.add_argument("--wav", action="store_true", help="send the original PCM WAV as the badge does")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--redis", action="store_true", help="test temporary keys via EDITH_REDIS_URL")
     mode.add_argument("--simultaneous", action="store_true", help="offline pooled inference and live heartbeats")
     parser.add_argument("--dashboard", action="store_true", help="time two local browsers and one synthetic approval")
     timing = parser.add_mutually_exclusive_group()
+    timing.add_argument("--spread", type=int, help="time every finish to both screens over 0 to 480 seconds")
     timing.add_argument("--at-close", action="store_true", help="submit all at window close, 45s grace")
     timing.add_argument("--last-second", action="store_true", help="start 20s clips 0.1s before close, 45s grace")
     args = parser.parse_args()
+    if args.spread is not None and (not args.dashboard or not 0 <= args.spread <= 480):
+        parser.error("--spread needs --dashboard and a duration between 0 and 480 seconds")
+    if args.online is not None and (not args.simultaneous or not args.count <= args.online <= 500):
+        parser.error("--online needs --simultaneous and at least as many badges as questions, up to 500")
     if (args.at_close or args.last_second) and not args.simultaneous:
         parser.error("closing tests need --simultaneous")
     if args.dashboard and not args.simultaneous:
@@ -324,11 +357,11 @@ def main():
         parser.error("use 1 to 500 clips with assertions enabled")
     staff = secrets.token_urlsafe(32)
     screen = secrets.token_urlsafe(32) if args.dashboard else None
-    badges = [secrets.token_urlsafe(32) for _ in range(args.count)]
+    badges = [secrets.token_urlsafe(32) for _ in range(args.online or args.count)]
     paths = [args.clips / f"{i}.wav" for i in range(args.count)]
     with ThreadPoolExecutor(max_workers=6) as encoders:
-        clips, durations = zip(*encoders.map(encode, paths))
-    print(f"{len(clips)} x 20s Opus, {sum(map(len, clips))} bytes, "
+        clips, durations = zip(*encoders.map(lambda path: encode(path, raw=args.wav), paths))
+    print(f"{len(clips)} x {'PCM WAV' if args.wav else '20s Opus'}, {sum(map(len, clips))} bytes, "
           f"mean source duration before padding {sum(durations)/len(durations):.2f}s", flush=True)
     model = load_model(args)
     with closing(model) if hasattr(model, "close") else nullcontext(), \
@@ -338,12 +371,12 @@ def main():
         path = Path(directory) / "burst.db"
         with closing(VoiceStore(path)) as store:
             for i, token in enumerate(badges):
-                store.register_device("pilot", f"badge-{i}", token, time.time() + 600)
+                store.register_device("pilot", f"badge-{i}", token, time.time() + 600 + (args.spread or 0))
             with endpoint(store, staff, screen) as url:
                 if args.simultaneous:
                     with closing(VoiceStore(path)) as worker:
                         live_test(url, staff, badges, clips, worker, model, args.workers,
-                                  args.at_close or args.last_second, args.last_second, screen)
+                                  args.at_close or args.last_second, args.last_second, screen, args.spread)
                     return
                 asyncio.run(upload(url, staff, badges, clips, store.lease_limit))
         # Deliberately restart the service before draining the persisted backlog.

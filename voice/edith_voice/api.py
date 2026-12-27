@@ -31,6 +31,7 @@ ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,90}\Z")
 class SessionRequest(BaseModel):
     room: Identifier
     operation: Identifier
+    window_seconds: int = Field(default=60, ge=60, le=3600, strict=True)
     upload_grace_seconds: int = Field(default=20, ge=20, le=120, strict=True)
 
 
@@ -139,6 +140,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                                   (event, body.operation)).fetchone()
             if existing:
                 if (existing["room"] != body.room or
+                        existing["deadline"] != existing["opens"] + body.window_seconds or
                         existing["finish"] - existing["deadline"] != body.upload_grace_seconds):
                     raise HTTPException(409, "operation reused")
                 return dict(existing)
@@ -147,7 +149,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                           (event, body.room, now)).fetchone():
                 raise HTTPException(409, "session still active")
             sid = secrets.token_urlsafe(18)
-            deadline = now + 60
+            deadline = now + body.window_seconds
             db.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?)",
                        (sid, event, body.room, now, deadline, deadline + body.upload_grace_seconds, body.operation))
             return dict(get_session(db, sid))
@@ -364,16 +366,17 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             return {"groups": approved_groups(rows)}
 
     @app.get("/v1/sessions/{sid}/live")
-    def live(sid: Identifier, view: Literal["stage", "moderator"] = "stage", authorization: str = Header("")):
+    def live(sid: Identifier, view: Literal["stage", "moderator", "speaker"] = "stage",
+             authorization: str = Header("")):
         def authorize(event):
-            if view == "moderator" or screen_token is None:
+            if view != "stage" or screen_token is None:
                 return authenticate_staff(authorization, event)
             expected = screens.get(event) if screens is not None else screen_token
             kind, _, token = authorization.partition(" ")
             if kind != "Bearer" or not expected or not hmac.compare_digest(token.encode(), expected.encode()):
                 raise HTTPException(401, "screen credential required")
 
-        return stream(store, sid, view == "moderator", authorize)
+        return stream(store, sid, view == "moderator", authorize, speaker=view == "speaker")
 
     @app.get("/v1/events/{event}/presence")
     def presence(event: Identifier, authorization: str = Header("")):

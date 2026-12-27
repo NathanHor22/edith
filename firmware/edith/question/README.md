@@ -2,6 +2,30 @@
 
 One badge can hold one question at a time. A trusted USB operator arms a 60-second window. The wearer presses the physical **+** key after arming. The recording prompt must be visible before the capture worker can start. A physical **−** press discards a recording or waiting clip. Capture and USB export close at 60 seconds. An already started Wi-Fi transfer retains its buffer until the network task finishes.
 
+## Opt-in live pilot
+
+For one badge, start a six-minute or longer [venue session](../../../voice/bench/LATENCY.md).
+Follow the [trusted USB provisioning procedure](../venue_link/README.md)
+with the additional flags `--ttl 360 --live` and allow at least 350 seconds
+of server time remaining. The tool sends `Q LIVE <session>` after the venue
+configuration commits. The dashboard and badge have separate clocks.
+Use a fresh window if setup takes too long. This is a one-badge pilot.
+
+- The badge checks that the exact session is provisioned with at least
+  350 seconds left. It opens for five minutes and sleeps the display between
+  looks. The mic stays off until a fresh **+** press and the recording screen.
+- Press **+** again to send, or stop speaking. A usable capture also submits
+  on the existing 1.2-second silence detector or the 20-second limit.
+  **−** cancels during recording. Weak audio stays local for a retry.
+  A recording that starts just before the cutoff can use its full 20 seconds.
+- The badge immediately attempts the configured venue upload. A failure
+  leaves **Unsent** while time remains. Press **+** to retry with the same ID
+  or **−** to discard. A sent clip cannot be recalled. **Saved** confirms
+  venue receipt only and clears after three seconds.
+- Standard USB `Q ARM` retains its original 60-second timer and operator
+  transfer commands. Live mode disables USB audio export. No firmware
+  path enables an outside transcription provider.
+
 ## Firmware integration
 
 The [compact build](../src/CMakeLists.txt) includes this controller, the audio driver and the [venue link](../venue_link/). Keep PSRAM enabled. Initialize with the shared master bus and native USB Serial/JTAG output.
@@ -42,7 +66,7 @@ Commands are case-sensitive and use ASCII. A session ID is supplied by the local
 | `Q WIFI <session>` | Requires matching [USB provisioning](../venue_link/README.md) and a waiting clip with no USB export. `Q SENDING` means the transfer started. Only a matching durable receipt confirms delivery. |
 | `Q DISARM <session>` | Closes the test immediately and discards the clip unless a Wi-Fi transfer is already underway. |
 
-Wi-Fi is a separate operator-selected route. It never starts from pressing **+** alone. Choose the route before export. During a transfer, additional requests to send, disarm or export are refused. A send already received by the venue cannot be recalled. On failure, the clip can be retried within the same window. Expired clips are wiped once the transfer relinquishes the buffer. The device omits the optional start claim, so it must obtain its first permit while the venue session is open.
+For `Q ARM`, Wi-Fi is a separate operator-selected route. It never starts from pressing **+** alone. Choose the route before export. During a transfer, additional requests to send, disarm or export are refused. A send already received by the venue cannot be recalled. On failure, the clip can be retried within the same window. Expired clips are wiped once the transfer relinquishes the buffer. The device omits the optional start claim, so it must obtain its first permit while the venue session is open.
 
 ## One-badge voice check
 

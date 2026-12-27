@@ -34,7 +34,8 @@ sign-ins. Do not project the moderator view.
    For a multi-event service pass separate event-to-token maps as `staff_token`
    and `screen_token` when creating the app.
 2. Select **Moderator · open Q&A**, enter the event ID, room and staff token.
-   The page starts a 60-second window with 45 seconds to finish uploading.
+   Choose a window from one minute to one hour, with 45 seconds to finish uploading.
+   For a rolling pilot, see [finish-to-screen measurements](bench/LATENCY.md).
    For an existing window, use **Moderator · resume session** with its session ID.
 3. Open **Open projector** on the presentation screen or use the same session ID
    in **Projector · approved only**. The link contains the session ID only.
@@ -44,6 +45,10 @@ sign-ins. Do not project the moderator view.
    The queue shows the first 20 waiting questions and the total still pending.
    Only approved wording and counts reach the projector. The most frequent
    groups come first. **Leave** signs out of that view and leaves the session running.
+5. **Speaker · private incoming questions** uses a staff credential on a
+   trusted lectern. It shows up to 500 questions by newest submission,
+   including pending drafts, even while the review queue is busy.
+   Keep it off the audience screen.
 
 The browser reads a streaming HTTP response using the Authorization header.
 Disable proxy response buffering and caching for the live endpoint. The server
@@ -63,7 +68,7 @@ Badge requests and the control handshake use `Authorization: Bearer <device toke
 
 | Route | Contract |
 | --- | --- |
-| `POST /v1/events/{event}/sessions` | Staff sends `room` and an idempotent `operation`. The response includes an opaque session ID and a 60-second window to start recording. Staff can set `upload_grace_seconds` from 20 to 120 (default 20, tested with 45 for a burst at close). This extends upload time only. |
+| `POST /v1/events/{event}/sessions` | Staff sends `room` and an idempotent `operation`. The response includes an opaque session ID and a window to start recording. Set `window_seconds` from 60 to 3600 (default 60). Staff can set `upload_grace_seconds` from 20 to 120 (default 20, tested with 45 for a burst at close). This extends upload time only. |
 | `WS /v1/events/{event}/control` | Badge gets a versioned current snapshot and cursor after connecting, including after reconnect with `?cursor=...`. Send `{"type":"heartbeat"}` every five seconds to receive updates. Optional `sleep_seconds` declares a planned sleep. |
 | `GET /v1/events/{event}/presence` | Staff sees online, offline or sleeping status. A device without a heartbeat for 15 seconds is offline unless it declared planned sleep. |
 | `POST /v1/sessions/{id}/permits` | Send `question` and optionally `started_at` estimated from venue session time. During the grace period a new permit requires a claimed start in the original window. A repeat returns a live permit or the prior receipt. At capacity the server returns 429. Retry with jitter and the same ID. |
@@ -73,7 +78,7 @@ Badge requests and the control handshake use `Authorization: Bearer <device toke
 | `POST /v1/sessions/{sid}/questions/{id}/review` | Staff sends `operation`, `device` and `decision` (approve or reject). Optional `text` edits the transcript and optional `group` merges related questions. Without a group, equivalent text after Unicode, case, whitespace and punctuation normalization groups automatically. |
 | `GET /v1/sessions/{sid}/questions/{device}/{id}/suggestion` | Staff can inspect a semantic group suggestion for a question awaiting review. Requires an injected local embedding callable. |
 | `GET /v1/sessions/{sid}/dashboard` | Staff can poll representative approved questions with exact counts as moderation progresses. An idempotent moderation retry cannot increase a count. |
-| `GET /v1/sessions/{sid}/live` | Authenticated newline-delimited JSON. Default `view=stage` returns the total received, published count, approved groups and timing. Staff-only `view=moderator` adds private drafts and queue counts. Replace fields as they arrive. A snapshot resets all state and a closed frame ends access. |
+| `GET /v1/sessions/{sid}/live` | Authenticated newline-delimited JSON. Default `view=stage` returns the total received, published count, approved groups and timing. Staff-only `view=moderator` adds private drafts and queue counts. Staff-only `view=speaker` sends a private `feed` of draft and approved text, with approval status. Replace fields as they arrive. A snapshot resets all state and a closed frame ends access. |
 
 The scheduler has one 25-permit cap across all sessions and rooms in the database. Permits expire in at most 12 seconds. Bodies are streamed to a temporary file with a size and timeout bound. The server accepts canonical 16 kHz PCM mono WAV (16-bit, at most 20 seconds), and with the `opus` extra it accepts single-stream mono Ogg Opus declared as captured at 16 kHz and decoded to verify duration. Compressed input is additionally checked for page bounds, sequence and checksums.
 

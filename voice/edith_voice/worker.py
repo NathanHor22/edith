@@ -81,6 +81,14 @@ def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, ma
     """Claim from one shard or use the oldest eligible job across all shards."""
     if shard is not None and shard not in range(SHARDS):
         raise ValueError("shard must be between 0 and 4")
+    # Never take the venue's single SQLite writer lock just to poll an
+    # empty queue. This is a hint, the transaction below still owns the claim.
+    with store.transaction() as db:
+        ready = db.execute("""SELECT 1 FROM questions WHERE (? IS NULL OR shard=?)
+                              AND (state='queued' OR (state='working' AND work_until<=?))
+                              LIMIT 1""", (shard, shard, store.clock())).fetchone()
+        if ready is None:
+            return False
     with store.transaction(write=True) as db:
         now = store.clock()
         db.execute("""UPDATE questions SET state='failed',work_token=NULL,work_until=NULL
@@ -131,21 +139,22 @@ def run_pool(store, local, *, hosted=None, workers=1, shard=None, stop=None, wak
     stop = stop or Event()
     wake = wake or Event()
 
-    def drain():
+    def drain(index):
         while not stop.is_set():
             if not work_one(store, local, shard, hosted=hosted):
-                wake.wait(0.5)
+                # Stagger polls to reduce idle latency even without Redis.
+                wake.wait(0.05 if index < 2 else 0.25)
                 wake.clear()
 
-    def guarded():
+    def guarded(index):
         try:
-            drain()
+            drain(index)
         finally:
             stop.set()
             wake.set()
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        tasks = [pool.submit(guarded) for _ in range(workers)]
+        tasks = [pool.submit(guarded, index) for index in range(workers)]
         try:
             while not stop.wait(0.5):
                 pass

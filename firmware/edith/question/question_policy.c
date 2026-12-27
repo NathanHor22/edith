@@ -1,11 +1,12 @@
 #include "question_policy.h"
 
-enum { ARM_MS = 60000, RECORD_MS = 20000, BUTTON_MS = 30 };
+enum { ARM_MS = 60000, LIVE_MS = 300000, RECORD_MS = 20000, BUTTON_MS = 30 };
 
 static void set_state(question_policy_t *policy, edith_question_state_t next)
 {
     if (policy->state != next) {
         policy->finish_requested = false;
+        policy->send_requested = false;
         policy->state = next;
         ++policy->generation;
     }
@@ -13,6 +14,11 @@ static void set_state(question_policy_t *policy, edith_question_state_t next)
 
 void question_policy_tick(question_policy_t *policy, uint64_t now)
 {
+    // Let the last live question finish and start its transfer. The wired
+    // bench retains its original hard stop even during a recording.
+    if (policy->live && now < policy->armed_until + RECORD_MS + 5000 &&
+        (policy->state == EDITH_QUESTION_RECORDING || policy->state == EDITH_QUESTION_WAITING))
+        return;
     if (policy->state != EDITH_QUESTION_IDLE && policy->state != EDITH_QUESTION_SENDING &&
         now >= policy->armed_until)
         question_policy_disarm(policy);
@@ -25,7 +31,16 @@ bool question_policy_arm(question_policy_t *policy, uint64_t now)
         return false;
     policy->armed_at = now;
     policy->armed_until = now + ARM_MS;
+    policy->live = false;
     set_state(policy, EDITH_QUESTION_ARMED);
+    return true;
+}
+
+bool question_policy_live(question_policy_t *policy, uint64_t now)
+{
+    if (!question_policy_arm(policy, now)) return false;
+    policy->live = true;
+    policy->armed_until = now + LIVE_MS;
     return true;
 }
 
@@ -35,6 +50,7 @@ void question_policy_disarm(question_policy_t *policy)
     // cannot be recalled by the wearer or a serial disarm.
     if (policy->state == EDITH_QUESTION_SENDING) return;
     policy->armed_at = policy->armed_until = 0;
+    policy->live = false;
     policy->recording_at = policy->recording_until = 0;
     set_state(policy, EDITH_QUESTION_IDLE);
 }
@@ -63,6 +79,8 @@ void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus,
                       policy->state == EDITH_QUESTION_RECORDING ||
                       policy->state == EDITH_QUESTION_WAITING)) {
         set_state(policy, EDITH_QUESTION_CANCELLED);
+    } else if (new_plus && !minus && policy->live && policy->state == EDITH_QUESTION_WAITING) {
+        policy->send_requested = true;
     } else if (new_plus && !minus && policy->state == EDITH_QUESTION_RECORDING &&
                policy->plus_changed > policy->recording_at) {
         policy->finish_requested = true;
@@ -87,8 +105,10 @@ void question_policy_finish(question_policy_t *policy, uint64_t now,
                             uint32_t generation, edith_question_state_t state)
 {
     question_policy_tick(policy, now);
-    if (policy->state == EDITH_QUESTION_RECORDING && policy->generation == generation)
+    if (policy->state == EDITH_QUESTION_RECORDING && policy->generation == generation) {
         set_state(policy, state);
+        policy->send_requested = policy->live && state == EDITH_QUESTION_WAITING;
+    }
 }
 
 void question_policy_saved(question_policy_t *policy)
@@ -108,6 +128,8 @@ void question_policy_complete(question_policy_t *policy, uint64_t now, bool deli
 {
     if (policy->state != EDITH_QUESTION_SENDING) return;
     set_state(policy, delivered ? EDITH_QUESTION_SAVED : EDITH_QUESTION_WAITING);
+    if (delivered && policy->live)
+        policy->armed_until = now + 3000;
     question_policy_tick(policy, now);
 }
 
@@ -115,13 +137,14 @@ edith_question_view_t question_policy_view(question_policy_t *policy, uint64_t n
 {
     question_policy_tick(policy, now);
     uint64_t end = policy->armed_until;
-    if (policy->state == EDITH_QUESTION_SHOW_RECORDING && now + RECORD_MS < end)
+    if (policy->state == EDITH_QUESTION_SHOW_RECORDING && (policy->live || now + RECORD_MS < end))
         end = now + RECORD_MS;
-    if (policy->state == EDITH_QUESTION_RECORDING && policy->recording_until < end)
+    if (policy->state == EDITH_QUESTION_RECORDING && (policy->live || policy->recording_until < end))
         end = policy->recording_until;
     return (edith_question_view_t){
-        .state = policy->state,
+        .state = policy->send_requested ? EDITH_QUESTION_SENDING : policy->state,
         .generation = policy->generation,
+        .live = policy->live,
         .seconds_left = end > now ? (unsigned)((end - now + 999) / 1000) : 0,
     };
 }

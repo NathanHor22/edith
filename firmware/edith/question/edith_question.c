@@ -241,12 +241,28 @@ aborted:
     fflush(bench.usb);
 }
 
+static void wifi_complete(venue_result_t result, void *context);
+
+static bool start_transfer(void)
+{
+    // Lock held. The venue client keeps the immutable WAV until its callback.
+    if (!bench.clip || !question_policy_send(&bench.policy))
+        return false;
+    if (venue_live_send(bench.session, bench.id, 0, bench.clip, bench.clip_bytes,
+                        wifi_complete, NULL))
+        return true;
+    question_policy_complete(&bench.policy, now_ms(), false);
+    return false;
+}
+
 static void worker(void *arg)
 {
     (void)arg;
     for (;;) {
         xSemaphoreTake(bench.lock, portMAX_DELAY);
         sync_policy();
+        if (bench.policy.live && bench.policy.send_requested)
+            start_transfer();
         edith_question_state_t state = bench.policy.state;
         uint32_t generation = bench.policy.generation;
         export_mode_t mode = bench.export_requested;
@@ -353,9 +369,13 @@ bool edith_question_usb_line(const char *line)
     bool free_to_send = !bench.export_requested && !bench.exporting;
     bool probe = fields == 3 && strcmp(command, "PROBE") == 0 && strcmp(session, "probe") == 0 &&
                  bench.policy.state == EDITH_QUESTION_IDLE;
-    bool read_page = fields == 3 && matches && strcmp(command, "READ") == 0 &&
+    bool read_page = !bench.policy.live && fields == 3 && matches && strcmp(command, "READ") == 0 &&
                      bench.policy.state == EDITH_QUESTION_WAITING;
-    if (fields == 2 && strcmp(command, "ARM") == 0 &&
+    if (fields == 2 && strcmp(command, "LIVE") == 0 && free_to_send &&
+        venue_live_ready(session, 350000) && question_policy_live(&bench.policy, now_ms())) {
+        strcpy(bench.session, session);
+        response = "LIVE";
+    } else if (fields == 2 && strcmp(command, "ARM") == 0 &&
         free_to_send && question_policy_arm(&bench.policy, now_ms())) {
         strcpy(bench.session, session);
         fprintf(bench.usb, "Q PAGES %s\n", session);
@@ -365,17 +385,10 @@ bool edith_question_usb_line(const char *line)
         question_policy_disarm(&bench.policy);
         sync_policy();
         response = "DISARMED";
-    } else if (fields == 2 && matches && strcmp(command, "WIFI") == 0 &&
+    } else if (!bench.policy.live && fields == 2 && matches && strcmp(command, "WIFI") == 0 &&
                free_to_send && !bench.sent_through && bench.clip &&
-               question_policy_send(&bench.policy)) {
-        // The bench clock is relative, so never claim an absolute start for late admission.
-        if (venue_live_send(bench.session, bench.id, 0, bench.clip, bench.clip_bytes,
-                            wifi_complete, NULL)) {
-            response = "SENDING";
-        } else {
-            question_policy_complete(&bench.policy, now_ms(), false);
-            response = "ERROR venue";
-        }
+               bench.policy.state == EDITH_QUESTION_WAITING) {
+        response = start_transfer() ? "SENDING" : "ERROR venue";
     } else if ((probe || read_page) && free_to_send && strlen(id) <= 6 &&
                strspn(id, "0123456789") == strlen(id)) {
         size_t offset = (size_t)strtoul(id, NULL, 10);
@@ -385,7 +398,7 @@ bool edith_question_usb_line(const char *line)
             bench.request_offset = offset;
             response = NULL; // the worker emits the response
         }
-    } else if (fields == 2 && matches && strcmp(command, "EXPORT") == 0 &&
+    } else if (!bench.policy.live && fields == 2 && matches && strcmp(command, "EXPORT") == 0 &&
                free_to_send && bench.policy.state == EDITH_QUESTION_WAITING) {
         bench.export_requested = STREAM;
         bench.request_offset = 0;

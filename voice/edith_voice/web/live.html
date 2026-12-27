@@ -20,6 +20,7 @@
       <label>View
         <select id="mode">
           <option value="stage">Projector · approved only</option>
+          <option value="speaker">Speaker · private incoming questions</option>
           <option value="moderator">Moderator · resume session</option>
           <option value="open">Moderator · open Q&amp;A</option>
         </select>
@@ -30,6 +31,15 @@
       <div id="new" hidden>
         <label>Event ID<input id="event" pattern="[A-Za-z0-9_\-]{1,90}"></label>
         <label>Room<input id="hall" pattern="[A-Za-z0-9_\-]{1,90}"></label>
+        <label>Accept questions for
+          <select id="duration">
+            <option value="60">1 minute</option>
+            <option value="360">6 minutes</option>
+            <option value="600">10 minutes</option>
+            <option value="1800">30 minutes</option>
+            <option value="3600">1 hour</option>
+          </select>
+        </label>
       </div>
       <label><span id="keyLabel">Screen token</span>
         <input type="password" id="key" autocomplete="off" required>
@@ -57,7 +67,7 @@
           <div id="queue"></div>
         </section>
         <section>
-          <h2>Audience questions <span id="published">0</span></h2>
+          <h2><span id="heading">Audience questions</span><span id="published">0</span></h2>
           <p class="empty" id="prompt">Ask a question on your badge.</p>
           <div id="groups"></div>
         </section>

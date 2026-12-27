@@ -28,7 +28,7 @@ def exchange(serial, stage, frame):
     deadline = time.monotonic() + 2
     received = bytearray()
     overlong = False
-    expected = f"V OK {stage}".encode("ascii")
+    expected = (frame if stage == "LIVE" else f"V OK {stage}").encode("ascii")
     while time.monotonic() < deadline:
         response = serial.read_until(b"\n", size=MAX_LINE + 1)
         if len(received) + len(response) > MAX_LINE + 1:
@@ -36,7 +36,8 @@ def exchange(serial, stage, frame):
         if not overlong:
             received.extend(response)
         if response.endswith(b"\n"):
-            if not overlong and received in (b"V ERR\n", b"V ERR\r\n"):
+            if not overlong and (received in (b"V ERR\n", b"V ERR\r\n")
+                                 or (stage == "LIVE" and received.startswith(b"Q ERROR"))):
                 raise ValueError("badge rejected the configuration frame")
             if not overlong and received in (expected + b"\n", expected + b"\r\n"):
                 return
@@ -88,9 +89,13 @@ def main():
     provision.add_argument("--host", required=True)
     provision.add_argument("--https-port", type=int, default=443)
     provision.add_argument("--ttl", type=int, default=120)
+    provision.add_argument("--live", action="store_true",
+                           help="open five minutes for one button-started question with automatic Wi-Fi submission")
     provision.add_argument("--ca-file", type=Path, required=True)
     commands.add_parser("clear")
     args = parser.parse_args()
+    if args.command == "provision" and args.live and args.ttl < 360:
+        parser.error("use --ttl 360 or longer for live Q&A")
     try:
         from serial import Serial, SerialException
     except ImportError:
@@ -109,13 +114,18 @@ def main():
             else:
                 for stage, frame in frames(fields, args.https_port, int(time.time()), args.ttl, secrets.token_hex(4)):
                     exchange(port, stage, frame)
+                if args.live:
+                    exchange(port, "LIVE", f"Q LIVE {args.session}")
     except UnicodeError:
         parser.exit(1, "Provisioning input must be ASCII.\n")
     except ValueError as error:
         parser.exit(1, f"{error}\n")
     except (SerialException, OSError):
         parser.exit(1, "Could not access the requested serial port or CA file.\n")
-    print("Badge provisioning cleared." if fields is None else "Badge provisioned for the selected venue session.")
+    if fields is not None and args.live:
+        print("Live Q&A open for five minutes. Press + to record. A pause, another + or the 20-second limit sends. Press - to cancel during recording.")
+    else:
+        print("Badge provisioning cleared." if fields is None else "Badge provisioned for the selected venue session.")
 
 
 if __name__ == "__main__":

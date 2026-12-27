@@ -36,6 +36,15 @@ def seed(store, count=1):
                        (badge, f"clip-{i}".encode(), i, shard_for("private", "session", badge, "same")))
 
 
+def test_idle_worker_does_not_need_the_venue_writer_lock(tmp_path):
+    path = tmp_path / "idle.db"
+    with closing(VoiceStore(path)) as store, closing(VoiceStore(path)) as worker:
+        with worker.transaction() as db:
+            db.execute("PRAGMA busy_timeout = 10")
+        with store.transaction(write=True):
+            assert not work_one(worker, lambda _: pytest.fail("no job expected"))
+
+
 def test_pool_handles_same_question_ids_without_duplicate_work(tmp_path):
     with closing(VoiceStore(tmp_path / "local.db")) as store:
         seed(store, 500)

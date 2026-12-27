@@ -48,6 +48,7 @@ class VoiceStore:
                     PRIMARY KEY(session, device, id)
                 );
                 CREATE INDEX IF NOT EXISTS queue ON questions(shard, state, received);
+                CREATE INDEX IF NOT EXISTS work_ready ON questions(state, work_until, shard);
                 CREATE TABLE IF NOT EXISTS reviews (
                     event TEXT, operation TEXT, body TEXT, PRIMARY KEY(event, operation)
                 );
