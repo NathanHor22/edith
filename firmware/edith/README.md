@@ -1,4 +1,4 @@
-# EDITH — Batch 002 firmware
+# EDITH — Batch 003 firmware
 
 *Even in denial I'm the hero.*
 
@@ -6,15 +6,18 @@ ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch. The badge sh
 card (sample name `NATHAN`, labelled DEMO and OFFLINE) on boot, a lift to a reading angle, or a
 wake key press. The backlight and panel sleep six seconds after the last wake.
 
-Wi-Fi, Bluetooth, the microphone and the speaker stay off. Nothing is written to flash, NVS or a
-filesystem at runtime. No PSRAM is needed.
+Wi-Fi, Bluetooth, the microphone and the speaker stay off. Nothing is written to flash or NVS at
+runtime. The microSD card is read only when you send `j`, and written only when you send `t`, and
+only inside its `EDITH003` folder (see [Test journal](#test-journal)). No PSRAM is needed.
 
 | File | Role |
 |---|---|
 | `src/main.c` | Board bring-up, ST7789 over hardware SPI (`esp_lcd`), QMI8658 over I2C, main loop. |
 | `src/wake.c`, `src/wake.h` | Portable wake policy and button debounce. |
 | `src/card.c`, `src/card.h` | Portable 240x240 card renderer, drawn in 24-row DMA strips. Uses the B01 font. |
-| `host_test/test_host.c`, `test.ps1` | Host tests for the portable code. |
+| `src/journal.c`, `src/journal.h` | Portable power-cut-safe receipt journal, plus a C stdio file backend. |
+| `src/store.c`, `src/store.h` | microSD over SDMMC and FATFS, and the `j` and `t` test commands, on their own task. |
+| `host_test/test_host.c`, `host_test/test_journal.c`, `test.ps1` | Host tests for the portable code. |
 | `partitions.csv` | Matches the partition layout already on the badge. |
 
 ## Build
@@ -42,6 +45,14 @@ data partition (subtype 0x82) at 0x800000. The app does not write to these parti
 For an existing badge, back it up, verify its own layout and active slot, then install and verify
 the application in the inactive slot before switching. A generic full upload can overwrite the
 bootloader, partition table and OTA selection. Keep device-specific backups out of source control.
+
+## Batch 003 test record
+
+The 0.3.0 image booted from the second slot on the compact badge. The first read-only SD
+probe timed out with `ESP_ERR_TIMEOUT`. USB wake still worked, the display went back to sleep
+and the IMU logged 589 reads without errors in the first 30 seconds. This run verifies the
+no-response path. A real card write and replay after reboot still need to be verified.
+On the host, 576 simulated interruptions across 64 write boundaries passed.
 
 ## Batch 002 test record
 
@@ -80,6 +91,29 @@ and UBSan. The tests cover:
 - Button: contact bounce, glitches, a 2 s hold, and the power key still held at boot.
 - Card: strip rendering matches a full render at any strip height, nothing is drawn out of bounds,
   the labels are present, and only the card palette is used.
+- Journal, on an in-memory medium with synthetic records:
+  - Power cuts: a 15-request script of receipts, revocations and acknowledgements, with three
+    compactions, is cut at each of its 64 writes, with none, half or all of that write landing.
+    After each cut the medium either reboots with writes kept, reboots losing unsynced writes, or
+    recovers without a reboot (576 runs). Every confirmed request survives. Replay writes nothing
+    and gives the same result twice. Retrying the whole script gives no conflicts and no
+    duplicates, and ends in the same state as the run without a cut.
+  - Idempotence and conflicts: the same operation ID with the same content is a no-op. With a
+    different payload, assignment or type it is refused. These checks still hold after a reboot.
+  - Revocation wins over an earlier receipt, and over a receipt that arrives after it.
+  - Full: when records run out of bytes or slots the journal reports `FULL`. Acknowledgements
+    still go through, folded into a compacted copy.
+  - Torn tail: a cut body or commit marker is ignored and overwritten by the next record.
+  - Corruption: a changed byte in any complete record, a commit marker or the header, records out of
+    order, or a record's worth of garbage makes the journal read-only. Nothing is written after that.
+  - An unidentified file in either slot is never written. Unreadable media is never taken for an
+    empty store.
+- Journal over real files in a scratch folder, through the stdio backend, including compaction.
+
+A mutation check (scratch only, not in the repo) confirmed that each of these breaks some test:
+classifying a torn tail as damage, skipping the content comparison, sealing before verifying,
+skipping the reload after a failed write, letting a receipt override a revocation, dropping the
+sequence check, accepting unknown files, and writing a record and its commit marker in one write.
 
 ## Behaviour
 
@@ -127,6 +161,10 @@ These follow the Waveshare schematic. The LCD pins are the ones confirmed on the
 | LCD CS, SCLK, MOSI, RST | 21, 38, 39, 40 |
 | LCD DC, backlight (active high) | 45, 46 |
 | QMI8658 SCL, SDA, address 0x6B or 0x6A | 41, 42 |
+| microSD CLK, CMD, D0, D1, D2, D3 (SDMMC 4-bit) | 16, 15, 17, 18, 13, 14 |
+
+The microSD pins come from Waveshare's ESP32-S3-LCD-1.54 documentation and its SD example
+(`SD_MMC.setPins(16, 15, 17, 18, 13, 14)`). They are not yet confirmed on this board.
 
 GPIO45 and GPIO46 are strapping pins. The board wires them to the LCD, and the firmware drives them
 only after boot. The USB pins are untouched.
@@ -140,7 +178,7 @@ deasserted. When using a separate serial client, set both lines low before openi
 On the bench, closing and reopening with both lines low preserved uptime and wake counts.
 
 ```text
-I edith: EDITH B02 0.2.0 (<date> <time>, IDF v5.5.3), reset reason 1
+I edith: EDITH B03 0.3.0 (<date> <time>, IDF v5.5.3), reset reason 1
 I edith: demo card, offline: Wi-Fi, Bluetooth, microphone and speaker off
 I edith: imu QMI8658 at 0x6b, revision 0x7c, accelerometer 21 Hz
 I edith: display on (boot)
@@ -151,7 +189,56 @@ I edith: diag up 30s display off wakes button 0 lift 1 serial 0 imu ok reads 598
 
 Every 30 s a `diag` line reports uptime, display state, wake counts, sensor health, the latest
 acceleration and free heap. A missing sensor logs `imu not found: button and serial wake only`.
-Type `w` to wake the display.
+Type `w` to wake the display, and `j` or `t` for the test journal below.
+
+## Test journal
+
+The journal is the bounded store for connection receipts that the product will use (`journal.h`).
+In B03 it holds only one synthetic test receipt, in a dedicated folder on the card.
+
+**Records.** Each record is a receipt or a revocation. It carries a 16-byte operation ID, event ID,
+assignment ID and subject ID, and up to 96 bytes of evidence. Acknowledgements are separate small
+records naming an operation. Every record takes 180 bytes on the card. A store holds at most 64
+receipts and revocations, in files of up to 16 KB.
+
+**Power-cut safety.**
+- Each record is written as body plus CRC-32, synced, then a commit marker, synced.
+- Replay ignores a partial record at the end and overwrites it with the next one.
+- Any other bad record, a bad header, or a file the journal does not recognise makes the store
+  read-only and is reported.
+- When a file is full, compaction copies every receipt and revocation, with acknowledgements folded
+  in, to the other file under a provisional header. It reads the copy back, then seals it with a
+  one-byte write before freeing the old file. A cut at any point leaves one complete generation.
+
+**Requests.**
+- Repeating an operation with the same content is a no-op. Repeating it with different content is
+  refused as a conflict.
+- A revocation wins over any receipt with the same subject, whatever the order.
+- Records are never dropped, so these rules hold until the store is retired.
+
+**Card handling.**
+- The card is mounted only for one command, then unmounted.
+- It is never formatted. A card that does not mount reports `DAMAGED or not FAT` and is left as it
+  is.
+- Only `EDITH003/J0.BIN` and `EDITH003/J1.BIN` are ever opened. Only `t` creates the folder.
+- The commands run on their own task, so a missing or slow card never stalls the wake key.
+
+| Command | Result |
+|---|---|
+| `j` | Mounts the card and replays the store read-only. Reports `NO CARD`, a damaged card, a missing store, or the store's health, generation, record and pending counts, and replay time. |
+| `t` | Creates `EDITH003` if needed, then writes the synthetic receipt (fixed IDs, no personal data), replays the store from the card and checks the receipt. A second `t`, even after a reboot, reports `DUPLICATE` and writes nothing. |
+
+```text
+I store: t: card SD32G, 30436 MB
+I store: t: EDITH003 ok, generation 0, 0 records, 0 pending, replay 3 ms
+I store: t: append OK, 197 bytes written, 4 syncs
+I store: t: EDITH003 ok, generation 1, 1 records, 1 pending, replay 5 ms
+I store: t: synthetic receipt replayed from the card and verified
+```
+
+These lines show the format only. They have not been captured from the board yet.
+
+Not in B03: an internal store for when no card is present, and acknowledgements from a backend.
 
 ## Bench checks
 
@@ -163,3 +250,9 @@ Type `w` to wake the display.
 5. Send `w`: `display on (serial)`.
 6. If the IMU is missing (`imu not found` in the log), the button still wakes the display.
 7. On battery, hold GPIO5 for 2 s: the badge powers down. On USB it logs `still powered`.
+8. With no card, send `j`: `NO CARD`. Press GPIO4 during and after the probe: the card still shows.
+9. With a FAT card, send `j`: `no EDITH003 test store`. Nothing on the card changes.
+10. Send `t`: `append OK` and `verified`. Reboot, then send `j`: 1 record, 1 pending. Send `t` again:
+    `append DUPLICATE`.
+11. Remove power during the first `t` on a fresh card, then reboot and send `j`: the store reports
+    `ok`, or `ok, torn tail ignored`, never `DAMAGED`.

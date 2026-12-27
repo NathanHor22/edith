@@ -13,3 +13,11 @@ cl /nologo /W4 /WX /Isrc /Fohost_test\build\ /Fe:host_test\build\test_host.exe h
 if ($LASTEXITCODE) { throw 'host compile failed' }
 .\host_test\build\test_host.exe
 if ($LASTEXITCODE) { throw 'host tests failed' }
+
+cl /nologo /W4 /WX /Isrc /Fohost_test\build\ /D_CRT_SECURE_NO_WARNINGS /Fe:host_test\build\test_journal.exe host_test\test_journal.c src\journal.c
+if ($LASTEXITCODE) { throw 'journal compile failed' }
+$store = 'host_test\build\store' # scratch folder for the stdio backend, emptied each run
+Remove-Item -Recurse -Force $store -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $store | Out-Null
+.\host_test\build\test_journal.exe $store
+if ($LASTEXITCODE) { throw 'journal tests failed' }
