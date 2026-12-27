@@ -1,0 +1,73 @@
+# Edith venue voice service
+
+The badge sends recordings only after a deliberate question action. This Python service has no microphone access and starts with local-only transcription.
+
+## Run locally
+
+From the repository root:
+
+```powershell
+uv --directory voice sync --extra opus
+uv --directory voice run --extra opus pytest -qs
+```
+
+Set `EDITH_VOICE_DB` to an absolute path on a protected local volume and set `EDITH_VOICE_STAFF_TOKEN` to a locally generated high-entropy secret. The standalone app binds to loopback. Terminate TLS at the venue deployment boundary before allowing badge access.
+
+```powershell
+uv --directory voice run --extra opus uvicorn edith_voice.server:app --factory --host 127.0.0.1 --port 8782 --no-access-log
+```
+
+Set the same database path for the operator, the server and the workers. The venue provisions voice credentials with `VoiceStore(path).register_device(event, device, token, expires)`, where `expires` is Unix time in seconds. Call `revoke_device(event, device)` to revoke voice access. Keep device tokens unique and load them from the venue's provisioning process. For embedding, install this package and mount `create_app(store, staff_token=event_token_mapping)` under any FastAPI prefix. The mapping scopes staff access by event. A venue with its own staff credentials can instead pass `staff_authorize(event, token)`, which receives the event and raw bearer token and returns a boolean. The callback is the only staff authorization source when supplied. Use one active server and an appropriately protected data volume. Close a store via `store.close()` when the owning service shuts down.
+
+## API
+
+Badge requests and the control handshake use `Authorization: Bearer <device token>` and `X-Device`. Staff routes use the staff bearer. Request and response timestamps are Unix seconds. HTTP responses carry `Cache-Control: no-store`.
+
+| Route | Contract |
+| --- | --- |
+| `POST /v1/events/{event}/sessions` | Staff sends `room` and an idempotent `operation`. The response includes an opaque session ID and a 60-second recording window, with 20 more seconds to finish upload. |
+| `WS /v1/events/{event}/control` | Badge gets a versioned current snapshot and cursor after connecting, including after reconnect with `?cursor=...`. Send `{"type":"heartbeat"}` every five seconds to receive updates. Optional `sleep_seconds` declares a planned sleep. |
+| `GET /v1/events/{event}/presence` | Staff sees online, offline or sleeping status. A device without a heartbeat for 15 seconds is offline unless it declared planned sleep. |
+| `POST /v1/sessions/{id}/permits` | Send `question` and optionally `started_at` estimated from venue session time. During the 20-second grace period the start claim is required for a new permit. A repeat returns a live permit or the prior receipt. At capacity the server returns 429. Retry with jitter and the same ID. |
+| `PUT /v1/questions/{id}/audio` | Raw body plus `X-Session`, `X-Permit`, and lowercase `X-SHA256`. A valid receipt means the bytes are durable. Replaying the same bytes with the same device, session and question returns the same receipt after expiry, within retention. Changed content conflicts. |
+| `GET /v1/events/{event}/moderation` | Staff sees private queue states, transcripts and receipt metadata. |
+| `GET /v1/sessions/{sid}/questions/{device}/{id}/audio` | Staff can review the original until audio retention expires. |
+| `POST /v1/sessions/{sid}/questions/{id}/review` | Staff sends `operation`, `device` and `decision` (approve or reject). Optional `text` edits the transcript and optional `group` merges related questions. Without a group, equivalent text after Unicode, case, whitespace and punctuation normalization groups automatically. |
+| `GET /v1/sessions/{sid}/questions/{device}/{id}/suggestion` | Staff can inspect a semantic group suggestion for a question awaiting review. Requires an injected local embedding callable. |
+| `GET /v1/sessions/{sid}/dashboard` | Staff can poll representative approved questions with exact counts as moderation progresses. An idempotent moderation retry cannot increase a count. |
+
+The scheduler has one 25-permit cap across all sessions and rooms in the database. Permits expire in at most 12 seconds. Bodies are streamed to a temporary file with a size and timeout bound. The server accepts canonical 16 kHz PCM mono WAV (16-bit, at most 20 seconds), and with the `opus` extra it accepts single-stream mono Ogg Opus declared as captured at 16 kHz and decoded to verify duration. Compressed input is additionally checked for page bounds, sequence and checksums.
+
+SQLite WAL with full synchronous commits holds both the original and its durable receipt. One transaction makes the question visible to its queue shard and frees the permit. Restarts recover complete commits or no commit. SQLite is the authoritative queue across five deterministic shards. A worker that loses its claim can be retried after its work lease; the durable claim prevents late work from overwriting a retry. Temporary input files are process-private and deleted when their handle closes. Use `store.purge()` from an operator maintenance schedule to remove audio older than seven days and question records older than 30 days. Configure expiry for exported backup copies separately. There is no background retention process.
+
+## Local transcription
+
+Install the `local` extra and stage a compatible Faster-Whisper CTranslate2 model on disk. This adapter requires a local model directory, opens it without downloads and warms up on a silent synthetic clip. Run the command below with shard arguments 0 through 4 according to measured venue capacity.
+
+```powershell
+uv --directory voice run --extra local python -m edith_voice.worker --model C:/models/my-whisper-model --shard 0
+```
+
+`work_one(store, transcribe, shard)` also accepts an injected offline callable. Operators can optionally install the `redis` extra and use `mirror_pending(store, redis_client)` to mirror pending references to five Redis Streams. Redis holds opaque references only. Clear those stream and deduplication keys together before rebuilding after a partial stream wipe. Processing can continue through a Redis outage because the worker polls SQLite.
+
+## Hosted transcription opt-in
+
+A worker uses Faster-Whisper by default. An operator who has permission to send specific event recordings to OpenAI can install the `hosted` extra and add one `--hosted-event <event ID>` per opted-in event to the worker command. Configure the SDK credential outside the repository. Restart all workers to change the allowlist. Only recordings belonging to an opted-in event use the hosted adapter. Validated WAV is sent as WAV, and validated Opus is decoded and resampled to mono 16 kHz WAV in memory. The payload contains the audio and uses a generic filename. The worker handles service errors through its existing bounded retry and failure states.
+
+The test suite exercises this path with an injected fake client. Run it with `uv --directory voice run --extra hosted pytest -qs`.
+
+## Semantic review suggestions
+
+Pass a local `embed(text)` callable to `create_app` to enable suggestions. It should return a numeric vector of consistent dimension. The server compares an awaiting transcript with approved representatives from the same session using cosine similarity. The default threshold is 0.88 and is configurable via `minimum_similarity`. A suggestion never changes a question; the moderator can reuse its group ID when approving. Original transcripts and recordings stay available through the existing moderation routes and retention rules.
+
+## Evidence
+
+The burst test submits 500 distinct one-second WAV clips (16,022,000 bytes) from 500 synthetic badges through the ASGI app. It checks global admission across two rooms, observes 25 simultaneous body streams, tests expiry after a simulated disconnect, restarts the server from the journal, verifies idempotent retries and content conflicts, processes all five shards with a deterministic stub, and checks progressive moderator-approved group counts. A run took 6.22 seconds to ingest and 2.52 seconds to process the stub on this Windows machine. This is an in-process test of the service. Venue Wi-Fi, real laptop inference throughput, Redis reconnect behavior, speech quality and wrong-speaker rate still need field or bench evidence.
+
+The optional ceiling test streams 500 recordings, each exactly 20 seconds, using four reusable synthetic tones encoded at a constant 20 kbps with PyAV and libopus. One run ingested 25,873,500 bytes in 16.38 seconds in ASGI, peaked at 25 active streams and processed the queue in 2.80 seconds with the stub. It uses the same 500 badges, replay and moderation checks as the WAV test. The Opus format test also verifies that extending the recording by one source sample is rejected.
+
+```powershell
+$env:EDITH_VOICE_FULL_BURST = '1'
+uv --directory voice run --extra opus pytest -qs
+Remove-Item Env:EDITH_VOICE_FULL_BURST
+```

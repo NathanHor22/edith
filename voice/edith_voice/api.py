@@ -1,0 +1,376 @@
+import asyncio
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import struct
+import tempfile
+import unicodedata
+from collections.abc import Mapping
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, Header, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from starlette.requests import ClientDisconnect
+from pydantic import BaseModel, Field
+
+from .grouping import suggest_group
+from .opus import validate_opus
+from .store import receipt, shard_for
+
+Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,90}$")]
+MAX_BYTES = 640_044
+LEASE_SECONDS = 12
+ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,90}\Z")
+
+
+class SessionRequest(BaseModel):
+    room: Identifier
+    operation: Identifier
+
+
+class PermitRequest(BaseModel):
+    question: Identifier
+    started_at: float | None = Field(default=None, allow_inf_nan=False)
+
+
+class ReviewRequest(BaseModel):
+    operation: Identifier
+    device: Identifier
+    decision: Literal["approve", "reject"]
+    text: str | None = Field(default=None, min_length=1, max_length=4000)
+    group: Identifier | None = None
+
+
+def validate_wav(data):
+    if not 46 <= len(data) <= MAX_BYTES:
+        raise ValueError("invalid WAV size")
+    riff, size, wave, fmt, fmt_size, codec, channels, hz, rate, block, bits, chunk, count = (
+        struct.unpack_from("<4sI4s4sIHHIIHH4sI", data)
+    )
+    if ((riff, wave, fmt, chunk) != (b"RIFF", b"WAVE", b"fmt ", b"data")
+            or (fmt_size, codec, channels, hz, rate, block, bits) != (16, 1, 1, 16000, 32000, 2, 16)
+            or size != len(data) - 8 or count != len(data) - 44 or count % 2):
+        raise ValueError("expected canonical 16 kHz, 16-bit, mono PCM WAV")
+
+
+def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, minimum_similarity=0.88):
+    if not 0 < minimum_similarity <= 1:
+        raise ValueError("minimum_similarity must be in (0, 1]")
+    tokens = dict(staff_token) if isinstance(staff_token, Mapping) else None
+    if staff_authorize is None:
+        configured = tokens.values() if tokens is not None else [staff_token]
+        if any(not isinstance(token, str) or len(token) < 24 for token in configured):
+            raise ValueError("use a high-entropy staff token of at least 24 characters")
+    app = FastAPI(title="Edith voice", docs_url=None, redoc_url=None, openapi_url=None)
+    active_transfers = 0
+
+    @app.middleware("http")
+    async def private_responses(request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def authenticate_staff(authorization, event):
+        kind, _, token = authorization.partition(" ")
+        allowed = False
+        if kind == "Bearer" and token:
+            if staff_authorize is not None:
+                allowed = staff_authorize(event, token)
+            else:
+                expected = tokens.get(event) if tokens is not None else staff_token
+                allowed = expected is not None and hmac.compare_digest(token.encode(), expected.encode())
+        if not allowed:
+            raise HTTPException(401, "staff credential required")
+
+    def authenticate_device(db, event, device, authorization):
+        kind, _, token = authorization.partition(" ")
+        if kind != "Bearer" or not store.device(db, event, device, token):
+            raise HTTPException(401, "device credential required")
+
+    def get_session(db, sid):
+        session = db.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
+        if session is None:
+            raise HTTPException(404, "unknown session")
+        return session
+
+    def get_question(db, sid, device, question):
+        return db.execute("SELECT * FROM questions WHERE session=? AND device=? AND id=?",
+                          (sid, device, question)).fetchone()
+
+    @app.post("/v1/events/{event}/sessions")
+    def open_session(event: Identifier, body: SessionRequest, authorization: str = Header("")):
+        authenticate_staff(authorization, event)
+        with store.transaction(write=True) as db:
+            existing = db.execute("SELECT * FROM sessions WHERE event=? AND operation=?",
+                                  (event, body.operation)).fetchone()
+            if existing:
+                if existing["room"] != body.room:
+                    raise HTTPException(409, "operation reused")
+                return dict(existing)
+            now = store.clock()
+            if db.execute("SELECT 1 FROM sessions WHERE event=? AND room=? AND finish>?",
+                          (event, body.room, now)).fetchone():
+                raise HTTPException(409, "session still active")
+            sid = secrets.token_urlsafe(18)
+            db.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?)",
+                       (sid, event, body.room, now, now + 60, now + 80, body.operation))
+            return dict(get_session(db, sid))
+
+    @app.post("/v1/sessions/{sid}/permits")
+    def permit(sid: Identifier, body: PermitRequest, authorization: str = Header(""),
+               x_device: str = Header("")):
+        with store.transaction(write=True) as db:
+            session = get_session(db, sid)
+            authenticate_device(db, session["event"], x_device, authorization)
+            existing = get_question(db, sid, x_device, body.question)
+            if existing:
+                return {"receipt": receipt(existing)}
+            now = store.clock()
+            if session["finish"] <= now:
+                raise HTTPException(410, "session expired")
+            db.execute("DELETE FROM leases WHERE expires<=?", (now,))
+            lease = db.execute("SELECT token,expires FROM leases WHERE session=? AND device=? AND question=?",
+                               (sid, x_device, body.question)).fetchone()
+            if lease:
+                return dict(lease)
+            if db.execute("SELECT COUNT(*) FROM leases").fetchone()[0] >= store.lease_limit:
+                raise HTTPException(429, "upload capacity reached", headers={"Retry-After": "1"})
+            if body.started_at is not None and not session["opens"] <= body.started_at < session["deadline"]:
+                raise HTTPException(422, "recording start outside session")
+            if now >= session["deadline"] and body.started_at is None:
+                raise HTTPException(410, "new recordings are closed")
+            token = secrets.token_urlsafe(18)
+            expires = min(now + LEASE_SECONDS, session["finish"])
+            db.execute("INSERT INTO leases VALUES (?,?,?,?,?,NULL)",
+                       (token, sid, x_device, body.question, expires))
+            return {"token": token, "expires": expires}
+
+    @app.put("/v1/questions/{question}/audio")
+    async def upload(question: Identifier, request: Request, x_session: Identifier = Header(),
+                     authorization: str = Header(""), x_device: str = Header(""),
+                     x_permit: str = Header(""), x_sha256: str = Header("")):
+        nonlocal active_transfers
+        # Bound replay streams alongside first-time uploads in the single active server.
+        if active_transfers >= store.lease_limit:
+            raise HTTPException(429, "upload capacity reached", headers={"Retry-After": "1"})
+        # Receive and verify replay bytes too, so a changed body cannot masquerade as a retry.
+        if not re.fullmatch(r"[0-9a-f]{64}", x_sha256):
+            raise HTTPException(400, "X-SHA256 required")
+        owner = secrets.token_urlsafe(18)
+        transfer_seconds = LEASE_SECONDS
+        with store.transaction(write=True) as db:
+            session = get_session(db, x_session)
+            authenticate_device(db, session["event"], x_device, authorization)
+            existing = get_question(db, x_session, x_device, question)
+            if existing and existing["digest"] != x_sha256:
+                raise HTTPException(409, "submission ID reused")
+            if not existing:
+                claim = db.execute("""UPDATE leases SET owner=? WHERE token=? AND session=?
+                                      AND device=? AND question=? AND expires>? AND owner IS NULL""",
+                                   (owner, x_permit, x_session, x_device, question, store.clock()))
+                if not claim.rowcount:
+                    raise HTTPException(409, "valid unused lease required")
+                expiration = db.execute("SELECT expires FROM leases WHERE token=?", (x_permit,)).fetchone()
+                transfer_seconds = max(0, expiration["expires"] - store.clock())
+        active_transfers += 1
+        try:
+            with tempfile.TemporaryFile() as temp:
+                size = 0
+                digest = hashlib.sha256()
+                try:
+                    async with asyncio.timeout(transfer_seconds):
+                        async for chunk in request.stream():
+                            size += len(chunk)
+                            if size > MAX_BYTES:
+                                raise HTTPException(413, "audio exceeds size limit")
+                            temp.write(chunk)
+                            digest.update(chunk)
+                except TimeoutError:
+                    raise HTTPException(408, "upload timed out") from None
+                except ClientDisconnect:
+                    raise HTTPException(400, "upload interrupted") from None
+                if digest.hexdigest() != x_sha256:
+                    raise HTTPException(422, "body digest mismatch")
+                temp.seek(0)
+                data = temp.read()
+            try:
+                if data.startswith(b"OggS"):
+                    validate_opus(data)
+                else:
+                    validate_wav(data)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
+            with store.transaction(write=True) as db:
+                authenticate_device(db, session["event"], x_device, authorization)
+                existing = get_question(db, x_session, x_device, question)
+                if existing:
+                    if existing["digest"] != x_sha256:
+                        raise HTTPException(409, "submission ID reused")
+                    return receipt(existing)
+                now = store.clock()
+                valid = db.execute("SELECT 1 FROM leases WHERE token=? AND owner=? AND expires>?",
+                                   (x_permit, owner, now)).fetchone()
+                if not valid:
+                    raise HTTPException(410, "lease expired")
+                db.execute("""INSERT INTO questions (session,device,id,digest,audio,received,shard)
+                              VALUES (?,?,?,?,?,?,?)""",
+                           (x_session, x_device, question, x_sha256, data, now,
+                            shard_for(session["event"], question)))
+                db.execute("DELETE FROM leases WHERE token=?", (x_permit,))
+                return receipt(get_question(db, x_session, x_device, question))
+        finally:
+            active_transfers -= 1
+            if x_permit:
+                with store.transaction(write=True) as db:
+                    db.execute("UPDATE leases SET owner=NULL WHERE token=? AND owner=?", (x_permit, owner))
+
+    @app.get("/v1/events/{event}/moderation")
+    def moderation(event: Identifier, authorization: str = Header("")):
+        authenticate_staff(authorization, event)
+        with store.transaction() as db:
+            return [dict(row) for row in db.execute("""
+                SELECT q.session,q.device,q.id,q.state,q.transcript,q.approved_text,q.group_id,q.received,
+                       q.audio IS NOT NULL AS has_audio
+                FROM questions q JOIN sessions s ON s.id=q.session WHERE s.event=?
+                ORDER BY q.received,q.session,q.device,q.id
+                """, (event,))]
+
+    @app.get("/v1/sessions/{sid}/questions/{device}/{question}/audio")
+    def original(sid: Identifier, device: Identifier, question: Identifier,
+                 authorization: str = Header("")):
+        with store.transaction() as db:
+            authenticate_staff(authorization, get_session(db, sid)['event'])
+            row = get_question(db, sid, device, question)
+            if not row or row["audio"] is None:
+                raise HTTPException(404, "audio unavailable")
+            media_type = "audio/ogg" if row["audio"].startswith(b"OggS") else "audio/wav"
+            return Response(row["audio"], media_type=media_type,
+                            headers={"Cache-Control": "no-store"})
+
+    @app.post("/v1/sessions/{sid}/questions/{question}/review")
+    def review(sid: Identifier, question: Identifier, body: ReviewRequest,
+               authorization: str = Header("")):
+        payload = json.dumps([sid, question, body.model_dump()], sort_keys=True)
+        operation_digest = hashlib.sha256(payload.encode()).hexdigest()
+        with store.transaction(write=True) as db:
+            event = get_session(db, sid)["event"]
+            authenticate_staff(authorization, event)
+            existing = db.execute("SELECT body FROM reviews WHERE event=? AND operation=?",
+                                  (event, body.operation)).fetchone()
+            if existing:
+                if existing["body"] != operation_digest:
+                    raise HTTPException(409, "operation reused")
+                return {"accepted": True}
+            row = get_question(db, sid, body.device, question)
+            if row is None or row["state"] not in ("review", "approved", "rejected"):
+                raise HTTPException(409, "question unavailable for review")
+            text = (body.text or row["transcript"] or "").strip()
+            if body.decision == "approve" and not text:
+                raise HTTPException(422, "approved question requires text")
+            state = "approved" if body.decision == "approve" else "rejected"
+            normalized = " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", text).casefold()))
+            key = normalized or f"{body.device}/{question}"
+            group = body.group or "q_" + hashlib.sha256(key.encode()).hexdigest()
+            db.execute("""UPDATE questions SET state=?,approved_text=?,group_id=?
+                          WHERE session=? AND device=? AND id=?""",
+                       (state, text if state == "approved" else None, group, sid, body.device, question))
+            db.execute("INSERT INTO reviews VALUES (?,?,?)", (event, body.operation, operation_digest))
+            return {"accepted": True}
+
+    @app.get("/v1/sessions/{sid}/questions/{device}/{question}/suggestion")
+    def suggestion(sid: Identifier, device: Identifier, question: Identifier,
+                   authorization: str = Header("")):
+        with store.transaction() as db:
+            event = get_session(db, sid)["event"]
+            authenticate_staff(authorization, event)
+            row = get_question(db, sid, device, question)
+            if not row or row["state"] != "review":
+                raise HTTPException(404, "question awaiting review required")
+            rows = db.execute("""
+                SELECT group_id,approved_text FROM questions
+                WHERE session=? AND state='approved'
+                ORDER BY received,device,id
+                """, (sid,))
+            candidates = {}
+            for item in rows:
+                candidates.setdefault(item["group_id"], item["approved_text"])
+            transcript = row["transcript"]
+        if embed is None or not transcript or not candidates:
+            return {"suggestion": None}
+        return {"suggestion": suggest_group(embed, transcript, candidates, minimum_similarity)}
+
+    @app.get("/v1/sessions/{sid}/dashboard")
+    def dashboard(sid: Identifier, authorization: str = Header("")):
+        with store.transaction() as db:
+            authenticate_staff(authorization, get_session(db, sid)['event'])
+            rows = db.execute("""SELECT group_id,approved_text FROM questions
+                                 WHERE session=? AND state='approved'
+                                 ORDER BY received,device,id""", (sid,))
+            groups = {}
+            for row in rows:
+                entry = groups.setdefault(row["group_id"],
+                                          {"text": row["approved_text"], "count": 0})
+                entry["count"] += 1
+            return {"groups": list(groups.values())}
+
+    @app.get("/v1/events/{event}/presence")
+    def presence(event: Identifier, authorization: str = Header("")):
+        authenticate_staff(authorization, event)
+        now = store.clock()
+        with store.transaction() as db:
+            rows = db.execute("SELECT device,seen,sleep_until FROM devices WHERE event=? AND expires>?",
+                              (event, now))
+            result = {}
+            for row in rows:
+                if row["sleep_until"] and row["sleep_until"] > now:
+                    state = "sleeping"
+                elif row["seen"] is not None and now - row["seen"] < 15:
+                    state = "online"
+                else:
+                    state = "offline"
+                result[row["device"]] = state
+            return result
+
+    @app.websocket("/v1/events/{event}/control")
+    async def control(socket: WebSocket, event: str):
+        device = socket.headers.get("x-device", "")
+        auth = socket.headers.get("authorization", "")
+        if not ID_PATTERN.fullmatch(event):
+            await socket.close(code=1008)
+            return
+
+        def snapshot(sleep_until=None):
+            with store.transaction(write=True) as db:
+                authenticate_device(db, event, device, auth)
+                now = store.clock()
+                db.execute("UPDATE devices SET seen=?,sleep_until=? WHERE event=? AND device=?",
+                           (now, sleep_until, event, device))
+                sessions = [dict(row) for row in db.execute("""
+                    SELECT id,room,opens,deadline,finish FROM sessions
+                    WHERE event=? AND finish>? ORDER BY opens,id
+                    """, (event, now))]
+                cursor = hashlib.sha256(json.dumps(sessions).encode()).hexdigest()
+                return {"type": "snapshot", "version": 1, "cursor": cursor,
+                        "sessions": sessions, "heartbeat_seconds": 5, "offline_seconds": 15}
+
+        try:
+            state = snapshot()
+            await socket.accept()
+            await socket.send_json(state)
+            while True:
+                message = await asyncio.wait_for(socket.receive_json(), 15)
+                if not isinstance(message, dict) or message.get("type") != "heartbeat":
+                    await socket.close(code=1008)
+                    break
+                sleep = message.get("sleep_seconds")
+                if sleep is not None and (type(sleep) is not int or not 1 <= sleep <= 3600):
+                    await socket.close(code=1008)
+                    break
+                await socket.send_json(snapshot(store.clock() + sleep if sleep else None))
+        except WebSocketDisconnect:
+            pass
+        except (HTTPException, TimeoutError, ValueError):
+            await socket.close(code=1008)
+
+    return app
