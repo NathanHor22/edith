@@ -1,0 +1,13 @@
+Only designed taper interference at 8 peg roots, 1.625 mm³ total.
+Each key clears the shell in the rest, outward, mid-stroke and inward positions. Stops engage beyond travel.
+Nominal key stroke 0.85 mm from rest, including 0.35 mm assumed gap. Measure switch before use.
+Rectangular component and cable gauges clear all five solids. No wire bend, plug engagement or real switch validated.
+body  184.00 x 110.00 x 14.40 mm   55.89 cm³ solid
+lid  184.00 x 110.00 x 6.95 mm   38.10 cm³ solid
+minus  9.35 x 35.40 x 4.20 mm   0.61 cm³ solid
+power  9.35 x 36.30 x 4.20 mm   0.65 cm³ solid
+plus  9.35 x 35.40 x 4.20 mm   0.61 cm³ solid
+STEP readback contains five valid solids. STL readback checks passed.
+01-Fit-check.3mf contains 8 individually watertight bodies. Plate bounds checked in mm.
+02-Wide-prototype.3mf contains 5 individually watertight bodies. Plate bounds checked in mm.
+Physical fit, lid retention, PETG properties, microphone performance and battery safety remain untested.

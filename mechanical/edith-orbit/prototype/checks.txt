@@ -1,0 +1,18 @@
+Only designed taper interference at 11 peg roots, 1.150 mm³ total.
+crest contacts the housing only at its four intended peg fits.
+frame contacts the housing only at its four intended peg fits.
+Each key clears the shell in the rest, outward, mid-stroke and inward positions. Stops engage beyond travel.
+Nominal key stroke 0.85 mm from rest, including 0.35 mm assumed gap. Measure switch before use.
+Card, component and plug gauges clear all seven solids. No wire bend, plug engagement or real switch validated.
+body  104.00 x 132.00 x 13.40 mm   43.96 cm³ solid
+lid  104.00 x 132.00 x 6.15 mm   28.32 cm³ solid
+minus  9.45 x 7.47 x 4.00 mm   0.18 cm³ solid
+power  9.45 x 8.50 x 4.00 mm   0.22 cm³ solid
+plus  9.45 x 7.47 x 4.00 mm   0.18 cm³ solid
+crest  93.60 x 58.80 x 4.00 mm   2.08 cm³ solid
+frame  100.70 x 62.35 x 4.80 mm   3.23 cm³ solid
+STEP readback contains seven valid solids. STL readback checks passed.
+01-Top-fit.3mf contains 5 individually watertight bodies. Plate bounds checked in mm.
+02-Orbit.3mf contains 5 individually watertight bodies. Plate bounds checked in mm.
+03-Card-deck.3mf contains 2 individually watertight bodies. Plate bounds checked in mm.
+Physical fit, lid retention, PETG properties, microphone performance and battery safety remain untested.

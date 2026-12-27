@@ -1,0 +1,49 @@
+{
+  "note": "Edith Orbit R3. Dimensions in millimetres. Design targets and trial envelopes, not measured hardware.",
+  "width": 104,
+  "height": 132,
+  "depth": 15.2,
+  "face": 1.6,
+  "back": 1.8,
+  "wall": 1.8,
+  "radius": 9,
+  "screen_y": 38.6,
+  "glass_seat": 41.2,
+  "screen_window": 32.8,
+  "pcb_back": 8.6,
+  "button_axis_z": 10.1,
+  "button_y": 58.7,
+  "rest_gap": 0.35,
+  "inward_limit": 0.85,
+  "key_pitch": 10,
+  "play": 0.3,
+  "speaker": [
+    27,
+    40,
+    10
+  ],
+  "speaker_seat": [
+    28.4,
+    42
+  ],
+  "pouch_space": [
+    94,
+    64,
+    9
+  ],
+  "extension_socket": [
+    18,
+    14,
+    7.4
+  ],
+  "plug_opening": [
+    16.8,
+    9.2
+  ],
+  "port_y": 12.9,
+  "port_z": 8,
+  "peg_hole": 3,
+  "peg_root": 3.1,
+  "slot_width": 14,
+  "slot_height": 3.6
+}

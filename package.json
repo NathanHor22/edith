@@ -1,0 +1,22 @@
+{
+  "name": "quipus-persephone",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local",
+    "migrate:local": "wrangler d1 migrations apply DB --local",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && node --test test/*.test.mjs",
+    "test:badge": "powershell.exe -NoProfile -File firmware/test.ps1"
+  },
+  "dependencies": {
+    "csv-parse": "6.2.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261223.1",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261217.1",
+    "typescript": "5.9.3",
+    "wrangler": "4.177.0"
+  }
+}

@@ -1,0 +1,347 @@
+{
+  "classification": "ESTIMATED",
+  "revision": "R2",
+  "initial_strip": {
+    "input": {
+      "section": {
+        "type": "rect",
+        "width": {
+          "value": 20,
+          "unit": "mm",
+          "label": "ESTIMATED"
+        },
+        "height": {
+          "value": 1.6,
+          "unit": "mm",
+          "label": "ESTIMATED"
+        }
+      },
+      "span": {
+        "value": 64,
+        "unit": "mm",
+        "label": "ESTIMATED"
+      },
+      "point_load": {
+        "value": 1,
+        "unit": "N",
+        "label": "ESTIMATED"
+      },
+      "position": {
+        "value": 32,
+        "unit": "mm",
+        "label": "ESTIMATED"
+      },
+      "youngs_modulus": {
+        "value": 1.2,
+        "unit": "GPa",
+        "label": "ESTIMATED"
+      },
+      "strength": {
+        "value": 12,
+        "unit": "MPa",
+        "label": "ESTIMATED"
+      }
+    },
+    "verdicts": [
+      {
+        "check": "SF ≥ 2 (static, known material)",
+        "pass": true
+      },
+      {
+        "check": "SF ≥ 3 (printed, wood or uncertain material)",
+        "pass": true
+      },
+      {
+        "check": "δ ≤ L/250 (shelves, frames)",
+        "pass": false
+      }
+    ],
+    "deflection": {
+      "value": "0.667",
+      "unit": "mm",
+      "min": 0.6666666666666665,
+      "max": 0.6666666666666665,
+      "label": "ESTIMATED"
+    }
+  },
+  "revised": {
+    "planar_equilibrium": {
+      "inputs": {
+        "forces": [
+          {
+            "at": [
+              0,
+              0
+            ],
+            "dir": [
+              0,
+              -1
+            ],
+            "magnitude": {
+              "value": 3,
+              "unit": "N",
+              "label": "ESTIMATED"
+            },
+            "name": "Hypothetical centre load"
+          }
+        ],
+        "supports": [
+          {
+            "at": [
+              -0.081,
+              0
+            ],
+            "type": "pin",
+            "name": "left"
+          },
+          {
+            "at": [
+              0.081,
+              0
+            ],
+            "type": "roller",
+            "normal": [
+              0,
+              1
+            ],
+            "name": "right"
+          }
+        ]
+      },
+      "ledger": {
+        "id": "chk-b1d602a7e6",
+        "project": "edith-slim-154-r2",
+        "pass": null,
+        "failed": [],
+        "label": "ESTIMATED"
+      },
+      "formulas": [
+        "ΣFx = 0",
+        "ΣFy = 0",
+        "ΣM_O = Σ(x·Fy − y·Fx) = 0"
+      ]
+    },
+    "simply_supported_beam": {
+      "inputs": {
+        "section": {
+          "type": "rect",
+          "width": {
+            "value": 20,
+            "unit": "mm",
+            "label": "ESTIMATED"
+          },
+          "height": {
+            "value": 2.4,
+            "unit": "mm",
+            "label": "ESTIMATED"
+          }
+        },
+        "span": {
+          "value": 65.5,
+          "unit": "mm",
+          "label": "ESTIMATED"
+        },
+        "point_load": {
+          "value": 1,
+          "unit": "N",
+          "label": "ESTIMATED"
+        },
+        "position": {
+          "value": 32.75,
+          "unit": "mm",
+          "label": "ESTIMATED"
+        },
+        "youngs_modulus": {
+          "value": 1.2,
+          "unit": "GPa",
+          "label": "ESTIMATED"
+        },
+        "strength": {
+          "value": 12,
+          "unit": "MPa",
+          "label": "ESTIMATED"
+        }
+      },
+      "ledger": {
+        "id": "chk-188dc368ef",
+        "project": "edith-slim-154-r2",
+        "pass": true,
+        "failed": [],
+        "label": "ESTIMATED"
+      },
+      "verdicts": [
+        {
+          "check": "SF ≥ 2 (static, known material)",
+          "pass": true
+        },
+        {
+          "check": "SF ≥ 3 (printed, wood or uncertain material)",
+          "pass": true
+        },
+        {
+          "check": "δ ≤ L/250 (shelves, frames)",
+          "pass": true
+        }
+      ],
+      "formulas": [
+        "M_max = P·a·b/L",
+        "δ_max = P·b·(L² − b²)^1.5 / (9√3·E·I·L)",
+        "I = b·h³/12",
+        "σ = M·c/I",
+        "SF = σ_allow/σ"
+      ]
+    },
+    "cantilever": {
+      "inputs": {
+        "section": {
+          "type": "rect",
+          "width": {
+            "value": 4.2,
+            "unit": "mm",
+            "label": "ESTIMATED"
+          },
+          "height": {
+            "value": 3.6,
+            "unit": "mm",
+            "label": "ESTIMATED"
+          }
+        },
+        "length": {
+          "value": 4.5,
+          "unit": "mm",
+          "label": "ESTIMATED"
+        },
+        "force": {
+          "value": 2,
+          "unit": "N",
+          "label": "ESTIMATED"
+        },
+        "youngs_modulus": {
+          "value": 1.2,
+          "unit": "GPa",
+          "label": "ESTIMATED"
+        },
+        "strength": {
+          "value": 12,
+          "unit": "MPa",
+          "label": "ESTIMATED"
+        }
+      },
+      "ledger": {
+        "id": "chk-18ea827177",
+        "project": "edith-slim-154-r2",
+        "pass": true,
+        "failed": [],
+        "label": "ESTIMATED"
+      },
+      "verdicts": [
+        {
+          "check": "SF ≥ 2 (static, known material)",
+          "pass": true
+        },
+        {
+          "check": "SF ≥ 3 (printed / uncertain material)",
+          "pass": true
+        }
+      ],
+      "formulas": [
+        "M = F·L",
+        "I = b·h³/12",
+        "σ = M·c/I",
+        "δ = F·L³/(3·E·I)",
+        "SF = σ_allow/σ"
+      ]
+    },
+    "fastener_joint": {
+      "inputs": {
+        "count": 1,
+        "stress_area": {
+          "value": 10.45,
+          "unit": "mm²",
+          "label": "ESTIMATED"
+        },
+        "proof_strength": {
+          "value": 10,
+          "unit": "MPa",
+          "label": "ESTIMATED"
+        },
+        "shear_strength": {
+          "value": 6,
+          "unit": "MPa",
+          "label": "ESTIMATED"
+        },
+        "shear": {
+          "value": 3,
+          "unit": "N",
+          "label": "ESTIMATED"
+        },
+        "tension": {
+          "value": 3,
+          "unit": "N",
+          "label": "ESTIMATED"
+        }
+      },
+      "ledger": {
+        "id": "chk-283b7c271d",
+        "project": "edith-slim-154-r2",
+        "pass": true,
+        "failed": [],
+        "label": "ESTIMATED"
+      },
+      "verdicts": [
+        {
+          "check": "SF ≥ 2 per fastener",
+          "pass": true
+        }
+      ],
+      "formulas": [
+        "F_bolt = F/n",
+        "SF = A_s·S_p / F_bolt",
+        "V_bolt = V/(n·planes)",
+        "SF = A_s·τ_allow / V_bolt"
+      ]
+    },
+    "wire_drop": {
+      "inputs": {
+        "current": {
+          "value": 0.5,
+          "label": "ESTIMATED"
+        },
+        "length_one_way": {
+          "value": 100,
+          "label": "ESTIMATED"
+        },
+        "cross_section": {
+          "value": 0.05,
+          "label": "ESTIMATED"
+        },
+        "resistivity": {
+          "value": 0.018,
+          "label": "ESTIMATED"
+        },
+        "supply_voltage": {
+          "value": 5,
+          "label": "ESTIMATED"
+        }
+      },
+      "ledger": {
+        "id": "chk-e91c91efa8",
+        "project": "edith-slim-154-r2",
+        "pass": true,
+        "failed": [],
+        "label": "ESTIMATED"
+      },
+      "verdicts": [
+        {
+          "check": "drop ≤ 3 % of supply",
+          "pass": true
+        }
+      ],
+      "formulas": [
+        "R = ρ·2L/A",
+        "ΔV = I·R",
+        "P = I²·R"
+      ]
+    }
+  }
+}

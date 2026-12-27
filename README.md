@@ -58,3 +58,15 @@ or enable real email. Keep identities, recordings, credentials, device traces an
 images out of Git.
 
 Quipus and Persephone inform the design. Edith has its own firmware, data model and release cycle.
+
+## Earlier prototypes and fit studies
+
+The root npm package, `src/`, `migrations/`, `wrangler.jsonc` and
+[`firmware/badge.c`](firmware/badge.c) preserve the earlier contact prototype.
+Run `npm ci`, `npm test` and, on Windows with MSVC, `npm run test:badge`.
+The [original plan](docs/PLAN.md) and [board trial](docs/BOARD-TRIAL.md)
+are historical. Use the Edith services above for current work.
+
+The [mechanical studies](mechanical/) include CAD sources and printable
+prototypes. Digital clearance and mesh tests do not verify physical fit,
+retention or battery safety.

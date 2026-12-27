@@ -1,0 +1,10 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+*.obj
+*.exe
+*.pdb
+dist/
+private/
+/firmware/build/

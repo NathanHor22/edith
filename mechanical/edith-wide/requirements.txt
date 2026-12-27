@@ -1,0 +1,4 @@
+cadquery==2.8.0
+trimesh==5.2.6
+lxml==6.2.1
+networkx==3.7

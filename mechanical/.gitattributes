@@ -1,0 +1,5 @@
+# Preserve generated STEP records and bundled offline viewers byte for byte.
+*.step -text -diff
+*/prototype/*.html -text -diff
+*/fit-study/*.html -text -diff
+*.stl -text -diff
