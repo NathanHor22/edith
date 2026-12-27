@@ -41,41 +41,67 @@ int main(void)
     assert(policy.max_power[0] == 0 && policy.max_power[1] == 0);
 
     edith_audio_policy_init(&policy, wav);
-    assert(!feed(100, 80, 12));
+    assert(!feed(100, 80, 30));
     assert(!feed(400, 1900, 12));
-    assert(!feed(0, 0, 34));
+    assert(!feed(0, 0, EDITH_AUDIO_END_SILENCE - 1));
     assert(feed(0, 0, 1));
     result = edith_audio_policy_finish(&policy);
     assert(!result.weak && !result.clipping && !result.time_limit);
     assert(policy.max_power[0] == 400 * 400 && policy.max_power[1] == 1900 * 1900);
-    assert(result.wav_bytes == EDITH_AUDIO_WAV_HEADER + (3 + 12 + 10) * EDITH_AUDIO_FRAME * 2);
+    unsigned lead = EDITH_AUDIO_PREROLL - 3;
+    assert(result.wav_bytes == EDITH_AUDIO_WAV_HEADER +
+           (lead + 12 + EDITH_AUDIO_KEEP_SILENCE) * EDITH_AUDIO_FRAME * 2);
     assert(memcmp(wav, "RIFF", 4) == 0 && memcmp(wav + 8, "WAVEfmt ", 8) == 0);
     assert(memcmp(wav + 36, "data", 4) == 0);
     assert(read_le(4) == result.wav_bytes - 8 && read_le(16) == 16);
     assert(read_le(20) == 0x00010001 && read_le(24) == 16000 && read_le(28) == 32000);
     assert(read_le(32) == 0x00100002 && read_le(40) == result.wav_bytes - EDITH_AUDIO_WAV_HEADER);
-    unsigned onset = EDITH_AUDIO_WAV_HEADER + 3 * EDITH_AUDIO_FRAME * 2;
+    unsigned onset = EDITH_AUDIO_WAV_HEADER + lead * EDITH_AUDIO_FRAME * 2;
     assert((read_le(onset) & 0xffff) == 1900);
     assert((read_le(onset + 16) & 0xffff) == (uint16_t)-1900);
 
     edith_audio_policy_init(&policy, wav);
     assert(!feed(32767, 1500, 8));
-    assert(feed(0, 0, 35));
+    assert(feed(0, 0, EDITH_AUDIO_END_SILENCE));
     result = edith_audio_policy_finish(&policy);
     assert(policy.channel == 1 && result.wav_bytes && !result.clipping);
     assert(policy.max_power[0] == 32767u * 32767u && policy.max_power[1] == 1500 * 1500);
 
     edith_audio_policy_init(&policy, wav);
     assert(!feed(32767, 40, 8));
-    assert(feed(0, 0, 35));
+    assert(feed(0, 0, EDITH_AUDIO_END_SILENCE));
     result = edith_audio_policy_finish(&policy);
     assert(policy.channel == 0 && result.wav_bytes && result.clipping);
 
     edith_audio_policy_init(&policy, wav);
     assert(!feed(1200, 10, 4));
-    assert(feed(0, 0, 35));
+    assert(feed(0, 0, EDITH_AUDIO_END_SILENCE));
     result = edith_audio_policy_finish(&policy);
     assert(result.weak && !result.wav_bytes);
+
+    // A 900 ms pause between phrases must not truncate the question.
+    edith_audio_policy_init(&policy, wav);
+    assert(!feed(20, 15, 8));
+    assert(!feed(95, 75, 6));
+    assert(!feed(200, 115, 8));
+    assert(policy.active && policy.quiet_room);
+    assert(!feed(20, 15, 45));
+    assert(!feed(260, 90, 9));
+    assert(feed(0, 0, EDITH_AUDIO_END_SILENCE));
+    result = edith_audio_policy_finish(&policy);
+    assert(!result.weak && policy.voiced == 17);
+    assert((read_le(44 + 8 * 640) & 0xffff) == 95); // quiet leading syllable
+    assert((read_le(44 + (8 + 6 + 8 + 45) * 640) & 0xffff) == 260);
+
+    // A noisy channel prevents lowering the threshold. A new capture must
+    // forget the quiet-room decision from the previous question.
+    edith_audio_policy_init(&policy, wav);
+    assert(feed(210, 10, 200));
+    assert(!policy.quiet_room && edith_audio_policy_finish(&policy).weak);
+    edith_audio_policy_init(&policy, wav);
+    assert(!feed(0, 0, 10));
+    assert(feed(95, 115, 190));
+    assert(policy.quiet_room && edith_audio_policy_finish(&policy).weak);
 
     edith_audio_policy_init(&policy, wav);
     wav[EDITH_AUDIO_WAV_CAPACITY] = 0xab;

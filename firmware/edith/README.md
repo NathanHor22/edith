@@ -12,10 +12,11 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
-## Batches 021–023 · supervised Q&A
+## Batches 021–024 · supervised Q&A
 
 The [USB bench bridge](question/README.md) opens a 60-second question window. Press PLUS
-once after the prompt appears, speak near the microphone, then pause to finish. MINUS
+once after the prompt appears, speak near the microphone, then pause for 1.2 seconds
+or press PLUS again to finish. MINUS
 discards the question. The recording indicator has to be drawn before capture can start.
 A held key when the session opens cannot consent to recording. Discovery stays separate.
 
@@ -31,6 +32,12 @@ anchor and short-lived credentials, then request the transfer. Credentials stay
 in RAM. Wi-Fi is off at boot. The physical board accepted and cleared synthetic
 provisioning frames and rejected an idle upload. Venue association and an
 upload over a real TLS endpoint remain field tests.
+
+**0.24.2 bench result.** The [USB probe](question/README.md#one-badge-voice-check)
+passed on the compact board with a full-size synthetic WAV. The first transfer
+took 10.44 seconds with zero retries. The second took 10.62 seconds with one
+deliberately lost chunk and one block retry. Both runs checked the whole file.
+Leave enough time for USB export within the 60-second test window.
 
 **0.23.1 bench result.** After moving the ES7210 gain setting after input
 selection, both microphones reported the requested gain. A physical PLUS press

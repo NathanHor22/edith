@@ -122,7 +122,7 @@ static void draw_rows(int y) {
         "QUESTION READY", "QUESTION SAVED", "DISCARDED", "CAPTURE FAILED", "SENDING"
     };
     static const char *const actions[] = {
-        "", "+ TO ASK", "MIC AT 5-10 CM", "MIC AT 5-10 CM", "+ TO RETRY",
+        "", "+ TO ASK", "", "", "+ TO RETRY",
         "WAIT FOR VENUE", "VENUE CONFIRMED", "+ TO RETRY", "+ TO RETRY", "WI-FI UPLOAD"
     };
     if (view.state == EDITH_QUESTION_IDLE) {
@@ -131,13 +131,17 @@ static void draw_rows(int y) {
         return;
     }
     bool recording = view.state == EDITH_QUESTION_RECORDING || view.state == EDITH_QUESTION_SHOW_RECORDING;
-    char detail[24];
-    if (recording) snprintf(detail, sizeof detail, "%02uS LEFT  - CANCEL", view.seconds_left);
-    else if (view.state == EDITH_QUESTION_WAITING) snprintf(detail, sizeof detail, "- TO DISCARD");
+    char detail[24], timer[24];
+    const char *action = actions[view.state];
+    if (recording) {
+        snprintf(timer, sizeof timer, "%02uS + FINISH", view.seconds_left);
+        action = timer;
+        snprintf(detail, sizeof detail, "- CANCEL   5-10 CM");
+    } else if (view.state == EDITH_QUESTION_WAITING) snprintf(detail, sizeof detail, "- TO DISCARD");
     else if (view.state == EDITH_QUESTION_SENDING) snprintf(detail, sizeof detail, "PLEASE WAIT");
     else if (view.state == EDITH_QUESTION_SAVED) snprintf(detail, sizeof detail, "THANK YOU");
     else snprintf(detail, sizeof detail, "MIC AT 5-10 CM");
-    card_prompt(strip, y, STRIP_H, titles[view.state], actions[view.state], detail, recording);
+    card_prompt(strip, y, STRIP_H, titles[view.state], action, detail, recording);
 }
 
 static bool lcd_draw(void) {
@@ -321,7 +325,7 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B23 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B24 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "demo card, offline. Bluetooth on demand only. Audio off");
 
@@ -371,7 +375,7 @@ void app_main(void) {
         if (button_feed(&power, now, gpio_get_level(PIN_POWER) == 0) == BUTTON_LONG) power_off();
         unsigned char c;
         usb_input(EOF, now);
-        for (int n = 0; n < 16 && read(STDIN_FILENO, &c, 1) == 1; n++) { // bounded per loop pass
+        for (int n = 0; n < 96 && read(STDIN_FILENO, &c, 1) == 1; n++) { // bounded per loop pass
             usb_input(c, now);
         }
         radio_tick(now);

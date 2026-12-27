@@ -174,8 +174,9 @@ and attendees. Anyone eligible can still connect if a recommendation is missing 
 ## 5. Voice Q&A under load
 
 In the [supervised build](../firmware/edith/question/) the operator arms one session over
-USB. The badge keeps one PCM WAV in PSRAM. Silence after speech ends capture and MINUS
-discards a waiting clip. The operator chooses USB or [provisioned HTTPS](../firmware/edith/venue_link/)
+USB. The badge keeps one PCM WAV in PSRAM. A second PLUS press, sustained silence
+after speech or the 20-second limit ends capture. MINUS cancels capture or discards
+a waiting clip. The operator chooses USB or [provisioned HTTPS](../firmware/edith/venue_link/)
 for delivery. A power loss or expiry can lose a pending question. The server accepts
 Ogg Opus, but the current badge still transmits WAV. Budget about **320 MB** for 500 full
 uncompressed clips. At 10 Mbps that is at least 256 seconds of payload alone. This

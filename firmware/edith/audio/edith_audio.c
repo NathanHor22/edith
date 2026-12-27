@@ -5,6 +5,7 @@
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
 #include "esp_codec_dev_defaults.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 
@@ -107,18 +108,19 @@ static void erase_buffer(void *data, size_t size)
 }
 
 static esp_err_t read_clip(i2s_chan_handle_t rx, edith_audio_policy_t *policy,
-                           edith_audio_cancel_fn cancel, void *context)
+                           edith_audio_control_fn control, void *context)
 {
     int16_t stereo[EDITH_AUDIO_FRAME * 2];
     unsigned settling = SETTLE_FRAMES;
     int64_t deadline = esp_timer_get_time() + 20000000;
     esp_err_t status = ESP_OK;
     while (!policy->done) {
-        if (cancel && cancel(context)) {
+        edith_audio_action_t action = control ? control(context) : EDITH_AUDIO_CONTINUE;
+        if (action == EDITH_AUDIO_CANCEL) {
             status = ESP_ERR_NOT_FINISHED;
             break;
         }
-        if (esp_timer_get_time() >= deadline) {
+        if (action == EDITH_AUDIO_FINISH || esp_timer_get_time() >= deadline) {
             break;
         }
         size_t bytes = 0;
@@ -142,7 +144,7 @@ static esp_err_t read_clip(i2s_chan_handle_t rx, edith_audio_policy_t *policy,
 }
 
 esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t capacity,
-                              edith_audio_cancel_fn cancel, void *context,
+                              edith_audio_control_fn control, void *context,
                               edith_audio_result_t *result)
 {
     if (!result) {
@@ -161,14 +163,14 @@ esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t 
     const audio_codec_if_t *adc = NULL;
     bool running = false;
     esp_err_t err = ESP_ERR_NOT_FINISHED;
-    if (cancel && cancel(context)) {
+    if (control && control(context) == EDITH_AUDIO_CANCEL) {
         goto cleanup;
     }
     err = edith_audio_hold_amplifier_off();
     if (err != ESP_OK) {
         goto cleanup;
     }
-    policy = malloc(sizeof(*policy));
+    policy = heap_caps_malloc(sizeof(*policy), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!policy) {
         err = ESP_ERR_NO_MEM;
         goto cleanup;
@@ -182,7 +184,7 @@ esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t 
     if (err != ESP_OK) {
         goto cleanup;
     }
-    if (cancel && cancel(context)) {
+    if (control && control(context) == EDITH_AUDIO_CANCEL) {
         err = ESP_ERR_NOT_FINISHED;
         goto cleanup;
     }
@@ -191,7 +193,7 @@ esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t 
         goto cleanup;
     }
     running = true;
-    err = read_clip(rx, policy, cancel, context);
+    err = read_clip(rx, policy, control, context);
 
 cleanup:
     if (adc) {
@@ -219,7 +221,7 @@ cleanup:
             err = ESP_FAIL;
         }
     }
-    if (err == ESP_OK && cancel && cancel(context)) {
+    if (err == ESP_OK && control && control(context) == EDITH_AUDIO_CANCEL) {
         err = ESP_ERR_NOT_FINISHED;
     }
     if (err == ESP_OK) {

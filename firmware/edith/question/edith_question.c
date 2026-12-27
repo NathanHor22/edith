@@ -5,6 +5,7 @@
 #include <string.h>
 #include "edith_audio.h"
 #include "venue_live.h"
+#include "esp_crc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -15,7 +16,8 @@
 #include "mbedtls/base64.h"
 #include "mbedtls/sha256.h"
 
-enum { SESSION_LEN = 90, ID_LEN = 32, HASH_LEN = 64, CHUNK = 192 };
+enum { SESSION_LEN = 90, ID_LEN = 32, HASH_LEN = 64, CHUNK = 192, PAGE_BYTES = 32 * CHUNK };
+typedef enum { NONE, STREAM, PAGE, PROBE } export_mode_t;
 
 static struct {
     question_policy_t policy;
@@ -26,7 +28,9 @@ static struct {
     uint8_t *clip;
     size_t clip_bytes;
     unsigned started_ms;
-    bool export_requested, exporting, exported;
+    export_mode_t export_requested;
+    size_t request_offset, sent_through;
+    bool exporting, exported;
 } bench;
 
 static uint64_t now_ms(void)
@@ -54,7 +58,8 @@ static void discard_clip(void)
     erase_wav(bench.clip);
     bench.clip = NULL;
     bench.clip_bytes = 0;
-    bench.export_requested = false;
+    bench.export_requested = NONE;
+    bench.sent_through = 0;
     bench.exported = false;
 }
 
@@ -81,15 +86,18 @@ static void hex_encode(const uint8_t *bytes, size_t len, char *out)
     out[2 * len] = 0;
 }
 
-static bool capture_cancel(void *context)
+static edith_audio_action_t capture_control(void *context)
 {
     uint32_t generation = *(const uint32_t *)context;
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     sync_policy();
-    bool stop = bench.policy.state != EDITH_QUESTION_RECORDING ||
-                bench.policy.generation != generation;
+    edith_audio_action_t action = EDITH_AUDIO_CONTINUE;
+    if (bench.policy.state != EDITH_QUESTION_RECORDING || bench.policy.generation != generation)
+        action = EDITH_AUDIO_CANCEL;
+    else if (bench.policy.finish_requested || now_ms() >= bench.policy.recording_until)
+        action = EDITH_AUDIO_FINISH;
     xSemaphoreGive(bench.lock);
-    return stop;
+    return action;
 }
 
 static void capture(uint32_t generation)
@@ -97,7 +105,7 @@ static void capture(uint32_t generation)
     uint8_t *wav = heap_caps_malloc(EDITH_AUDIO_WAV_CAPACITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     edith_audio_result_t result = {0};
     esp_err_t err = wav ? edith_audio_capture(bench.bus, wav, EDITH_AUDIO_WAV_CAPACITY,
-                                              capture_cancel, &generation, &result) : ESP_ERR_NO_MEM;
+                                              capture_control, &generation, &result) : ESP_ERR_NO_MEM;
     ESP_LOGI("question", "capture %s, %u bytes, weak %d, clipping %d",
              esp_err_to_name(err), (unsigned)result.wav_bytes, result.weak, result.clipping);
     uint8_t sha[32];
@@ -137,35 +145,72 @@ static bool same_export(uint32_t generation)
            bench.policy.generation == generation && bench.clip;
 }
 
-static void export_clip(uint32_t generation)
+// Idle-only USB diagnostic. No microphone, stored clip, receipt or venue access.
+static void probe_bytes(uint8_t *raw, size_t offset, size_t count)
+{
+    static const uint8_t header[] = {
+        0x52,0x49,0x46,0x46,0x24,0xc4,0x09,0x00,0x57,0x41,0x56,0x45,
+        0x66,0x6d,0x74,0x20,0x10,0x00,0x00,0x00,0x01,0x00,0x01,0x00,
+        0x80,0x3e,0x00,0x00,0x00,0x7d,0x00,0x00,0x02,0x00,0x10,0x00,
+        0x64,0x61,0x74,0x61,0x00,0xc4,0x09,0x00
+    };
+    for (size_t i = 0; i < count; ++i, ++offset)
+        raw[i] = offset < sizeof header ? header[offset] : (uint8_t)(offset - sizeof header);
+}
+
+static bool export_valid(uint32_t generation, export_mode_t mode)
+{
+    if (mode == PROBE)
+        return bench.policy.state == EDITH_QUESTION_IDLE && bench.policy.generation == generation;
+    return same_export(generation);
+}
+
+static void export_clip(uint32_t generation, export_mode_t mode, size_t first)
 {
     char session[SESSION_LEN + 1], id[ID_LEN + 1], hash[HASH_LEN + 1];
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     sync_policy();
-    if (!same_export(generation)) {
+    if (!export_valid(generation, mode)) {
         xSemaphoreGive(bench.lock);
         return;
     }
-    memcpy(session, bench.session, sizeof(session));
-    memcpy(id, bench.id, sizeof(id));
-    memcpy(hash, bench.hash, sizeof(hash));
-    size_t size = bench.clip_bytes;
-    unsigned started = bench.started_ms;
+    size_t size = mode == PROBE ? EDITH_AUDIO_WAV_CAPACITY : bench.clip_bytes;
+    unsigned started = mode == PROBE ? 0 : bench.started_ms;
+    if (mode == PROBE) {
+        strcpy(session, "probe");
+        strcpy(id, "00000000000000000000000000000000");
+        strcpy(hash, "5ac1fe3b20ad4da34f8c303b8d120300be488abbfe30f51eede65d3a859e963f");
+    } else {
+        memcpy(session, bench.session, sizeof(session));
+        memcpy(id, bench.id, sizeof(id));
+        memcpy(hash, bench.hash, sizeof(hash));
+    }
     xSemaphoreGive(bench.lock);
 
-    fprintf(bench.usb, "Q BEGIN %s %s %u %zu %s\n", session, id, started, size, hash);
-    for (size_t offset = 0; offset < size; offset += CHUNK) {
+    size_t end = size;
+    if (mode == STREAM) {
+        fprintf(bench.usb, "Q BEGIN %s %s %u %zu %s\n", session, id, started, size, hash);
+    } else {
+        if (end > first + PAGE_BYTES) end = first + PAGE_BYTES;
+        fprintf(bench.usb, "Q %s %s %s %u %zu %s %zu\n", mode == PROBE ? "TEST" : "BLOCK",
+                session, id, started, size, hash, first);
+    }
+    uint32_t crc = 0;
+    for (size_t offset = first; offset < end; offset += CHUNK) {
         uint8_t raw[CHUNK];
         unsigned char encoded[CHUNK * 4 / 3 + 1];
-        size_t bytes = size - offset < CHUNK ? size - offset : CHUNK;
+        size_t bytes = end - offset < CHUNK ? end - offset : CHUNK;
         xSemaphoreTake(bench.lock, portMAX_DELAY);
         sync_policy();
-        bool valid = same_export(generation);
-        if (valid)
+        bool valid = export_valid(generation, mode);
+        if (valid && mode == PROBE)
+            probe_bytes(raw, offset, bytes);
+        else if (valid)
             memcpy(raw, bench.clip + offset, bytes);
         xSemaphoreGive(bench.lock);
         if (!valid)
             goto aborted;
+        if (mode != STREAM) crc = esp_crc32_le(crc, raw, bytes);
         size_t written;
         int result = mbedtls_base64_encode(encoded, sizeof(encoded), &written, raw, bytes);
         secure_clear(raw, sizeof(raw));
@@ -177,11 +222,15 @@ static void export_clip(uint32_t generation)
     }
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     sync_policy();
-    bool finished = same_export(generation);
-    bench.exported = finished;
+    bool finished = export_valid(generation, mode);
+    if (finished && mode != PROBE) {
+        if (end > bench.sent_through) bench.sent_through = end;
+        bench.exported = bench.sent_through == size;
+    }
     xSemaphoreGive(bench.lock);
     if (finished) {
-        fprintf(bench.usb, "Q END %s\n", id);
+        if (mode == STREAM) fprintf(bench.usb, "Q END %s\n", id);
+        else fprintf(bench.usb, "Q DONE %zu %08" PRIx32 "\n", first, crc);
         fflush(bench.usb);
         return;
     }
@@ -198,15 +247,16 @@ static void worker(void *arg)
         sync_policy();
         edith_question_state_t state = bench.policy.state;
         uint32_t generation = bench.policy.generation;
-        bool export_requested = bench.export_requested && state == EDITH_QUESTION_WAITING;
-        bench.exporting = export_requested;
-        bench.export_requested = false;
+        export_mode_t mode = bench.export_requested;
+        size_t first = bench.request_offset;
+        bench.exporting = mode != NONE;
+        bench.export_requested = NONE;
         xSemaphoreGive(bench.lock);
 
         if (state == EDITH_QUESTION_RECORDING)
             capture(generation);
-        else if (export_requested) {
-            export_clip(generation);
+        else if (mode != NONE) {
+            export_clip(generation, mode, first);
             xSemaphoreTake(bench.lock, portMAX_DELAY);
             bench.exporting = false;
             xSemaphoreGive(bench.lock);
@@ -298,9 +348,15 @@ bool edith_question_usb_line(const char *line)
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     sync_policy();
     bool matches = strcmp(bench.session, session) == 0;
+    bool free_to_send = !bench.export_requested && !bench.exporting;
+    bool probe = fields == 3 && strcmp(command, "PROBE") == 0 && strcmp(session, "probe") == 0 &&
+                 bench.policy.state == EDITH_QUESTION_IDLE;
+    bool read_page = fields == 3 && matches && strcmp(command, "READ") == 0 &&
+                     bench.policy.state == EDITH_QUESTION_WAITING;
     if (fields == 2 && strcmp(command, "ARM") == 0 &&
-        question_policy_arm(&bench.policy, now_ms())) {
+        free_to_send && question_policy_arm(&bench.policy, now_ms())) {
         strcpy(bench.session, session);
+        fprintf(bench.usb, "Q PAGES %s\n", session);
         response = "ARMED";
     } else if (fields == 2 && matches && strcmp(command, "DISARM") == 0 &&
                bench.policy.state != EDITH_QUESTION_SENDING) {
@@ -308,7 +364,7 @@ bool edith_question_usb_line(const char *line)
         sync_policy();
         response = "DISARMED";
     } else if (fields == 2 && matches && strcmp(command, "WIFI") == 0 &&
-               !bench.export_requested && !bench.exporting && !bench.exported && bench.clip &&
+               free_to_send && !bench.sent_through && bench.clip &&
                question_policy_send(&bench.policy)) {
         // The bench clock is relative, so never claim an absolute start for late admission.
         if (venue_live_send(bench.session, bench.id, 0, bench.clip, bench.clip_bytes,
@@ -318,9 +374,19 @@ bool edith_question_usb_line(const char *line)
             question_policy_complete(&bench.policy, now_ms(), false);
             response = "ERROR venue";
         }
+    } else if ((probe || read_page) && free_to_send && strlen(id) <= 6 &&
+               strspn(id, "0123456789") == strlen(id)) {
+        size_t offset = (size_t)strtoul(id, NULL, 10);
+        if (offset % PAGE_BYTES == 0 && (probe ? offset < EDITH_AUDIO_WAV_CAPACITY :
+            (offset < bench.clip_bytes && offset <= bench.sent_through))) {
+            bench.export_requested = probe ? PROBE : PAGE;
+            bench.request_offset = offset;
+            response = NULL; // the worker emits the response
+        }
     } else if (fields == 2 && matches && strcmp(command, "EXPORT") == 0 &&
-               !bench.exporting && bench.policy.state == EDITH_QUESTION_WAITING) {
-        bench.export_requested = true;
+               free_to_send && bench.policy.state == EDITH_QUESTION_WAITING) {
+        bench.export_requested = STREAM;
+        bench.request_offset = 0;
         bench.exported = false;
         response = "EXPORTING";
     } else if (fields == 4 && matches && strcmp(command, "ACK") == 0 &&
@@ -331,7 +397,9 @@ bool edith_question_usb_line(const char *line)
         response = "SAVED";
     }
     xSemaphoreGive(bench.lock);
-    fprintf(bench.usb, "Q %s %s\n", response, session);
-    fflush(bench.usb);
+    if (response) {
+        fprintf(bench.usb, "Q %s %s\n", response, session);
+        fflush(bench.usb);
+    }
     return true;
 }

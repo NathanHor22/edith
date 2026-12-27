@@ -1,4 +1,5 @@
 import base64
+import binascii
 import hashlib
 import io
 import wave
@@ -7,8 +8,8 @@ from collections import deque
 import pytest
 from fastapi.testclient import TestClient
 
-from bench import BenchBridge, BenchError, loopback_transport
-from check_voice import USBLines, run_trial
+from bench import PAGE_BYTES, BenchBridge, BenchError, USBLines, loopback_transport
+from check_voice import run_trial
 from edith_voice import VoiceStore, create_app
 
 
@@ -247,3 +248,79 @@ def test_native_usb_combined_frames_and_partial_timeout():
     assert usb.read_until(b"\n", 20) == b""
     assert usb.read_until(b"\n", 20) == b"second\n"
     assert usb.read_until(b"\n", 20) == b"third\n"
+
+
+def long_wav():
+    output = io.BytesIO()
+    with wave.open(output, "wb") as clip:
+        clip.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        clip.writeframes(bytes(range(256)) * 2500)
+    return output.getvalue()
+
+
+class PagedSerial(FakeSerial):
+    def __init__(self, fault=None):
+        super().__init__(long_wav())
+        self.fault = fault
+        self.offsets = []
+
+    def write(self, data):
+        if data == b"k\n":
+            self._line("I (70) edith: keys plus 0 minus 0 down 0 0 state 0")
+            return
+        _, verb, sid, *args = data.decode().split()
+        if verb == "ARM":
+            self._line(f"Q PAGES {sid}")
+        if verb not in ("READ", "PROBE"):
+            return super().write(data)
+        offset = int(args[0])
+        self.offsets.append(offset)
+        kind = "TEST" if verb == "PROBE" else "BLOCK"
+        qid = "cd" * 16 if self.fault == "swapped" and offset else self.question_id
+        self._line(f"Q {kind} {sid} {qid} 0 {len(self.data)} {self.digest} {offset}")
+        block = self.data[offset:offset + PAGE_BYTES]
+        for index in range(0, len(block), 192):
+            if offset == PAGE_BYTES and index == 192:
+                if self.fault == "missing" or (self.fault == "once" and self.offsets.count(offset) == 1):
+                    continue
+            encoded = base64.b64encode(block[index:index + 192]).decode()
+            self._line(f"Q DATA {offset + index} {encoded}")
+        crc = binascii.crc32(block) ^ int(self.fault == "crc")
+        self._line(f"Q DONE {offset} {crc:08x}")
+
+
+def test_ceiling_clip_repeats_only_lost_block_before_ack(venue):
+    staff, device, send, _ = venue
+    usb = PagedSerial("once")
+    bridge = BenchBridge(usb, send, "badge", device, pause=lambda _: None)
+    session, _, _ = bridge.open_session("synthetic", "bench", staff)
+    bridge.arm(session)
+    assert bridge.submit(session)["sha256"] == usb.digest
+    assert usb.saved and bridge.page_retries == 1
+    assert usb.offsets == [0, PAGE_BYTES, *range(PAGE_BYTES, len(usb.data), PAGE_BYTES)]
+
+
+@pytest.mark.parametrize("fault", ["missing", "swapped", "crc"])
+def test_invalid_block_or_changed_clip_gets_no_upload_or_ack(fault):
+    usb = PagedSerial(fault)
+    bridge = BenchBridge(usb, None, "badge", "example", pause=lambda _: None)
+    bridge.arm("session")
+    with pytest.raises(BenchError):
+        bridge.submit("session")
+    assert not usb.saved and len(usb.offsets) <= 4
+
+
+def test_idle_usb_probe_never_arms_or_uploads():
+    usb = PagedSerial()
+    assert BenchBridge(usb, None, "badge", "example").probe_usb() == 640044
+    assert not usb.commands
+
+
+def test_per_block_crc_cannot_replace_whole_clip_digest():
+    usb = PagedSerial()
+    usb.digest = "0" * 64
+    bridge = BenchBridge(usb, None, "badge", "example")
+    bridge.arm("session")
+    with pytest.raises(BenchError, match="integrity check"):
+        bridge.submit("session")
+    assert not usb.saved

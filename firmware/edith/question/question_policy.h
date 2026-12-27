@@ -21,7 +21,7 @@ typedef struct {
     edith_question_state_t state;
     uint32_t generation;
     uint64_t armed_at, armed_until, recording_at, recording_until;
-    bool plus_raw, minus_raw, plus_down, minus_down;
+    bool plus_raw, minus_raw, plus_down, minus_down, finish_requested;
     uint64_t plus_changed, minus_changed;
 } question_policy_t;
 

@@ -15,10 +15,25 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Meetings | Portable C peers exercised timing ambiguity, two approvals, reboot, signed receipt replay, changed signatures and undo against FastAPI. | Real BLE transport, wearer confirmation, undo after restart, and a policy for the current 21-encounter limit |
 | Check-in and contact email | Four synthetic guests, two agreed contacts, one cancelled pair, returns, replay, two consent-filtered CSVs and two messages in isolated Miniflare inboxes | Physical package install, device wipe, live provider configuration and retention enforcement |
 | Matching | Offline ranking ran with 500 synthetic attendees. OpenAI and ticketing adapters used fixtures. | Human usefulness, event-specific strategy review, opt-in provider checks and delivery to each badge |
-| Q&A | A spoken question on compact firmware 0.23.1 passed both gain checks, reached FastAPI over USB, received a durable acknowledgement and produced a nonempty local Faster-Whisper transcript. Separately the C client recovered a lost response in simulation. Repeated moderator approval produced one dashboard entry. | Transcript fidelity, end-to-end venue Wi-Fi with real TLS, on-device Opus and persistent clips, noisy-room accuracy |
+| Q&A | On compact firmware 0.24.2 one spoken question reached the local FastAPI test venue over USB with zero block retries. The badge confirmed receipt. Two local Faster-Whisper models transcribed the same recording. Separately the C client recovered a lost response in simulation. Repeated moderator approval produced one dashboard entry. | Transcript fidelity, end-to-end venue Wi-Fi with real TLS, on-device Opus and persistent clips, noisy-room accuracy |
 | Scale | The Windows regression run ingested 500 synthetic 20-second Opus clips in 15.10 s through in-process ASGI. At peak 25 uploads were active and 475 initially deferred. Five logical shards and a stub transcriber were exercised. Fleet outages were simulated at 25, 100 and 500 devices. | Real Wi-Fi capacity, transcription throughput, power use, Kube32 worker and OTA rollback on a canary |
 
-## Next gates
+## One badge first
+
+The first pilot uses one compact unit, one test identity and one laptop. Work down
+this list before starting a two-badge trial. The targets are proposed acceptance
+criteria. Keep raw speech, transcripts and device identifiers private.
+
+| Check | What to demonstrate | Current evidence |
+| --- | --- | --- |
+| Speech and controls | Ask ten different questions at normal and soft volume. Include names, numbers, acronyms and a brief pause. Compare the actual words and meaning. Reject silence, finish with PLUS, cancel with MINUS, and check the microphone stays off outside a question. | On 0.24.2 both local models got the numbers but missed a final acronym confirmed by the wearer. The revised policy preserves a 900 ms pause in host tests. Accuracy remains open. |
+| Reliable handoff | Complete a 20-second clip with one lost block. Confirm a single matching receipt, no submission for corrupt audio and no duplicate after a lost reply. | The physical USB probe verified 640,044 bytes, including a separate run with one dropped chunk and just one block retry. End-to-end acknowledgement and corruption cases also have host coverage. |
+| Storage and restart | Test the receipt journal on an expendable card, then implement protected pending audio. Interrupt power and recover the correct clip and submission ID. | Card probe timed out. Current audio is volatile. The receipt journal has no audio storage. |
+| Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Session control still uses USB. The provisioned HTTPS path needs real association, TLS and reconnection tests. |
+| Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
+| Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | The compact screen is a demo identity. Physical provisioning and wipe remain open. |
+
+## Single-badge procedures
 
 1. **One badge.** Verify physical PLUS and MINUS using USB `k` while idle. Follow the
    [voice bench protocol](../firmware/edith/question/README.md). Test quiet speech, normal
@@ -29,22 +44,25 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
    confirming the test location is unused, write the synthetic record with `t`. Reboot,
    verify one pending record with `j`, and confirm the next `t` reports a duplicate.
    Repeat with interrupted writes on disposable media. Stop on any lost committed record.
-3. **Two, then four badges.** Bind signed temporary assignments and authenticate the
+
+## After the one-badge checks pass
+
+1. **Two, then four badges.** Bind signed temporary assignments and authenticate the
    exchange before passing identities to the meeting bridge. Pair two people outside the
    shortlist. Test mismatched codes, nearby bystanders, dropped acknowledgements,
    revocation, returns and replay. Only then try simultaneous dinks. Target at least
    95 of 100 intended matches within two seconds and zero wrong peers. Ambiguity must
    require manual confirmation. A single tap must never share contact details.
-4. **Voice in a room.** Place the pilot behind a venue TLS endpoint with a matching
+2. **Voice in a room.** Place the pilot behind a venue TLS endpoint with a matching
    hostname and pinned CA. Verify connection failure on a wrong CA, refusal of a
    revoked assignment, lease expiry, retry and teardown. Use four consenting speakers
    with different questions. Compare reference meaning, wrong speaker and elapsed
    time. Any cloud audio experiment needs separate consent and retention rules.
-5. **Power and rollout.** Compare both boards on battery with the same light and task
+3. **Power and rollout.** Compare both boards on battery with the same light and task
    schedule. Integrate measured battery-side current using [fleet](../fleet/README.md).
    A 4,000 mAh pack with 20% reserve allows 3,200 mAh. Verify 12 hours first. Require
    a successful rollback on a maintenance unit before updating any cohort.
-6. **Venue trial.** Run 25, then 100, then 500 physical badges. For every run, track
+4. **Venue trial.** Run 25, then 100, then 500 physical badges. For every run, track
    simultaneous associations, permit wait, upload and transcription latency, p95 and
    worst-case queue age, receipt counts, missed connections and battery reserve.
    Test internet loss separately from venue Wi-Fi loss. Reconcile returns and

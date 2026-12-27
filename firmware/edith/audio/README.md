@@ -2,7 +2,7 @@
 
 `edith_audio_capture()` is a blocking worker-task call. Invoke it only after a capture request and pass the existing QMI8658 I²C master bus handle. Keep the bus alive through the call. The existing boot code already holds GPIO7 low. `edith_audio_hold_amplifier_off()` is also available for boot paths that need it. The capture call holds GPIO7 low and manages the ADC and RX channel for that request.
 
-Allocate `EDITH_AUDIO_WAV_CAPACITY` (640,044 bytes) in PSRAM for the caller-owned output. The policy workspace uses about 8 KiB of heap, and the I²S read frame uses 1,280 bytes on the worker stack. Pass a nonblocking cancellation callback that reads a task-safe flag. A capture already in progress returns `ESP_ERR_INVALID_STATE`. A cancelled capture returns `ESP_ERR_NOT_FINISHED`. The callback is polled between I²S reads with a 100 ms read timeout, and around setup and teardown. Codec I²C operations have their own timeouts.
+Allocate `EDITH_AUDIO_WAV_CAPACITY` (640,044 bytes) in PSRAM for the caller-owned output. The policy workspace uses about 25 KiB of PSRAM, and the I²S read frame uses 1,280 bytes on the worker stack. The control callback returns CONTINUE, FINISH or CANCEL. FINISH still requires enough speech. A capture already in progress returns `ESP_ERR_INVALID_STATE`. A cancelled capture returns `ESP_ERR_NOT_FINISHED`. The callback is polled between I²S reads with a 100 ms read timeout, and around setup and teardown. Codec I²C operations have their own timeouts.
 
 Only use the first `result.wav_bytes` on `ESP_OK`. Request a permit at `POST /v1/sessions/{sid}/permits`. Send those bytes to `PUT /v1/questions/{question}/audio` as `audio/wav` using the session, device, digest and lease headers in the [venue voice service](../../../voice/README.md). The caller owns buffer lifetime, transport and prompts.
 
@@ -12,7 +12,20 @@ Only use the first `result.wav_bytes` on `ESP_OK`. Request a permit at `POST /v1
 | `clipping` | “The mic overloaded. Speak more softly or move back.” A WAV is available if `wav_bytes` is nonzero. |
 | `time_limit` | The capture reached its 20-second sample budget. |
 
-The policy uses DC-removed RMS in 20 ms frames. It waits up to four seconds for three consecutive above-threshold frames and retains the last six frames at onset. It selects one channel for the entire clip, preferring a usable clean channel, then higher onset energy. After 700 ms of quiet it ends the clip and retains 200 ms of trailing silence. Fewer than 120 ms of voiced frames yields the weak prompt. The 20-second budget includes the wait for onset and follows a 100 ms startup discard. These thresholds and the 30 dB codec gain are initial settings for board calibration.
+The policy measures DC-removed RMS in 20 ms frames after a 100 ms startup discard.
+It waits up to four seconds for three consecutive above-threshold frames and
+keeps up to 400 ms of the recent input, including the onset. It selects one
+channel for the clip, preferring a usable clean channel, then higher onset energy.
+The default onset and release thresholds are 320 and 240 RMS counts. If both
+inputs fall below 55 for three consecutive frames before speech, the thresholds
+drop to 160 and 110 for this question only. The mic stays off until the physical
+press and visible recording prompt.
+
+After 1.2 seconds of quiet, the policy ends the clip and keeps 320 ms of trailing
+silence. PLUS can finish earlier. Fewer than 120 ms of voiced frames yields the
+weak prompt. The badge's 20-second budget starts when the recording prompt
+becomes visible. Startup and the wait for speech count toward it. These
+thresholds still need testing with real background speech.
 
 ## ESP-IDF 5.5.3 integration
 

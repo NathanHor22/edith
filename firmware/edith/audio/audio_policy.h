@@ -11,7 +11,9 @@ enum {
     EDITH_AUDIO_MAX_FRAMES = 1000,
     EDITH_AUDIO_WAV_HEADER = 44,
     EDITH_AUDIO_WAV_CAPACITY = EDITH_AUDIO_WAV_HEADER + EDITH_AUDIO_MAX_FRAMES * EDITH_AUDIO_FRAME * 2,
-    EDITH_AUDIO_PREROLL = 6,
+    EDITH_AUDIO_PREROLL = 20,  /* keep 400 ms around onset */
+    EDITH_AUDIO_END_SILENCE = 60,
+    EDITH_AUDIO_KEEP_SILENCE = 16,
 };
 
 typedef struct {
@@ -28,8 +30,8 @@ typedef struct {
     uint64_t onset_energy[2];
     uint32_t max_power[2];
     unsigned onset_clips[2];
-    unsigned elapsed, written, onset, voiced, silence, channel;
-    bool active, clipping, done;
+    unsigned elapsed, written, onset, voiced, silence, channel, quiet_frames;
+    bool quiet_room, active, clipping, done;
 } edith_audio_policy_t;
 
 void edith_audio_policy_init(edith_audio_policy_t *policy, uint8_t *wav);

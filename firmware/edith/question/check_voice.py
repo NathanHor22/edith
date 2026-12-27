@@ -9,37 +9,9 @@ import time
 
 from fastapi.testclient import TestClient
 
-from bench import BenchBridge, BenchError
+from bench import BenchBridge, BenchError, USBLines
 from edith_voice import VoiceStore, create_app
 from edith_voice.worker import LocalWhisper, work_one
-
-
-class USBLines:
-    """Read native USB in blocks so large WAV exports do not stall on byte reads."""
-
-    def __init__(self, port):
-        self.port = port
-        self.buffer = bytearray()
-
-    def write(self, command):
-        if self.port.write(command) != len(command):
-            raise BenchError("Incomplete USB command")
-
-    def flush(self):
-        self.port.flush()
-
-    def read_until(self, separator, size):
-        while True:
-            offset = self.buffer.find(separator)
-            if offset >= 0 or len(self.buffer) >= size:
-                count = size if offset < 0 else min(size, offset + len(separator))
-                line = bytes(self.buffer[:count])
-                del self.buffer[:count]
-                return line
-            chunk = self.port.read(max(1, min(self.port.in_waiting, 8192)))
-            if not chunk:
-                return b""
-            self.buffer.extend(chunk)
 
 
 def run_trial(serial, transcribe, *, compare=None, show_transcript=False, report=print, pause=time.sleep):
@@ -64,7 +36,8 @@ def run_trial(serial, transcribe, *, compare=None, show_transcript=False, report
             report("Window open. Press PLUS once and speak when RECORDING appears.")
             bridge.wait_for_clip(report=report)
             receipt = bridge.submit(session, armed_at=armed, venue_open=opened, venue_deadline=deadline)
-            report("Local receipt confirmed by badge.")
+            report(f"Local receipt confirmed by badge. Retried blocks {bridge.page_retries}.")
+            pause(1.5)  # let the wearer see QUESTION SAVED before clearing the test
         finally:
             try:
                 bridge.disarm(session)
@@ -103,14 +76,20 @@ def run_trial(serial, transcribe, *, compare=None, show_transcript=False, report
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True)
-    parser.add_argument("--model", required=True, type=Path, help="local Faster-Whisper directory")
+    parser.add_argument("--model", type=Path, help="local Faster-Whisper directory")
     parser.add_argument("--compare-model", type=Path, help="optional second local model for the same recording")
-    parser.add_argument("--consent-test-recording", action="store_true", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--consent-test-recording", action="store_true")
+    mode.add_argument("--probe-usb", action="store_true", help="test a generated 20-second WAV with the mic off")
     parser.add_argument("--show-transcript", action="store_true", help="print the transcript to this terminal")
     args = parser.parse_args()
+    if args.consent_test_recording and not args.model:
+        parser.error("A voice trial requires a local --model")
+    if args.probe_usb and (args.model or args.compare_model or args.show_transcript):
+        parser.error("The USB probe does not use transcription")
     from serial import Serial
     try:
-        recognizer = LocalWhisper(args.model)
+        recognizer = LocalWhisper(args.model) if args.model else None
         compare = LocalWhisper(args.compare_model) if args.compare_model else None
         usb = Serial(port=None, baudrate=115200, timeout=0.15, write_timeout=2)
         usb.dtr = usb.rts = False
@@ -118,6 +97,13 @@ def main():
         usb.open()
         with closing(usb):
             usb.reset_input_buffer()
+            if args.probe_usb:
+                bridge = BenchBridge(USBLines(usb), None, "probe", "unused")
+                started = time.monotonic()
+                size = bridge.probe_usb()
+                print(f"Verified {size} bytes in {time.monotonic() - started:.2f}s. "
+                      f"Retried blocks {bridge.page_retries}.")
+                return
             run_trial(USBLines(usb), recognizer, compare=compare, show_transcript=args.show_transcript,
                       report=lambda line: print(line, flush=True))
     except (BenchError, ValueError, OSError, KeyboardInterrupt) as error:

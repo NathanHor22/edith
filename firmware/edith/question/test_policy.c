@@ -29,6 +29,8 @@ int main(void)
     edith_question_view_t recording = question_policy_view(&policy, 260);
     assert(recording.state == EDITH_QUESTION_RECORDING && recording.seconds_left == 20);
     assert(question_policy_view(&policy, 5260).seconds_left == 15);
+    question_policy_buttons(&policy, 5265, true, false);
+    assert(!policy.finish_requested); // original held button cannot end a recording
 
     question_policy_buttons(&policy, 5300, false, true);
     question_policy_buttons(&policy, 5330, false, true);
@@ -40,7 +42,12 @@ int main(void)
     show = question_policy_view(&policy, 5535);
     question_policy_visible(&policy, 5540, show.generation);
     recording = question_policy_view(&policy, 5540);
+    question_policy_buttons(&policy, 5570, false, false);
+    question_policy_buttons(&policy, 5600, false, false);
+    press(&policy, 6400);
+    assert(policy.finish_requested && policy.generation == recording.generation);
     question_policy_finish(&policy, 6500, recording.generation, EDITH_QUESTION_WAITING);
+    assert(!policy.finish_requested);
     assert(question_policy_view(&policy, 6501).state == EDITH_QUESTION_WAITING);
     question_policy_saved(&policy);
     assert(question_policy_view(&policy, 6501).state == EDITH_QUESTION_SAVED);
@@ -84,6 +91,21 @@ int main(void)
     assert(question_policy_arm(&policy, 180700));
     question_policy_complete(&policy, 180710, true);
     assert(policy.state == EDITH_QUESTION_ARMED);
+    // Cancel must still win if the wearer changes their mind before the
+    // capture worker finishes its last read.
+    question_policy_buttons(&policy, 180750, false, false);
+    question_policy_buttons(&policy, 180780, false, false);
+    press(&policy, 180800);
+    question_policy_visible(&policy, 180900, policy.generation);
+    recording = question_policy_view(&policy, 180910);
+    question_policy_buttons(&policy, 181000, false, false);
+    question_policy_buttons(&policy, 181040, false, false);
+    press(&policy, 181300);
+    assert(policy.finish_requested);
+    question_policy_buttons(&policy, 181340, false, true);
+    question_policy_buttons(&policy, 181380, false, true);
+    question_policy_finish(&policy, 181400, recording.generation, EDITH_QUESTION_WAITING);
+    assert(policy.state == EDITH_QUESTION_CANCELLED && !policy.finish_requested);
     puts("question physical consent, visibility, cancellation, countdown and expiry passed");
     return 0;
 }

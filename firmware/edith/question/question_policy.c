@@ -5,6 +5,7 @@ enum { ARM_MS = 60000, RECORD_MS = 20000, BUTTON_MS = 30 };
 static void set_state(question_policy_t *policy, edith_question_state_t next)
 {
     if (policy->state != next) {
+        policy->finish_requested = false;
         policy->state = next;
         ++policy->generation;
     }
@@ -62,6 +63,9 @@ void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus,
                       policy->state == EDITH_QUESTION_RECORDING ||
                       policy->state == EDITH_QUESTION_WAITING)) {
         set_state(policy, EDITH_QUESTION_CANCELLED);
+    } else if (new_plus && !minus && policy->state == EDITH_QUESTION_RECORDING &&
+               policy->plus_changed > policy->recording_at) {
+        policy->finish_requested = true;
     } else if (new_plus && !minus &&
                (policy->state == EDITH_QUESTION_ARMED || policy->state == EDITH_QUESTION_WEAK ||
                 policy->state == EDITH_QUESTION_CANCELLED || policy->state == EDITH_QUESTION_ERROR)) {

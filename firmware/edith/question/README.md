@@ -14,11 +14,11 @@ Feed raw GPIO levels with `edith_question_buttons(plus_down, minus_down)` before
 
 Use `edith_question_view()` to drive the LCD overlay. Keep the display lit during non-idle Q&A. After drawing all recording rows for `SHOW_RECORDING` on the lit panel and confirming the transfer completed, call `edith_question_visible(view.generation)`. A stale generation cannot enable capture. Do not signal visibility from USB, before the panel updates, or on failed draw. A display update failure leaves the microphone outside the capture path.
 
-| View | Suggested display rows, up to 16 ASCII characters each |
+| View | Suggested display rows on the compact screen |
 | --- | --- |
 | `IDLE` | Normal identity card |
 | `ARMED` | `QUESTION OPEN` / `+ TO ASK` / `MIC AT 5-10 CM` |
-| `SHOW_RECORDING`, `RECORDING` | `RECORDING` / `MIC AT 5-10 CM` / `20S LEFT - CANCEL` with the current countdown |
+| `SHOW_RECORDING`, `RECORDING` | `RECORDING` / `20S + FINISH` / `- CANCEL   5-10 CM` with the current countdown |
 | `WEAK` | `VOICE TOO QUIET` / `CLOSE MIC 5-10CM` / `+ TO RETRY` |
 | `WAITING` | `QUESTION READY` / `WAIT FOR VENUE` / `- TO DISCARD` |
 | `SENDING` | `SENDING` / `WI-FI UPLOAD` / `PLEASE WAIT` |
@@ -34,7 +34,9 @@ Commands are case-sensitive and use ASCII. A session ID is supplied by the local
 
 | Command | Result |
 | --- | --- |
-| `Q ARM <session>` | `Q ARMED <session>` begins a fresh 60-second window. An active one cannot be extended by rearming. |
+| `Q ARM <session>` | `Q ARMED <session>` begins a fresh 60-second window. On 0.24.2 the badge advertises `Q PAGES <session>` first. An active window cannot be extended by rearming. |
+| `Q READ <session> <offset>` | Fetch up to 6,144 bytes of the waiting clip at an aligned offset. Each block has a `Q BLOCK` header, offset-tagged `Q DATA` lines and a `Q DONE` marker with the offset and CRC-32. |
+| `Q PROBE probe <offset>` | While idle, send a block of deterministic test data with a `Q TEST` header. The probe cannot start capture, submit audio or issue a receipt. |
 | `Q EXPORT <session>` | `Q EXPORTING <session>`, `Q BEGIN <session> <question> <started-ms> <size> <sha256>`, offset-tagged `Q DATA <offset> <base64>` lines, and `Q END <question>`. The frame stream can end with `Q ABORT <question>`. |
 | `Q ACK <session> <question> <sha256>` | `Q SAVED <session>` after matching the exported question and wiping PSRAM. |
 | `Q WIFI <session>` | Requires matching [USB provisioning](../venue_link/README.md) and a waiting clip with no USB export. `Q SENDING` means the transfer started. Only a matching durable receipt confirms delivery. |
@@ -43,6 +45,23 @@ Commands are case-sensitive and use ASCII. A session ID is supplied by the local
 Wi-Fi is a separate operator-selected route. It never starts from pressing **+** alone. Choose the route before export. During a transfer, additional requests to send, disarm or export are refused. A send already received by the venue cannot be recalled. On failure, the clip can be retried within the same window. Expired clips are wiped once the transfer relinquishes the buffer. The device omits the optional start claim, so it must obtain its first permit while the venue session is open.
 
 ## One-badge voice check
+
+First check the USB link without a recording on version 0.24.2 or later.
+This uses the same transfer path as a real question. The host verifies all
+640,044 bytes of a generated 20-second WAV. The device must be idle.
+
+```powershell
+uv --directory voice run --locked --with pyserial python ../firmware/edith/question/check_voice.py --port COMx --probe-usb
+```
+
+For a newly armed session the host requests one block at a time. A failed
+block gets at most two retries. Each block must describe the same clip.
+The final SHA-256 and WAV header must pass before submission. No receipt
+is sent for a partial clip. The original streaming command remains available
+for older builds. The entire USB handoff must finish before the 60-second
+badge window expires. The full-length probe took about 10.5 seconds on one
+compact badge. For a 20-second test, start speaking in the first 20 seconds
+of the window to leave room for transfer and retries.
 
 For a supervised bench trial, use a local Faster-Whisper model directory and a
 private terminal. This command opens an isolated temporary venue, with no
@@ -53,8 +72,10 @@ uv --directory voice run --locked --extra local --with pyserial python ../firmwa
 ```
 
 After the model warms up, tap MINUS once. At QUESTION OPEN, press PLUS once.
-Speak when RECORDING appears and pause to finish. MINUS during capture cancels
-the check. A weak signal permits a retry during the same window. The tool
+Speak when RECORDING appears and pause to finish. From compact firmware
+0.24.1 onward, a second PLUS press also finishes capture. Holding the first press does not
+stop it. MINUS during capture cancels the check. A weak signal permits a
+retry during the same window. The tool
 automatically transfers one ready clip, verifies the receipt and matches the
 moderation result to the same question. It closes the test window and removes
 the temporary database on normal exit.

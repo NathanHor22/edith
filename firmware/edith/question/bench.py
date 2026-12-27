@@ -14,6 +14,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 MAX_BYTES = 640_044
 MAX_LINE = 512
+PAGE_BYTES = 6144
 SESSION = re.compile(r"[A-Za-z0-9_-]{1,90}\Z")
 QUESTION = re.compile(r"[0-9a-f]{32}\Z")
 HASH = re.compile(r"[0-9a-f]{64}\Z")
@@ -69,6 +70,34 @@ def _validate_wav(data):
         raise BenchError("Expected canonical 16 kHz mono PCM WAV")
 
 
+class USBLines:
+    """Read native USB in blocks so large WAV exports do not stall on byte reads."""
+
+    def __init__(self, port):
+        self.port = port
+        self.buffer = bytearray()
+
+    def write(self, command):
+        if self.port.write(command) != len(command):
+            raise BenchError("Incomplete USB command")
+
+    def flush(self):
+        self.port.flush()
+
+    def read_until(self, separator, size):
+        while True:
+            offset = self.buffer.find(separator)
+            if offset >= 0 or len(self.buffer) >= size:
+                count = size if offset < 0 else min(size, offset + len(separator))
+                line = bytes(self.buffer[:count])
+                del self.buffer[:count]
+                return line
+            chunk = self.port.read(max(1, min(self.port.in_waiting, 8192)))
+            if not chunk:
+                return b""
+            self.buffer.extend(chunk)
+
+
 class BenchBridge:
     def __init__(self, serial, send, device, credential, *, monotonic=time.monotonic,
                  venue_now=time.time, pause=time.sleep):
@@ -81,6 +110,8 @@ class BenchBridge:
         self.venue_now = venue_now
         self.pause = pause
         self._partial = bytearray()
+        self.pages = False
+        self.page_retries = 0
 
     def _command(self, command):
         self.serial.write((command + "\n").encode("ascii"))
@@ -108,6 +139,8 @@ class BenchBridge:
 
     def _wait_for(self, response, session, timeout=4):
         for frame in self._lines(timeout):
+            if response == "ARMED" and frame == ["Q", "PAGES", session]:
+                self.pages = True
             if frame == ["Q", response, session]:
                 return
             if frame[:2] == ["Q", "ERROR"]:
@@ -146,7 +179,7 @@ class BenchBridge:
         raise BenchError("No fresh MINUS press, no question window opened")
 
     def wait_for_clip(self, timeout=60, report=print):
-        """Watch the physical state on 0.23.x. No USB command can start recording."""
+        """Watch the physical state. No USB command can start recording."""
         end = self.monotonic() + timeout
         previous = None
         while self.monotonic() < end:
@@ -192,6 +225,7 @@ class BenchBridge:
 
     def arm(self, session):
         self._require_session(session)
+        self.pages = False
         armed_at = self.venue_now()
         self._command(f"Q ARM {session}")
         self._wait_for("ARMED", session)
@@ -202,7 +236,82 @@ class BenchBridge:
         if not SESSION.fullmatch(session):
             raise BenchError("Invalid session identifier")
 
+    def _read_page(self, session, offset, probe):
+        self._command(f"Q {'PROBE' if probe else 'READ'} {session} {offset}")
+        header = None
+        page = bytearray()
+        kind = "TEST" if probe else "BLOCK"
+        for frame in self._lines(2):
+            if frame[:2] in (["Q", "ERROR"], ["Q", "ABORT"]):
+                raise BenchError("Badge declined the USB block")
+            if frame[:2] == ["Q", kind] and len(frame) == 8 and frame[-1] == str(offset):
+                _, _, sid, qid, started, size, digest, _ = frame
+                if (sid != session or not QUESTION.fullmatch(qid) or not HASH.fullmatch(digest)
+                        or not re.fullmatch(r"\d{1,5}", started) or not re.fullmatch(r"\d{1,6}", size)
+                        or not 46 <= int(size) <= MAX_BYTES or int(started) >= 60000 or offset >= int(size)):
+                    raise BenchError("Invalid block header")
+                header = (qid, int(started), digest, int(size))
+                page.clear()
+            elif header and frame[:2] == ["Q", "DATA"] and len(frame) == 4:
+                if frame[2] != str(offset + len(page)):
+                    continue  # drain the block before asking for that offset again
+                try:
+                    raw = base64.b64decode(frame[3], validate=True)
+                except binascii.Error:
+                    continue
+                if len(raw) == min(192, header[3] - offset - len(page)) and len(page) < PAGE_BYTES:
+                    page.extend(raw)
+            elif frame[:3] == ["Q", "DONE", str(offset)]:
+                if (header and len(frame) == 4 and len(page) == min(PAGE_BYTES, header[3] - offset)
+                        and frame[3] == f"{binascii.crc32(page):08x}"):
+                    return header, page
+                raise BenchError("Incomplete or corrupted USB block")
+
+    def _collect_pages(self, session, *, probe=False):
+        self._require_session(session)
+        meta, data = None, bytearray()
+        deadline = self.monotonic() + 30
+        self.page_retries = 0
+        try:
+            while meta is None or len(data) < meta[3]:
+                for attempt in range(3):
+                    if self.monotonic() >= deadline:
+                        raise BenchError("USB block transfer timed out")
+                    try:
+                        current, page = self._read_page(session, len(data), probe)
+                        break
+                    except BenchError:
+                        if attempt == 2:
+                            raise
+                        self._partial.clear()
+                        self.page_retries += 1
+                        self.pause(0.08)
+                if meta is not None and meta != current:
+                    raise BenchError("USB clip changed during export")
+                meta = current
+                data.extend(page)
+                page[:] = bytes(len(page))
+            qid, started, digest, size = meta
+            if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+                raise BenchError("USB export failed integrity check")
+            _validate_wav(data)
+            return qid, started, digest, data
+        except BaseException:
+            data[:] = bytes(len(data))
+            raise
+
+    def probe_usb(self):
+        """Exercise the same USB path with a generated 20 s WAV while idle."""
+        if self.key_status()[4]:
+            raise BenchError("USB probe requires an idle badge")
+        _, _, _, data = self._collect_pages("probe", probe=True)
+        if len(data) != MAX_BYTES or data[44:] != bytes(range(256)) * 2500:
+            raise BenchError("Unexpected USB probe content")
+        return len(data)
+
     def _collect(self, session):
+        if self.pages:
+            return self._collect_pages(session)
         self._command(f"Q EXPORT {session}")
         data = bytearray()
         question = None
@@ -312,7 +421,7 @@ def main():
             usb.rts = False
             usb.port = args.port
             usb.open()
-            bridge = BenchBridge(usb, send, args.device, credential)
+            bridge = BenchBridge(USBLines(usb), send, args.device, credential)
             if args.resume_session:
                 receipt = bridge.submit(args.resume_session)
             else:

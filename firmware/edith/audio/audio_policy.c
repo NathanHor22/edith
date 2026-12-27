@@ -5,10 +5,12 @@ enum {
     ONSET_FRAMES = 3,
     MIN_VOICE_FRAMES = 6,
     WAIT_FRAMES = 200,
-    END_SILENCE_FRAMES = 35,
-    KEEP_SILENCE_FRAMES = 10,
     VOICE_RMS = 320,
     RELEASE_RMS = 240,
+    QUIET_ROOM_RMS = 55,
+    QUIET_ROOM_FRAMES = 3,
+    SOFT_VOICE_RMS = 160,
+    SOFT_RELEASE_RMS = 110,
     CLIP_LEVEL = 32700,
     CLIP_SAMPLES = 4,
 };
@@ -66,9 +68,17 @@ void edith_audio_policy_init(edith_audio_policy_t *policy, uint8_t *wav)
 static void detect_onset(edith_audio_policy_t *policy, const int16_t *stereo,
                          level_t left, level_t right)
 {
+    // Only use the softer threshold after both inputs have been quiet together.
+    // Never open the microphone before consent to estimate the noise level.
+    if (!voiced(left, QUIET_ROOM_RMS) && !voiced(right, QUIET_ROOM_RMS)) {
+        if (++policy->quiet_frames >= QUIET_ROOM_FRAMES) policy->quiet_room = true;
+    } else {
+        policy->quiet_frames = 0;
+    }
+    unsigned onset_rms = policy->quiet_room ? SOFT_VOICE_RMS : VOICE_RMS;
     unsigned slot = (policy->elapsed - 1) % EDITH_AUDIO_PREROLL;
     memcpy(policy->preroll[slot], stereo, sizeof(policy->preroll[slot]));
-    if (!voiced(left, VOICE_RMS) && !voiced(right, VOICE_RMS)) {
+    if (!voiced(left, onset_rms) && !voiced(right, onset_rms)) {
         policy->onset = 0;
         memset(policy->onset_energy, 0, sizeof(policy->onset_energy));
         memset(policy->onset_clips, 0, sizeof(policy->onset_clips));
@@ -84,7 +94,7 @@ static void detect_onset(edith_audio_policy_t *policy, const int16_t *stereo,
 
     /* Prefer a clean channel if its onset reaches the voice threshold. */
     bool usable[2];
-    uint64_t threshold = VOICE_RMS * EDITH_AUDIO_FRAME;
+    uint64_t threshold = onset_rms * EDITH_AUDIO_FRAME;
     for (unsigned i = 0; i < 2; ++i) {
         usable[i] = policy->onset_clips[i] < CLIP_SAMPLES &&
                     policy->onset_energy[i] >= ONSET_FRAMES * threshold * threshold;
@@ -96,7 +106,7 @@ static void detect_onset(edith_audio_policy_t *policy, const int16_t *stereo,
     for (unsigned i = policy->elapsed - count; i < policy->elapsed; ++i) {
         const int16_t *frame = policy->preroll[i % EDITH_AUDIO_PREROLL];
         level_t level = measure(frame, policy->channel);
-        policy->voiced += voiced(level, RELEASE_RMS);
+        policy->voiced += voiced(level, policy->quiet_room ? SOFT_RELEASE_RMS : RELEASE_RMS);
         policy->clipping |= level.clips >= CLIP_SAMPLES;
         append(policy, frame);
     }
@@ -118,13 +128,13 @@ bool edith_audio_policy_push(edith_audio_policy_t *policy, const int16_t *stereo
         policy->done = !policy->active && policy->elapsed >= WAIT_FRAMES;
     } else {
         level_t level = levels[policy->channel];
-        bool voice = voiced(level, RELEASE_RMS);
+        bool voice = voiced(level, policy->quiet_room ? SOFT_RELEASE_RMS : RELEASE_RMS);
         policy->voiced += voice;
         policy->silence = voice ? 0 : policy->silence + 1;
         policy->clipping |= level.clips >= CLIP_SAMPLES;
         append(policy, stereo);
-        if (policy->silence >= END_SILENCE_FRAMES) {
-            policy->written -= END_SILENCE_FRAMES - KEEP_SILENCE_FRAMES;
+        if (policy->silence >= EDITH_AUDIO_END_SILENCE) {
+            policy->written -= EDITH_AUDIO_END_SILENCE - EDITH_AUDIO_KEEP_SILENCE;
             policy->done = true;
         }
     }
