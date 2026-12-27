@@ -1,4 +1,4 @@
-# EDITH — Batch 003 firmware
+# EDITH — compact badge firmware
 
 *Even in denial I'm the hero.*
 
@@ -6,8 +6,9 @@ ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch. The badge sh
 card (sample name `NATHAN`, labelled DEMO and OFFLINE) on boot, a lift to a reading angle, or a
 wake key press. The backlight and panel sleep six seconds after the last wake.
 
-Wi-Fi, Bluetooth, the microphone and the speaker stay off. Nothing is written to flash or NVS at
-runtime. The microSD card is read only when you send `j`, and written only when you send `t`, and
+Wi-Fi, Bluetooth, the microphone and the speaker start off. A two-second PLUS press or USB
+command `b` starts one 45-second Bluetooth discovery window. The microSD card is read only
+when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). No PSRAM is needed.
 
 | File | Role |
@@ -45,6 +46,28 @@ data partition (subtype 0x82) at 0x800000. The app does not write to these parti
 For an existing badge, back it up, verify its own layout and active slot, then install and verify
 the application in the inactive slot before switching. A generic full upload can overwrite the
 bootloader, partition table and OTA selection. Keep device-specific backups out of source control.
+
+## Batch 005 discovery
+
+The NimBLE service advertises a fresh public eight-byte alias on a fresh random address in
+each window. It reads the same alias over GATT and counts three sightings of another Edith
+advertiser within eight seconds. No identity, contact details, consent or attendance record
+are exchanged. BLE stops after the window. The [pairing engine](pair/) and [signed meeting
+bridge](meeting/) are tested separately with authenticated simulated links.
+
+Run the following command from this folder with the badge connected, replacing COMx with
+its USB port. The check selects only the alias sent over that USB connection.
+
+On the compact board, the laptop saw two successive advertising windows, matched both
+USB aliases to the respective GATT reads, and confirmed the aliases changed. The NimBLE
+stack shut down after both windows. This validates one badge with a laptop central.
+
+```powershell
+uv run --with bleak --with pyserial radio/probe.py COMx --twice
+```
+
+Regenerate any local `sdkconfig.edith` previously generated for Batch 003 so ESP-IDF reads
+the NimBLE settings from the current defaults. Preserve local overrides separately.
 
 ## Batch 003 test record
 

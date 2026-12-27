@@ -1,8 +1,9 @@
-// EDITH B03: offline demo identity card for the Waveshare ESP32-S3-LCD-1.54 (non-touch).
-// Radio, microphone and speaker stay off. Nothing is written to flash or NVS at runtime.
+// EDITH on the Waveshare ESP32-S3-LCD-1.54 (non-touch).
+// A long PLUS press or a USB bench command opens a brief BLE discovery window.
 // The display wakes on the button, a lift to view or serial 'w', and sleeps 6 s later.
 // Serial 'j' and 't' probe and exercise the microSD test journal (store.c).
 #include "card.h"
+#include "radio.h"
 #include "store.h"
 #include "wake.h"
 #include "driver/gpio.h"
@@ -243,9 +244,9 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B03 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B05 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
-    ESP_LOGI(TAG, "demo card, offline: Wi-Fi, Bluetooth, microphone and speaker off");
+    ESP_LOGI(TAG, "demo card, offline. Bluetooth on demand only. Audio off");
 
     lcd_ok = lcd_init() == ESP_OK;
     if (!lcd_ok) ESP_LOGE(TAG, "display init failed");
@@ -274,15 +275,18 @@ void app_main(void) {
     wake_init(&wake, now);
     for (;;) {
         now = now_ms();
-        if (button_feed(&button, now, gpio_get_level(PIN_BUTTON) == 0) == BUTTON_PRESS)
-            wake_request(&wake, now, WAKE_BUTTON);
+        int action = button_feed(&button, now, gpio_get_level(PIN_BUTTON) == 0);
+        if (action == BUTTON_PRESS) wake_request(&wake, now, WAKE_BUTTON);
+        if (action == BUTTON_LONG) radio_find(now);
         if (button_feed(&power, now, gpio_get_level(PIN_POWER) == 0) == BUTTON_LONG) power_off();
         char c;
         for (int n = 0; n < 16 && read(STDIN_FILENO, &c, 1) == 1; n++) { // bounded per loop pass
             if (c == 'w') wake_request(&wake, now, WAKE_SERIAL);
+            if (c == 'b') radio_find(now);
             if ((c == 'j' || c == 't') && !store_request(c))
                 ESP_LOGW(TAG, "storage busy: '%c' ignored", c);
         }
+        radio_tick(now);
         if (now - last_imu >= IMU_PERIOD_MS) {
             last_imu = now;
             if (imu_ok) {
