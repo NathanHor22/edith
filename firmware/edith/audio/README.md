@@ -1,0 +1,43 @@
+# EDITH B21–22 audio capture
+
+`edith_audio_capture()` is a blocking worker-task call. Invoke it only after a capture request and pass the existing QMI8658 I²C master bus handle. Keep the bus alive through the call. The existing boot code already holds GPIO7 low. `edith_audio_hold_amplifier_off()` is also available for boot paths that need it. The capture call holds GPIO7 low and manages the ADC and RX channel for that request.
+
+Allocate `EDITH_AUDIO_WAV_CAPACITY` (640,044 bytes) in PSRAM for the caller-owned output. The policy workspace uses about 8 KiB of heap, and the I²S read frame uses 1,280 bytes on the worker stack. Pass a nonblocking cancellation callback that reads a task-safe flag. A capture already in progress returns `ESP_ERR_INVALID_STATE`. A cancelled capture returns `ESP_ERR_NOT_FINISHED`. The callback is polled between I²S reads with a 100 ms read timeout, and around setup and teardown. Codec I²C operations have their own timeouts.
+
+Only use the first `result.wav_bytes` on `ESP_OK`. Request a permit at `POST /v1/sessions/{sid}/permits`. Send those bytes to `PUT /v1/questions/{question}/audio` as `audio/wav` using the session, device, digest and lease headers in the [venue voice service](../../../voice/README.md). The caller owns buffer lifetime, transport and prompts.
+
+| Result | Caller behavior |
+| --- | --- |
+| `weak` | “I couldn’t hear enough speech. Move closer and try again.” No WAV is available. |
+| `clipping` | “The mic overloaded. Speak more softly or move back.” A WAV is available if `wav_bytes` is nonzero. |
+| `time_limit` | The capture reached its 20-second sample budget. |
+
+The policy uses DC-removed RMS in 20 ms frames. It waits up to four seconds for three consecutive above-threshold frames and retains the last six frames at onset. It selects one channel for the entire clip, preferring a usable clean channel, then higher onset energy. After 700 ms of quiet it ends the clip and retains 200 ms of trailing silence. Fewer than 120 ms of voiced frames yields the weak prompt. The 20-second budget includes the wait for onset and follows a 100 ms startup discard. These thresholds and the 30 dB codec gain are initial settings for board calibration.
+
+## ESP-IDF 5.5.3 integration
+
+Add to the existing `src/idf_component.yml` dependencies:
+
+```yaml
+dependencies:
+  espressif/esp_codec_dev: "1.6.2"
+```
+
+Append `../audio/edith_audio.c` and `../audio/audio_policy.c` to the existing component's `SRCS`, append `../audio` to `INCLUDE_DIRS`, and add `esp_driver_i2s` to `PRIV_REQUIRES`. The existing component already requires `esp_driver_i2c`, `esp_driver_gpio`, and `esp_timer`. The manifest supplies the codec dependency. Keep `CONFIG_CODEC_ES7210_SUPPORT=y` and `CONFIG_CODEC_I2C_BACKWARD_COMPATIBLE` disabled.
+
+| Signal / setting | Value |
+| --- | --- |
+| Shared I²C | SDA GPIO42, SCL GPIO41 |
+| ES7210 address | 7-bit 0x40, passed as 0x80 to `esp_codec_dev` |
+| I²S controller | ESP32-S3 master, ES7210 slave |
+| Clocks | MCLK GPIO8, BCLK GPIO9, LRCK GPIO10, no inversions |
+| Data | ES7210 ASDOUT to RX GPIO11 |
+| Format | Philips standard I²S, 16 kHz, two 16-bit slots, MCLK 256× LRCK |
+| ADC inputs | MIC1 and MIC2 |
+| Speaker PA | GPIO7 held low |
+
+Waveshare's schematic connects the two microphones to ES7210 MIC1 and MIC2. Its Arduino speech demo uses two-slot standard I²S. Its factory BSP uses four-slot TDM for its broader codec configuration. The pinned registry driver chooses standard mode when two ADC inputs are selected. [Waveshare schematic](https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-1.54/ESP32-S3-LCD-1.54-Schematic.pdf) · [Waveshare speech demo](https://docs.waveshare.com/ESP32-S3-Touch-LCD-1.54/Arduino) · [Waveshare factory BSP](https://github.com/waveshareteam/ESP32-S3-Touch-LCD-1.54/blob/main/examples/ESP32-S3-LCD-1.54-demo/ESP-IDF-5.5.1/01_factory/components/esp_bsp/bsp_codec.c) · [Espressif registry](https://components.espressif.com/components/espressif/esp_codec_dev/versions/1.6.2/readme) · [Pinned ES7210 driver source](https://github.com/espressif/esp-adf/blob/af7b72fb2b73d4f513d3cede01c13518ab216735/components/esp_codec_dev/device/es7210/es7210.c)
+
+## Host tests
+
+Run `./firmware/edith/audio/test.ps1` with MSVC Build Tools on Windows. It compiles the portable policy and exercises generated PCM for DC rejection, channel selection, weak and clipped signals, VAD tail trimming, WAV fields, and the 20-second limit. The IDF cross-build and board checks are left to integration.

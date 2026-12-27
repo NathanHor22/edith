@@ -1,0 +1,105 @@
+#include "question_policy.h"
+
+enum { ARM_MS = 60000, RECORD_MS = 20000, BUTTON_MS = 30 };
+
+static void set_state(question_policy_t *policy, edith_question_state_t next)
+{
+    if (policy->state != next) {
+        policy->state = next;
+        ++policy->generation;
+    }
+}
+
+void question_policy_tick(question_policy_t *policy, uint64_t now)
+{
+    if (policy->state != EDITH_QUESTION_IDLE && now >= policy->armed_until)
+        question_policy_disarm(policy);
+}
+
+bool question_policy_arm(question_policy_t *policy, uint64_t now)
+{
+    question_policy_tick(policy, now);
+    if (policy->state != EDITH_QUESTION_IDLE)
+        return false;
+    policy->armed_at = now;
+    policy->armed_until = now + ARM_MS;
+    set_state(policy, EDITH_QUESTION_ARMED);
+    return true;
+}
+
+void question_policy_disarm(question_policy_t *policy)
+{
+    policy->armed_at = policy->armed_until = 0;
+    policy->recording_at = policy->recording_until = 0;
+    set_state(policy, EDITH_QUESTION_IDLE);
+}
+
+void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus, bool minus)
+{
+    question_policy_tick(policy, now);
+    if (plus != policy->plus_raw) {
+        policy->plus_changed = now;
+        policy->plus_raw = plus;
+    }
+    if (minus != policy->minus_raw) {
+        policy->minus_changed = now;
+        policy->minus_raw = minus;
+    }
+    bool new_plus = false, new_minus = false;
+    if (plus != policy->plus_down && now - policy->plus_changed >= BUTTON_MS) {
+        policy->plus_down = plus;
+        new_plus = plus && policy->plus_changed > policy->armed_at;
+    }
+    if (minus != policy->minus_down && now - policy->minus_changed >= BUTTON_MS) {
+        policy->minus_down = minus;
+        new_minus = minus;
+    }
+    if (new_minus && (policy->state == EDITH_QUESTION_SHOW_RECORDING ||
+                      policy->state == EDITH_QUESTION_RECORDING ||
+                      policy->state == EDITH_QUESTION_WAITING)) {
+        set_state(policy, EDITH_QUESTION_CANCELLED);
+    } else if (new_plus && !minus &&
+               (policy->state == EDITH_QUESTION_ARMED || policy->state == EDITH_QUESTION_WEAK ||
+                policy->state == EDITH_QUESTION_CANCELLED || policy->state == EDITH_QUESTION_ERROR)) {
+        set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
+    }
+}
+
+void question_policy_visible(question_policy_t *policy, uint64_t now, uint32_t generation)
+{
+    question_policy_tick(policy, now);
+    if (policy->state == EDITH_QUESTION_SHOW_RECORDING && policy->generation == generation) {
+        policy->recording_at = now;
+        policy->recording_until = now + RECORD_MS;
+        set_state(policy, EDITH_QUESTION_RECORDING);
+    }
+}
+
+void question_policy_finish(question_policy_t *policy, uint64_t now,
+                            uint32_t generation, edith_question_state_t state)
+{
+    question_policy_tick(policy, now);
+    if (policy->state == EDITH_QUESTION_RECORDING && policy->generation == generation)
+        set_state(policy, state);
+}
+
+void question_policy_saved(question_policy_t *policy)
+{
+    if (policy->state == EDITH_QUESTION_WAITING)
+        set_state(policy, EDITH_QUESTION_SAVED);
+}
+
+edith_question_view_t question_policy_view(question_policy_t *policy, uint64_t now)
+{
+    question_policy_tick(policy, now);
+    uint64_t end = policy->armed_until;
+    if (policy->state == EDITH_QUESTION_SHOW_RECORDING && now + RECORD_MS < end)
+        end = now + RECORD_MS;
+    if (policy->state == EDITH_QUESTION_RECORDING && policy->recording_until < end)
+        end = policy->recording_until;
+    return (edith_question_view_t){
+        .state = policy->state,
+        .generation = policy->generation,
+        .seconds_left = end > now ? (unsigned)((end - now + 999) / 1000) : 0,
+    };
+}

@@ -1,0 +1,86 @@
+#include "audio_policy.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static uint8_t wav[EDITH_AUDIO_WAV_CAPACITY + 1];
+static edith_audio_policy_t policy;
+static int16_t stereo[EDITH_AUDIO_FRAME * 2];
+
+static bool feed(int16_t left, int16_t right, unsigned frames)
+{
+    for (unsigned i = 0; i < EDITH_AUDIO_FRAME; ++i) {
+        stereo[i * 2] = i % 16 < 8 ? left : (int16_t)-left;
+        stereo[i * 2 + 1] = i % 16 < 8 ? right : (int16_t)-right;
+    }
+    bool done = false;
+    for (unsigned i = 0; i < frames; ++i) {
+        assert(!done);
+        done = edith_audio_policy_push(&policy, stereo);
+    }
+    return done;
+}
+
+static uint32_t read_le(unsigned offset)
+{
+    return (uint32_t)wav[offset] | ((uint32_t)wav[offset + 1] << 8) |
+           ((uint32_t)wav[offset + 2] << 16) | ((uint32_t)wav[offset + 3] << 24);
+}
+
+int main(void)
+{
+    edith_audio_policy_init(&policy, wav);
+    for (unsigned i = 0; i < EDITH_AUDIO_FRAME * 2; ++i) {
+        stereo[i] = 5000;
+    }
+    for (unsigned i = 0; i < 200; ++i) {
+        assert(edith_audio_policy_push(&policy, stereo) == (i == 199));
+    }
+    edith_audio_result_t result = edith_audio_policy_finish(&policy);
+    assert(result.weak && !result.wav_bytes && !result.clipping);
+
+    edith_audio_policy_init(&policy, wav);
+    assert(!feed(100, 80, 12));
+    assert(!feed(400, 1900, 12));
+    assert(!feed(0, 0, 34));
+    assert(feed(0, 0, 1));
+    result = edith_audio_policy_finish(&policy);
+    assert(!result.weak && !result.clipping && !result.time_limit);
+    assert(result.wav_bytes == EDITH_AUDIO_WAV_HEADER + (3 + 12 + 10) * EDITH_AUDIO_FRAME * 2);
+    assert(memcmp(wav, "RIFF", 4) == 0 && memcmp(wav + 8, "WAVEfmt ", 8) == 0);
+    assert(memcmp(wav + 36, "data", 4) == 0);
+    assert(read_le(4) == result.wav_bytes - 8 && read_le(16) == 16);
+    assert(read_le(20) == 0x00010001 && read_le(24) == 16000 && read_le(28) == 32000);
+    assert(read_le(32) == 0x00100002 && read_le(40) == result.wav_bytes - EDITH_AUDIO_WAV_HEADER);
+    unsigned onset = EDITH_AUDIO_WAV_HEADER + 3 * EDITH_AUDIO_FRAME * 2;
+    assert((read_le(onset) & 0xffff) == 1900);
+    assert((read_le(onset + 16) & 0xffff) == (uint16_t)-1900);
+
+    edith_audio_policy_init(&policy, wav);
+    assert(!feed(32767, 1500, 8));
+    assert(feed(0, 0, 35));
+    result = edith_audio_policy_finish(&policy);
+    assert(policy.channel == 1 && result.wav_bytes && !result.clipping);
+
+    edith_audio_policy_init(&policy, wav);
+    assert(!feed(32767, 40, 8));
+    assert(feed(0, 0, 35));
+    result = edith_audio_policy_finish(&policy);
+    assert(policy.channel == 0 && result.wav_bytes && result.clipping);
+
+    edith_audio_policy_init(&policy, wav);
+    assert(!feed(1200, 10, 4));
+    assert(feed(0, 0, 35));
+    result = edith_audio_policy_finish(&policy);
+    assert(result.weak && !result.wav_bytes);
+
+    edith_audio_policy_init(&policy, wav);
+    wav[EDITH_AUDIO_WAV_CAPACITY] = 0xab;
+    assert(feed(1600, 100, EDITH_AUDIO_MAX_FRAMES));
+    assert(feed(1600, 100, 1));
+    result = edith_audio_policy_finish(&policy);
+    assert(result.time_limit && result.wav_bytes == EDITH_AUDIO_WAV_CAPACITY);
+    assert(wav[EDITH_AUDIO_WAV_CAPACITY] == 0xab);
+    puts("Audio policy tests passed");
+    return 0;
+}

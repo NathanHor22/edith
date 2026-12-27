@@ -3,6 +3,7 @@
 // The display wakes on the button, a lift to view or serial 'w', and sleeps 6 s later.
 // Serial 'j' and 't' probe and exercise the microSD test journal (store.c).
 #include "card.h"
+#include "edith_question.h"
 #include "radio.h"
 #include "store.h"
 #include "wake.h"
@@ -22,11 +23,13 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include <fcntl.h>
+#include <stdio.h>
 #include <unistd.h>
 
 // Waveshare ESP32-S3-LCD-1.54 schematic; LCD pins as used by the B01 bench probe.
 #define PIN_BAT_EN   GPIO_NUM_2 // battery latch, active high: held high while running
 #define PIN_BUTTON   GPIO_NUM_4 // wake button, active low
+#define PIN_MINUS    GPIO_NUM_0 // cancel, active low
 #define PIN_POWER    GPIO_NUM_5 // power key, active low: hold 2 s to power down on battery
 #define PIN_PA       GPIO_NUM_7 // speaker amplifier enable, kept low
 #define PIN_LCD_CS   GPIO_NUM_21
@@ -107,9 +110,34 @@ static esp_err_t lcd_init(void) {
     return esp_lcd_panel_disp_on_off(panel, true); // backlight is still off
 }
 
+static edith_question_view_t view;
+static bool discovering;
+
+static void draw_rows(int y) {
+    static const char *const titles[] = {
+        "EDITH", "QUESTION OPEN", "RECORDING", "RECORDING", "VOICE TOO QUIET",
+        "QUESTION READY", "QUESTION SAVED", "DISCARDED", "CAPTURE FAILED"
+    };
+    static const char *const actions[] = {
+        "", "+ TO ASK", "MIC AT 5-10 CM", "MIC AT 5-10 CM", "+ TO RETRY",
+        "WAIT FOR VENUE", "VENUE CONFIRMED", "+ TO RETRY", "+ TO RETRY"
+    };
+    if (view.state == EDITH_QUESTION_IDLE) {
+        if (discovering) card_prompt(strip, y, STRIP_H, "DISCOVERY", "BLUETOOTH ON", "NO DETAILS SHARED", 0);
+        else card_render(strip, y, STRIP_H);
+        return;
+    }
+    bool recording = view.state == EDITH_QUESTION_RECORDING || view.state == EDITH_QUESTION_SHOW_RECORDING;
+    char detail[24];
+    if (recording) snprintf(detail, sizeof detail, "%02uS LEFT  - CANCEL", view.seconds_left);
+    else if (view.state == EDITH_QUESTION_WAITING) snprintf(detail, sizeof detail, "- TO DISCARD");
+    else snprintf(detail, sizeof detail, "MIC AT 5-10 CM");
+    card_prompt(strip, y, STRIP_H, titles[view.state], actions[view.state], detail, recording);
+}
+
 static bool lcd_draw(void) {
     for (int y = 0; y < CARD_H; y += STRIP_H) {
-        card_render(strip, y, STRIP_H);
+        draw_rows(y);
         for (int i = 0; i < CARD_W * STRIP_H; i++) // the panel takes RGB565 high byte first
             strip[i] = (uint16_t)(strip[i] << 8 | strip[i] >> 8);
         if (esp_lcd_panel_draw_bitmap(panel, 0, y, CARD_W, y + STRIP_H, strip) != ESP_OK) {
@@ -128,28 +156,50 @@ static bool lcd_draw(void) {
 
 // The card is redrawn on each wake only, then the panel and backlight sleep until the next wake.
 // The backlight comes on only after a complete draw.
-static void display(bool on) {
+static bool display(bool on) {
     lit = on;
     if (on)
         ESP_LOGI(TAG, "display on (%s)", reasons[wake.reason]);
     else
         ESP_LOGI(TAG, "display off (timeout)");
-    if (!lcd_ok) return;
+    if (!lcd_ok) return false;
     if (on) {
         if (esp_lcd_panel_disp_sleep(panel, false) != ESP_OK) {
             ESP_LOGE(TAG, "panel wake failed: backlight left off");
-            return;
+            return false;
         }
         vTaskDelay(pdMS_TO_TICKS(10)); // ST7789 needs 5 ms after sleep out
         if (!lcd_draw()) {
             ESP_LOGE(TAG, "card draw failed: backlight left off");
-            return;
+            return false;
         }
-        gpio_set_level(PIN_LCD_BL, 1);
+        return gpio_set_level(PIN_LCD_BL, 1) == ESP_OK;
     } else {
         gpio_set_level(PIN_LCD_BL, 0);
         if (esp_lcd_panel_disp_sleep(panel, true) != ESP_OK) ESP_LOGW(TAG, "panel sleep failed");
     }
+    return true;
+}
+
+// USB Q commands are framed. A session ID containing 't', 'b' or 'w' can never
+// dispatch a storage write, start discovery, or simulate a button press.
+static void usb_char(char c, uint32_t now) {
+    static char line[224];
+    static size_t used;
+    if (used || c == 'Q') {
+        if (c == '\r' || c == '\n') {
+            if (used < sizeof line && !radio_active()) {
+                line[used] = 0;
+                edith_question_usb_line(line);
+            }
+            used = 0;
+        } else if (c < 32 || c > 126) used = sizeof line;
+        else if (used < sizeof line) line[used++] = c;
+        return;
+    }
+    if (c == 'w') wake_request(&wake, now, WAKE_SERIAL);
+    if (c == 'b' && edith_question_view().state == EDITH_QUESTION_IDLE) radio_find(now);
+    if ((c == 'j' || c == 't') && !store_request(c)) ESP_LOGW(TAG, "storage busy");
 }
 
 static esp_err_t imu_write(uint8_t reg, uint8_t value) {
@@ -237,14 +287,14 @@ void app_main(void) {
     };
     gpio_config(&out);
     gpio_config_t in = {
-        .pin_bit_mask = BIT64(PIN_BUTTON) | BIT64(PIN_POWER),
+        .pin_bit_mask = BIT64(PIN_BUTTON) | BIT64(PIN_POWER) | BIT64(PIN_MINUS),
         .mode = GPIO_MODE_INPUT,
         .pull_up_en = GPIO_PULLUP_ENABLE,
     };
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B05 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B21 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "demo card, offline. Bluetooth on demand only. Audio off");
 
@@ -264,6 +314,10 @@ void app_main(void) {
     }
     imu_ok = imu_start();
     store_start(); // the card is not touched until 'j' or 't'
+    size_t psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
+    ESP_LOGI(TAG, "PSRAM %u bytes", (unsigned)psram);
+    if (psram < 640044 || !lcd_ok || edith_question_init(i2c, stdout) != ESP_OK)
+        ESP_LOGW(TAG, "Q&A unavailable, identity and discovery remain enabled");
     // Driverless USB Serial/JTAG reads never wait: in the default blocking mode, read() fetches one
     // byte from the FIFO or returns at once. O_NONBLOCK would skip that fetch and read nothing.
     fcntl(STDIN_FILENO, F_SETFL, 0);
@@ -275,16 +329,15 @@ void app_main(void) {
     wake_init(&wake, now);
     for (;;) {
         now = now_ms();
-        int action = button_feed(&button, now, gpio_get_level(PIN_BUTTON) == 0);
+        bool plus = gpio_get_level(PIN_BUTTON) == 0;
+        edith_question_buttons(plus, gpio_get_level(PIN_MINUS) == 0);
+        int action = button_feed(&button, now, plus);
         if (action == BUTTON_PRESS) wake_request(&wake, now, WAKE_BUTTON);
-        if (action == BUTTON_LONG) radio_find(now);
+        if (action == BUTTON_LONG && view.state == EDITH_QUESTION_IDLE) radio_find(now);
         if (button_feed(&power, now, gpio_get_level(PIN_POWER) == 0) == BUTTON_LONG) power_off();
         char c;
         for (int n = 0; n < 16 && read(STDIN_FILENO, &c, 1) == 1; n++) { // bounded per loop pass
-            if (c == 'w') wake_request(&wake, now, WAKE_SERIAL);
-            if (c == 'b') radio_find(now);
-            if ((c == 'j' || c == 't') && !store_request(c))
-                ESP_LOGW(TAG, "storage busy: '%c' ignored", c);
+            usb_char(c, now);
         }
         radio_tick(now);
         if (now - last_imu >= IMU_PERIOD_MS) {
@@ -297,7 +350,21 @@ void app_main(void) {
             }
         }
         wake_update(&wake, now);
-        if (wake.on != lit) display(wake.on);
+        edith_question_view_t next = edith_question_view();
+        bool changed = next.generation != view.generation || discovering != radio_active() ||
+            (next.state == EDITH_QUESTION_RECORDING && next.seconds_left != view.seconds_left);
+        if (next.generation != view.generation)
+            ESP_LOGI(TAG, "question state %d", (int)next.state);
+        view = next;
+        discovering = radio_active();
+        bool should_light = wake.on || view.state != EDITH_QUESTION_IDLE;
+        bool drew = false;
+        if (should_light != lit) drew = display(should_light) && should_light;
+        else if (lit && changed && lcd_ok) {
+            drew = lcd_draw() && gpio_set_level(PIN_LCD_BL, 1) == ESP_OK;
+        }
+        if (view.state == EDITH_QUESTION_SHOW_RECORDING && drew)
+            edith_question_visible(view.generation);
         if (now - last_diag >= DIAG_PERIOD_MS) {
             last_diag = now;
             ESP_LOGI(TAG,

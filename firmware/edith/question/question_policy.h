@@ -1,0 +1,37 @@
+#ifndef EDITH_QUESTION_POLICY_H
+#define EDITH_QUESTION_POLICY_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef enum {
+    EDITH_QUESTION_IDLE, EDITH_QUESTION_ARMED, EDITH_QUESTION_SHOW_RECORDING,
+    EDITH_QUESTION_RECORDING, EDITH_QUESTION_WEAK, EDITH_QUESTION_WAITING,
+    EDITH_QUESTION_SAVED, EDITH_QUESTION_CANCELLED, EDITH_QUESTION_ERROR,
+} edith_question_state_t;
+
+typedef struct {
+    edith_question_state_t state;
+    uint32_t generation;
+    unsigned seconds_left;
+} edith_question_view_t;
+
+typedef struct {
+    edith_question_state_t state;
+    uint32_t generation;
+    uint64_t armed_at, armed_until, recording_at, recording_until;
+    bool plus_raw, minus_raw, plus_down, minus_down;
+    uint64_t plus_changed, minus_changed;
+} question_policy_t;
+
+void question_policy_tick(question_policy_t *policy, uint64_t now);
+bool question_policy_arm(question_policy_t *policy, uint64_t now);
+void question_policy_disarm(question_policy_t *policy);
+void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus, bool minus);
+void question_policy_visible(question_policy_t *policy, uint64_t now, uint32_t generation);
+void question_policy_finish(question_policy_t *policy, uint64_t now,
+                            uint32_t generation, edith_question_state_t state);
+void question_policy_saved(question_policy_t *policy);
+edith_question_view_t question_policy_view(question_policy_t *policy, uint64_t now);
+
+#endif

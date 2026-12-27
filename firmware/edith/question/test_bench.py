@@ -1,0 +1,144 @@
+import base64
+import hashlib
+import io
+import wave
+from collections import deque
+
+import pytest
+from fastapi.testclient import TestClient
+
+from bench import BenchBridge, BenchError, loopback_transport
+from edith_voice import VoiceStore, create_app
+
+
+def wav():
+    output = io.BytesIO()
+    with wave.open(output, "wb") as clip:
+        clip.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        clip.writeframes(b"\x01\x00" * 1600)
+    return output.getvalue()
+
+
+class FakeSerial:
+    question_id = "ab" * 16
+
+    def __init__(self, data, *, corrupt=False):
+        self.frames = deque()
+        self.commands = []
+        self.data = data
+        self.corrupt = corrupt
+        self.recorded = False
+        self.saved = False
+        self.digest = hashlib.sha256(data).hexdigest()
+
+    def simulate_consented_question(self):
+        assert any(command.startswith("Q ARM ") for command in self.commands)
+        assert not self.saved
+        self.recorded = True
+
+    def _line(self, text):
+        data = (text + "\n").encode("ascii")
+        self.frames.extend((data[:3], data[3:]))
+
+    def write(self, data):
+        command = data.decode("ascii").strip()
+        self.commands.append(command)
+        _, verb, session, *args = command.split()
+        if verb == "ARM":
+            self._line(f"Q ARMED {session}")
+        elif verb == "EXPORT" and self.recorded and not self.saved:
+            self._line(f"Q BEGIN {session} {self.question_id} 5000 {len(self.data)} {self.digest}")
+            for offset in range(0, len(self.data), 192):
+                chunk = self.data[offset:offset + 192]
+                if self.corrupt and offset == 0:
+                    chunk = bytes(len(chunk))
+                self._line(f"Q DATA {offset} {base64.b64encode(chunk).decode('ascii')}")
+            self._line(f"Q END {self.question_id}")
+        elif verb == "ACK":
+            assert args == [self.question_id, self.digest]
+            self.saved = True
+            self._line(f"Q SAVED {session}")
+        else:
+            self._line(f"Q ERROR state {session}")
+
+    def flush(self):
+        pass
+
+    def read_until(self, expected, size):
+        assert expected == b"\n" and size == 512
+        return self.frames.popleft() if self.frames else b""
+
+
+@pytest.fixture
+def venue(tmp_path):
+    staff = "synthetic-staff-credential-long"
+    device = "synthetic-device-credential-long"
+    store = VoiceStore(tmp_path / "bench.db", clock=lambda: 1000)
+    store.register_device("synthetic", "badge", device, 2000)
+    with TestClient(create_app(store, staff_token=staff)) as client:
+        def send(method, path, headers, body):
+            result = client.request(method, path, headers=headers, content=bytes(body))
+            return result.status_code, result.json()
+
+        yield staff, device, send, client
+    store.close()
+
+
+def test_badge_clip_and_receipt_flow(venue):
+    staff, device, send, client = venue
+    serial = FakeSerial(wav())
+    bridge = BenchBridge(serial, send, "badge", device, venue_now=lambda: 1000)
+    session, opened, deadline = bridge.open_session("synthetic", "bench", staff)
+    armed = bridge.arm(session)
+    assert not serial.recorded
+    with pytest.raises(BenchError, match="no exportable clip"):
+        bridge.submit(session)
+    assert not serial.saved
+
+    serial.simulate_consented_question()
+    receipt = bridge.submit(session, armed_at=armed, venue_open=opened, venue_deadline=deadline)
+    assert serial.saved
+    assert receipt["id"] == serial.question_id
+    assert receipt["sha256"] == serial.digest
+    moderation = client.get("/v1/events/synthetic/moderation", headers={"Authorization": f"Bearer {staff}"})
+    assert len(moderation.json()) == 1
+
+
+def test_corrupt_export_cannot_be_acked(venue):
+    staff, device, send, _ = venue
+    serial = FakeSerial(wav(), corrupt=True)
+    bridge = BenchBridge(serial, send, "badge", device)
+    session, _, _ = bridge.open_session("synthetic", "bench", staff)
+    bridge.arm(session)
+    serial.simulate_consented_question()
+    with pytest.raises(BenchError, match="integrity check"):
+        bridge.submit(session)
+    assert not any(command.startswith("Q ACK") for command in serial.commands)
+
+
+def test_wrong_durable_receipt_cannot_clear_badge(venue):
+    staff, device, send, _ = venue
+    serial = FakeSerial(wav())
+
+    def corrupt_receipt(method, path, headers, body):
+        status, result = send(method, path, headers, body)
+        if method == "PUT":
+            result["sha256"] = "00" * 32
+        return status, result
+
+    bridge = BenchBridge(serial, corrupt_receipt, "badge", device)
+    session, _, _ = bridge.open_session("synthetic", "bench", staff)
+    bridge.arm(session)
+    serial.simulate_consented_question()
+    with pytest.raises(BenchError, match="Invalid durable receipt"):
+        bridge.submit(session)
+    assert not serial.saved
+    assert BenchBridge(serial, send, "badge", device).submit(session)["sha256"] == serial.digest
+    assert serial.saved
+
+
+@pytest.mark.parametrize("url", ["https://localhost", "http://8.8.8.8", "http://localhost@8.8.8.8",
+                                 "http://localhost.evil.test", "http://127.0.0.1?next=remote"])
+def test_remote_destinations_rejected(url):
+    with pytest.raises(BenchError, match="loopback"):
+        loopback_transport(url)

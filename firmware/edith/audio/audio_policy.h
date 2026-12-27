@@ -1,0 +1,38 @@
+#ifndef EDITH_AUDIO_POLICY_H
+#define EDITH_AUDIO_POLICY_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+enum {
+    EDITH_AUDIO_RATE = 16000,
+    EDITH_AUDIO_FRAME = 320,
+    EDITH_AUDIO_MAX_FRAMES = 1000,
+    EDITH_AUDIO_WAV_HEADER = 44,
+    EDITH_AUDIO_WAV_CAPACITY = EDITH_AUDIO_WAV_HEADER + EDITH_AUDIO_MAX_FRAMES * EDITH_AUDIO_FRAME * 2,
+    EDITH_AUDIO_PREROLL = 6,
+};
+
+typedef struct {
+    size_t wav_bytes;
+    bool weak;
+    bool clipping;
+    bool time_limit;
+} edith_audio_result_t;
+
+/* Internal workspace. Feed one 20 ms frame of interleaved stereo PCM at a time. */
+typedef struct {
+    uint8_t *wav;
+    int16_t preroll[EDITH_AUDIO_PREROLL][EDITH_AUDIO_FRAME * 2];
+    uint64_t onset_energy[2];
+    unsigned onset_clips[2];
+    unsigned elapsed, written, onset, voiced, silence, channel;
+    bool active, clipping, done;
+} edith_audio_policy_t;
+
+void edith_audio_policy_init(edith_audio_policy_t *policy, uint8_t *wav);
+bool edith_audio_policy_push(edith_audio_policy_t *policy, const int16_t *stereo);
+edith_audio_result_t edith_audio_policy_finish(const edith_audio_policy_t *policy);
+
+#endif

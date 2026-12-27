@@ -1,0 +1,215 @@
+#include "edith_audio.h"
+
+#include <stdatomic.h>
+#include <stdlib.h>
+#include "driver/gpio.h"
+#include "driver/i2s_std.h"
+#include "esp_codec_dev_defaults.h"
+#include "esp_timer.h"
+
+#define PIN_PA GPIO_NUM_7
+#define PIN_MCLK GPIO_NUM_8
+#define PIN_BCLK GPIO_NUM_9
+#define PIN_WS GPIO_NUM_10
+#define PIN_ADC_DATA GPIO_NUM_11
+
+enum {
+    ADC_ADDRESS = 0x40,
+    MCLK_RATIO = 256,
+    READ_TIMEOUT_MS = 100,
+    SETTLE_FRAMES = 5,
+};
+
+static atomic_flag capture_busy = ATOMIC_FLAG_INIT;
+
+esp_err_t edith_audio_hold_amplifier_off(void)
+{
+    esp_err_t err = gpio_set_level(PIN_PA, 0);
+    return err == ESP_OK ? gpio_set_direction(PIN_PA, GPIO_MODE_OUTPUT) : err;
+}
+
+static esp_err_t init_rx(i2s_chan_handle_t *rx)
+{
+    i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
+    channel.dma_frame_num = EDITH_AUDIO_FRAME;
+    esp_err_t err = i2s_new_channel(&channel, NULL, rx);
+    if (err != ESP_OK) {
+        return err;
+    }
+    const i2s_std_config_t config = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(EDITH_AUDIO_RATE),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {
+            .mclk = PIN_MCLK,
+            .bclk = PIN_BCLK,
+            .ws = PIN_WS,
+            .dout = I2S_GPIO_UNUSED,
+            .din = PIN_ADC_DATA,
+        },
+    };
+    return i2s_channel_init_std_mode(*rx, &config);
+}
+
+static esp_err_t init_adc(i2c_master_bus_handle_t bus, const audio_codec_ctrl_if_t **ctrl,
+                          const audio_codec_if_t **adc)
+{
+    audio_codec_i2c_cfg_t control = {
+        .addr = ADC_ADDRESS << 1,  /* esp_codec_dev takes the shifted write address. */
+        .bus_handle = bus,
+    };
+    *ctrl = audio_codec_new_i2c_ctrl(&control);
+    if (!*ctrl) {
+        return ESP_FAIL;
+    }
+    es7210_codec_cfg_t config = {
+        .ctrl_if = *ctrl,
+        .master_mode = false,
+        .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2,
+        .mclk_div = MCLK_RATIO,
+    };
+    *adc = es7210_codec_new(&config);
+    if (!*adc) {
+        return ESP_FAIL;
+    }
+    esp_codec_dev_sample_info_t format = {
+        .sample_rate = EDITH_AUDIO_RATE,
+        .channel = 2,
+        .bits_per_sample = 16,
+    };
+    if ((*adc)->set_fs(*adc, &format) != ESP_CODEC_DEV_OK ||
+        (*adc)->enable(*adc, true) != ESP_CODEC_DEV_OK) {
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+static void erase_buffer(void *data, size_t size)
+{
+    volatile uint8_t *p = data;
+    while (size--) *p++ = 0;
+}
+
+static esp_err_t read_clip(i2s_chan_handle_t rx, edith_audio_policy_t *policy,
+                           edith_audio_cancel_fn cancel, void *context)
+{
+    int16_t stereo[EDITH_AUDIO_FRAME * 2];
+    unsigned settling = SETTLE_FRAMES;
+    int64_t deadline = esp_timer_get_time() + 20000000;
+    esp_err_t status = ESP_OK;
+    while (!policy->done) {
+        if (cancel && cancel(context)) {
+            status = ESP_ERR_NOT_FINISHED;
+            break;
+        }
+        if (esp_timer_get_time() >= deadline) {
+            break;
+        }
+        size_t bytes = 0;
+        esp_err_t err = i2s_channel_read(rx, stereo, sizeof(stereo), &bytes, READ_TIMEOUT_MS);
+        if (err != ESP_OK) {
+            status = err;
+            break;
+        }
+        if (bytes != sizeof(stereo)) {
+            status = ESP_ERR_INVALID_SIZE;
+            break;
+        }
+        if (settling) {
+            --settling;
+        } else {
+            edith_audio_policy_push(policy, stereo);
+        }
+    }
+    erase_buffer(stereo, sizeof stereo);
+    return status;
+}
+
+esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t capacity,
+                              edith_audio_cancel_fn cancel, void *context,
+                              edith_audio_result_t *result)
+{
+    if (!result) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *result = (edith_audio_result_t){0};
+    if (!bus || !wav || capacity < EDITH_AUDIO_WAV_CAPACITY) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (atomic_flag_test_and_set(&capture_busy)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    edith_audio_policy_t *policy = NULL;
+    i2s_chan_handle_t rx = NULL;
+    const audio_codec_ctrl_if_t *ctrl = NULL;
+    const audio_codec_if_t *adc = NULL;
+    bool running = false;
+    esp_err_t err = ESP_ERR_NOT_FINISHED;
+    if (cancel && cancel(context)) {
+        goto cleanup;
+    }
+    err = edith_audio_hold_amplifier_off();
+    if (err != ESP_OK) {
+        goto cleanup;
+    }
+    policy = malloc(sizeof(*policy));
+    if (!policy) {
+        err = ESP_ERR_NO_MEM;
+        goto cleanup;
+    }
+    edith_audio_policy_init(policy, wav);
+    err = init_rx(&rx);
+    if (err != ESP_OK) {
+        goto cleanup;
+    }
+    err = init_adc(bus, &ctrl, &adc);
+    if (err != ESP_OK) {
+        goto cleanup;
+    }
+    if (cancel && cancel(context)) {
+        err = ESP_ERR_NOT_FINISHED;
+        goto cleanup;
+    }
+    err = i2s_channel_enable(rx);
+    if (err != ESP_OK) {
+        goto cleanup;
+    }
+    running = true;
+    err = read_clip(rx, policy, cancel, context);
+
+cleanup:
+    if (adc) {
+        int close_err = adc->close(adc);
+        audio_codec_delete_codec_if(adc);
+        if (err == ESP_OK && close_err != ESP_CODEC_DEV_OK) {
+            err = ESP_FAIL;
+        }
+    }
+    if (running) {
+        esp_err_t disable_err = i2s_channel_disable(rx);
+        if (err == ESP_OK) {
+            err = disable_err;
+        }
+    }
+    if (rx) {
+        esp_err_t delete_err = i2s_del_channel(rx);
+        if (err == ESP_OK) {
+            err = delete_err;
+        }
+    }
+    if (ctrl) {
+        int delete_err = audio_codec_delete_ctrl_if(ctrl);
+        if (err == ESP_OK && delete_err != ESP_CODEC_DEV_OK) {
+            err = ESP_FAIL;
+        }
+    }
+    if (err == ESP_OK && cancel && cancel(context)) {
+        err = ESP_ERR_NOT_FINISHED;
+    }
+    if (err == ESP_OK) {
+        *result = edith_audio_policy_finish(policy);
+    }
+    if (policy) erase_buffer(policy, sizeof *policy);
+    free(policy);
+    atomic_flag_clear(&capture_busy);
+    return err;
+}

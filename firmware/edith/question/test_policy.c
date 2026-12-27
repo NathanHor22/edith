@@ -1,0 +1,63 @@
+#include <assert.h>
+#include <stdio.h>
+#include "question_policy.h"
+
+static void press(question_policy_t *policy, uint64_t time)
+{
+    question_policy_buttons(policy, time, true, false);
+    question_policy_buttons(policy, time + 30, true, false);
+}
+
+int main(void)
+{
+    question_policy_t policy = {0};
+
+    question_policy_buttons(&policy, 95, true, false);
+    assert(question_policy_arm(&policy, 100));
+    assert(!question_policy_arm(&policy, 200));
+    question_policy_buttons(&policy, 125, true, false);
+    assert(question_policy_view(&policy, 130).state == EDITH_QUESTION_ARMED);
+
+    question_policy_buttons(&policy, 135, false, false);
+    question_policy_buttons(&policy, 165, false, false);
+    press(&policy, 200);
+    edith_question_view_t show = question_policy_view(&policy, 230);
+    assert(show.state == EDITH_QUESTION_SHOW_RECORDING && show.seconds_left == 20);
+    question_policy_visible(&policy, 240, show.generation - 1);
+    assert(question_policy_view(&policy, 250).state == EDITH_QUESTION_SHOW_RECORDING);
+    question_policy_visible(&policy, 260, show.generation);
+    edith_question_view_t recording = question_policy_view(&policy, 260);
+    assert(recording.state == EDITH_QUESTION_RECORDING && recording.seconds_left == 20);
+    assert(question_policy_view(&policy, 5260).seconds_left == 15);
+
+    question_policy_buttons(&policy, 5300, false, true);
+    question_policy_buttons(&policy, 5330, false, true);
+    question_policy_finish(&policy, 5400, recording.generation, EDITH_QUESTION_WAITING);
+    assert(question_policy_view(&policy, 5400).state == EDITH_QUESTION_CANCELLED);
+    question_policy_buttons(&policy, 5410, false, false);
+    question_policy_buttons(&policy, 5440, false, false);
+    press(&policy, 5500);
+    show = question_policy_view(&policy, 5535);
+    question_policy_visible(&policy, 5540, show.generation);
+    recording = question_policy_view(&policy, 5540);
+    question_policy_finish(&policy, 6500, recording.generation, EDITH_QUESTION_WAITING);
+    assert(question_policy_view(&policy, 6501).state == EDITH_QUESTION_WAITING);
+    question_policy_saved(&policy);
+    assert(question_policy_view(&policy, 6501).state == EDITH_QUESTION_SAVED);
+    assert(question_policy_view(&policy, 60100).state == EDITH_QUESTION_IDLE);
+
+    question_policy_buttons(&policy, 60105, false, false);
+    question_policy_buttons(&policy, 60140, false, false);
+    assert(question_policy_arm(&policy, 60150));
+    press(&policy, 120100);
+    show = question_policy_view(&policy, 120130);
+    assert(show.state == EDITH_QUESTION_SHOW_RECORDING && show.seconds_left == 1);
+    question_policy_visible(&policy, 120135, show.generation);
+    recording = question_policy_view(&policy, 120140);
+    assert(recording.state == EDITH_QUESTION_RECORDING);
+    assert(question_policy_view(&policy, 120150).state == EDITH_QUESTION_IDLE);
+    question_policy_finish(&policy, 120151, recording.generation, EDITH_QUESTION_WAITING);
+    assert(question_policy_view(&policy, 120152).state == EDITH_QUESTION_IDLE);
+    puts("question physical consent, visibility, cancellation, countdown and expiry passed");
+    return 0;
+}

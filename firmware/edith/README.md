@@ -9,7 +9,21 @@ wake key press. The backlight and panel sleep six seconds after the last wake.
 Wi-Fi, Bluetooth, the microphone and the speaker start off. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The microSD card is read only
 when you send `j`, and written only when you send `t`, and
-only inside its `EDITH003` folder (see [Test journal](#test-journal)). No PSRAM is needed.
+only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
+works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
+
+## Batches 021–022 · supervised Q&A
+
+The [USB bench bridge](question/README.md) opens a 60-second question window. Press PLUS
+once after the prompt appears, speak near the microphone, then pause to finish. MINUS
+discards the question. The recording indicator has to be drawn before capture can start.
+A held key when the session opens cannot consent to recording. Discovery stays separate.
+
+The [dual-channel input](audio/README.md) selects one channel and holds one mono WAV in PSRAM.
+No question is saved to the SD test journal. Power loss or expiry can discard an unacknowledged
+clip in this build. The operator transfers the clip locally over USB and the badge accepts a
+receipt only for the matching session, ID and digest. The voice service also accepts Ogg Opus.
+The 500-clip compression benchmark used a host encoder.
 
 | File | Role |
 |---|---|

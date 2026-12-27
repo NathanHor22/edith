@@ -28,6 +28,11 @@ static int width(const char *t, int scale) {
 
 static void text(const strip_t *s, const char *t, int x, int y, int scale, uint16_t c) {
     for (; *t; t++, x += 6 * scale) {
+        if (*t == '+' || *t == '-') {
+            rect(s, x, y + 3 * scale, 5 * scale, scale, c);
+            if (*t == '+') rect(s, x + 2 * scale, y + scale, scale, 5 * scale, c);
+            continue;
+        }
         if (*t == '\'') { // the B01 font has no apostrophe
             rect(s, x + 2 * scale, y, scale, 2 * scale, c);
             continue;
@@ -64,4 +69,16 @@ void card_render(uint16_t *buf, int y0, int rows) {
     centred(&s, "I'M THE HERO", 156, 2, SOFT);
     tag(&s, 35, 192, "DEMO", AMBER); // 62 px wide
     tag(&s, 107, 192, "OFFLINE", SOFT);
+}
+
+void card_prompt(uint16_t *buf, int y0, int rows, const char *heading, const char *action,
+                 const char *detail, int recording) {
+    strip_t s = {buf, y0, rows};
+    uint16_t accent = recording ? 0xfaa9 : MINT;
+    rect(&s, 0, y0, CARD_W, rows, BG);
+    centred(&s, "EDITH", 18, 2, SOFT);
+    rect(&s, 86, 48, 68, 4, accent);
+    centred(&s, heading, 80, strlen(heading) <= 13 ? 3 : 2, accent);
+    centred(&s, action, 126, strlen(action) <= 13 ? 3 : 2, WHITE);
+    centred(&s, detail, 189, 2, SOFT);
 }
