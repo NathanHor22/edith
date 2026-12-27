@@ -1,0 +1,55 @@
+﻿{
+  "event_id": "e-a00002",
+  "attendees": [
+    {
+      "id": "a-a00001",
+      "role": "founder",
+      "enabled": true,
+      "availability": ["morning"],
+      "offers": ["pricing-tests"],
+      "wants": ["customer-interviews"],
+      "strategy": ["pilot-design"]
+    },
+    {
+      "id": "a-a00002",
+      "role": "researcher",
+      "enabled": true,
+      "availability": ["morning"],
+      "offers": ["customer-interviews"],
+      "wants": ["pricing-tests"],
+      "strategy": ["pilot-design"]
+    },
+    {
+      "id": "a-a00003",
+      "role": "engineer",
+      "enabled": false,
+      "availability": ["morning"],
+      "offers": ["customer-interviews"],
+      "wants": ["pricing-tests"]
+    },
+    {
+      "id": "a-a00004",
+      "role": "operator",
+      "enabled": true,
+      "availability": ["afternoon"],
+      "offers": ["customer-interviews"],
+      "wants": ["pricing-tests"]
+    }
+  ],
+  "speakers": [
+    {
+      "id": "s-a00001",
+      "role": "product",
+      "enabled": true,
+      "availability": ["morning"],
+      "offers": ["customer-interviews", "pricing-tests"]
+    },
+    {
+      "id": "s-a00002",
+      "role": "operator",
+      "enabled": true,
+      "availability": ["morning"],
+      "strategy": ["pilot-design"]
+    }
+  ]
+}
