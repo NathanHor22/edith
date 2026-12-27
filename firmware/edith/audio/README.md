@@ -16,6 +16,20 @@ The policy uses DC-removed RMS in 20 ms frames. It waits up to four seconds for 
 
 ## ESP-IDF 5.5.3 integration
 
+**Compact board calibration, v0.23.1.** With the pinned driver, enabling capture
+selects the two microphones again and restores the gain code to zero. On the test
+unit both gain registers read zero in their low four bits after enable. The driver
+now reapplies 30 dB after enable on every capture and verifies both inputs are
+enabled at code 10. A readback failure is a hardware error. It does not present
+as a quiet speaker.
+
+The bench log reports only maximum DC-removed frame power per channel, voiced
+frame count and clip status. Power is in squared PCM sample units. It contains no
+waveform. Both channels returned a signal on the physical board. One question
+passed the original speech threshold, reached the laptop over USB, received its
+matching receipt and produced a nonempty local transcript. This single test does
+not measure accuracy, acoustic isolation or noisy-room performance.
+
 Add to the existing `src/idf_component.yml` dependencies:
 
 ```yaml
@@ -40,4 +54,4 @@ Waveshare's schematic connects the two microphones to ES7210 MIC1 and MIC2. Its 
 
 ## Host tests
 
-Run `./firmware/edith/audio/test.ps1` with MSVC Build Tools on Windows. It compiles the portable policy and exercises generated PCM for DC rejection, channel selection, weak and clipped signals, VAD tail trimming, WAV fields, and the 20-second limit. The IDF cross-build and board checks are left to integration.
+Run `./firmware/edith/audio/test.ps1` with MSVC Build Tools on Windows. It compiles the portable policy and exercises generated PCM for DC rejection, per-channel power, channel selection, weak and clipped signals, VAD tail trimming, WAV fields and the 20-second limit.

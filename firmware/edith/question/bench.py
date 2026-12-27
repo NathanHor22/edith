@@ -17,6 +17,7 @@ MAX_LINE = 512
 SESSION = re.compile(r"[A-Za-z0-9_-]{1,90}\Z")
 QUESTION = re.compile(r"[0-9a-f]{32}\Z")
 HASH = re.compile(r"[0-9a-f]{64}\Z")
+KEYS = re.compile(rb"edith: keys plus (\d+) minus (\d+) down ([01]) ([01]) state (\d+)\b")
 
 
 class BenchError(Exception):
@@ -111,6 +112,38 @@ class BenchBridge:
                 return
             if frame[:2] == ["Q", "ERROR"]:
                 raise BenchError("Badge refused bench command")
+
+    def _keys(self):
+        self._command("k")
+        line = bytearray()
+        until = self.monotonic() + 2
+        while self.monotonic() < until:
+            part = self.serial.read_until(b"\n", size=MAX_LINE)
+            line.extend(part)
+            if len(line) > MAX_LINE:
+                raise BenchError("Oversize key status")
+            if part.endswith(b"\n"):
+                match = KEYS.search(line)
+                if match:
+                    return tuple(map(int, match.groups()))
+                line.clear()
+        raise BenchError("No badge key status received")
+
+    def wait_for_minus(self, timeout=300):
+        """Arm nothing until a fresh MINUS press is released on an idle badge."""
+        end = self.monotonic() + timeout
+        initial = previous = self._keys()
+        if initial[4] != 0:
+            raise BenchError("Badge is already in a question window")
+        while self.monotonic() < end:
+            self.pause(0.35)
+            current = self._keys()
+            if current[4] != 0 or current[0] < previous[0] or current[1] < previous[1]:
+                raise BenchError("Badge restarted or left idle during key check")
+            if current[1] > initial[1] and current[2:4] == (0, 0) and self.monotonic() < end:
+                return
+            previous = current
+        raise BenchError("No fresh MINUS press, no question window opened")
 
     def open_session(self, event, room, staff_token):
         if not SESSION.fullmatch(event) or not SESSION.fullmatch(room):
@@ -230,10 +263,14 @@ def main():
     parser.add_argument("--event")
     parser.add_argument("--room", default="bench")
     parser.add_argument("--resume-session", help="export again from an already armed badge")
+    parser.add_argument("--wait-for-minus", action="store_true",
+                        help="wait up to five minutes for MINUS before opening a new venue session")
     parser.add_argument("--consent-test-recording", required=True, action="store_true")
     args = parser.parse_args()
     if bool(args.event) == bool(args.resume_session):
         parser.error("Specify --event or --resume-session")
+    if args.wait_for_minus and args.resume_session:
+        parser.error("--wait-for-minus needs a new session")
     try:
         from serial import Serial, SerialException
     except ImportError:
@@ -250,6 +287,10 @@ def main():
             if args.resume_session:
                 receipt = bridge.submit(args.resume_session)
             else:
+                if args.wait_for_minus:
+                    usb.reset_input_buffer()
+                    print("Mic off. Tap and release MINUS to open Q&A.", flush=True)
+                    bridge.wait_for_minus()
                 sid, opened, deadline = bridge.open_session(args.event, args.room,
                                                            os.environ["EDITH_VOICE_STAFF_TOKEN"])
                 armed = bridge.arm(sid)

@@ -29,8 +29,14 @@ Batch 023 also supports an explicit [Wi-Fi upload](venue_link/README.md) from th
 same waiting state. The USB operator must provision a matching session, trust
 anchor and short-lived credentials, then request the transfer. Credentials stay
 in RAM. Wi-Fi is off at boot. The physical board accepted and cleared synthetic
-provisioning frames and rejected an idle upload. A real TLS endpoint, association
-and live microphone transfer remain field tests.
+provisioning frames and rejected an idle upload. Venue association and an
+upload over a real TLS endpoint remain field tests.
+
+**0.23.1 bench result.** After moving the ES7210 gain setting after input
+selection, both microphones reported the requested gain. A physical PLUS press
+started capture and a spoken question reached a temporary FastAPI voice store
+through USB. The badge accepted the matching receipt and local Faster-Whisper
+produced a transcript for moderation. No clip or transcript is in the repo.
 
 USB `k` reports debounced PLUS and MINUS counts since boot, the two current
 pressed flags, and the question state. Use it before and after a key test

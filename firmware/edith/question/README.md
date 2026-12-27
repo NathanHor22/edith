@@ -47,10 +47,12 @@ Wi-Fi is a separate operator-selected route. It never starts from pressing **+**
 Start the [local voice service](../../../voice/README.md). Use a test event and provision a test badge token in the voice store. Set `EDITH_VOICE_STAFF_TOKEN` and `EDITH_VOICE_DEVICE_TOKEN` in the operator environment. Use a native USB Serial/JTAG port, and close any other serial monitor. This path requires a venue service on the same computer. The operator must obtain the wearer's consent before opening a recording session.
 
 ```powershell
-uv --directory voice run --with pyserial python ../firmware/edith/question/bench.py --port COM12 --device badge-test --event bench --consent-test-recording
+uv --directory voice run --with pyserial python ../firmware/edith/question/bench.py --port COM12 --device badge-test --event bench --wait-for-minus --consent-test-recording
 ```
 
-The script opens and arms a session. The wearer then uses **+**. When the badge shows **QUESTION READY**, the operator presses Enter to request USB export. The script verifies framing, WAV format and SHA-256, requests a voice permit, posts the clip, then acknowledges only a matching durable receipt. If the CLI fails after arming, reuse the printed session ID with `--resume-session` in place of `--event` while the arm window remains open. The same clip ID is used on retry. Native USB Serial/JTAG is required for ceiling-size transfers within the short window.
+With `--wait-for-minus`, the laptop waits up to five minutes for a new MINUS press and release on an idle badge before opening the 60-second session. This requires compact firmware 0.23.0 or later. Omit the flag to open immediately. Once QUESTION OPEN appears, the wearer presses **+** and speaks after RECORDING appears. MINUS then cancels.
+
+At **QUESTION READY**, the operator presses Enter to request USB export. The script verifies framing, WAV format and SHA-256, requests a voice permit, posts the clip, then acknowledges only a matching durable receipt. If the CLI fails after arming, replace `--event` and `--wait-for-minus` with `--resume-session SESSION_ID` during the same window. The same clip ID is used on retry. Native USB Serial/JTAG is required for ceiling-size transfers within the short window.
 
 ## Host tests
 

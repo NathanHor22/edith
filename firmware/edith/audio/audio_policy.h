@@ -26,6 +26,7 @@ typedef struct {
     uint8_t *wav;
     int16_t preroll[EDITH_AUDIO_PREROLL][EDITH_AUDIO_FRAME * 2];
     uint64_t onset_energy[2];
+    uint32_t max_power[2];
     unsigned onset_clips[2];
     unsigned elapsed, written, onset, voiced, silence, channel;
     bool active, clipping, done;

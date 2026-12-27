@@ -142,3 +142,36 @@ def test_wrong_durable_receipt_cannot_clear_badge(venue):
 def test_remote_destinations_rejected(url):
     with pytest.raises(BenchError, match="loopback"):
         loopback_transport(url)
+
+
+class KeySerial(FakeSerial):
+    def __init__(self, states):
+        super().__init__(b"")
+        self.states = iter(states)
+
+    def write(self, data):
+        assert data == b"k\n"
+        self.commands.append("k")
+        plus, minus, down, state = next(self.states)
+        self._line("other firmware diagnostic")
+        self._line(f"I (40) edith: keys plus {plus} minus {minus} down 0 {down} state {state}")
+
+
+def test_wait_requires_new_press_and_release():
+    keys = KeySerial([(1, 7, 1, 0), (1, 7, 0, 0), (2, 7, 0, 0), (2, 8, 1, 0), (2, 8, 0, 0)])
+    BenchBridge(keys, None, "badge", "example", pause=lambda _: None).wait_for_minus()
+    assert keys.commands == ["k"] * 5
+
+
+@pytest.mark.parametrize("next_state", [(0, 0, 0, 0), (1, 4, 0, 1)])
+def test_key_wait_refuses_reset_or_competing_session(next_state):
+    keys = KeySerial([(1, 3, 0, 0), next_state])
+    with pytest.raises(BenchError, match="restarted or left idle"):
+        BenchBridge(keys, None, "badge", "example", pause=lambda _: None).wait_for_minus()
+
+
+def test_key_wait_expires_without_arming():
+    keys = KeySerial([(1, 3, 0, 0)])
+    with pytest.raises(BenchError, match="No fresh MINUS"):
+        BenchBridge(keys, None, "badge", "example").wait_for_minus(timeout=0)
+    assert keys.commands == ["k"]

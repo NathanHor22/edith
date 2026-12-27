@@ -63,9 +63,9 @@ void edith_audio_policy_init(edith_audio_policy_t *policy, uint8_t *wav)
     policy->wav = wav;
 }
 
-static void detect_onset(edith_audio_policy_t *policy, const int16_t *stereo)
+static void detect_onset(edith_audio_policy_t *policy, const int16_t *stereo,
+                         level_t left, level_t right)
 {
-    level_t left = measure(stereo, 0), right = measure(stereo, 1);
     unsigned slot = (policy->elapsed - 1) % EDITH_AUDIO_PREROLL;
     memcpy(policy->preroll[slot], stereo, sizeof(policy->preroll[slot]));
     if (!voiced(left, VOICE_RMS) && !voiced(right, VOICE_RMS)) {
@@ -108,11 +108,16 @@ bool edith_audio_policy_push(edith_audio_policy_t *policy, const int16_t *stereo
         return true;
     }
     ++policy->elapsed;
+    level_t levels[2] = {measure(stereo, 0), measure(stereo, 1)};
+    for (unsigned i = 0; i < 2; ++i) {
+        uint32_t power = (uint32_t)(levels[i].variance / (EDITH_AUDIO_FRAME * EDITH_AUDIO_FRAME));
+        if (power > policy->max_power[i]) policy->max_power[i] = power;
+    }
     if (!policy->active) {
-        detect_onset(policy, stereo);
+        detect_onset(policy, stereo, levels[0], levels[1]);
         policy->done = !policy->active && policy->elapsed >= WAIT_FRAMES;
     } else {
-        level_t level = measure(stereo, policy->channel);
+        level_t level = levels[policy->channel];
         bool voice = voiced(level, RELEASE_RMS);
         policy->voiced += voice;
         policy->silence = voice ? 0 : policy->silence + 1;

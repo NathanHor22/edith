@@ -5,6 +5,7 @@
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
 #include "esp_codec_dev_defaults.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 
 #define PIN_PA GPIO_NUM_7
@@ -15,6 +16,9 @@
 
 enum {
     ADC_ADDRESS = 0x40,
+    MIC1_GAIN_REG = 0x43,
+    MIC2_GAIN_REG = 0x44,
+    MIC_GAIN_30_DB = 10, // ES7210 gain code in bits 0..3, bit 4 enables the input
     MCLK_RATIO = 256,
     READ_TIMEOUT_MS = 100,
     SETTLE_FRAMES = 5,
@@ -80,6 +84,19 @@ static esp_err_t init_adc(i2c_master_bus_handle_t bus, const audio_codec_ctrl_if
         (*adc)->enable(*adc, true) != ESP_CODEC_DEV_OK) {
         return ESP_FAIL;
     }
+    // esp_codec_dev 1.6.2 selects the microphones again at enable time.
+    // This overwrites the 30 dB gain applied at open. Set it last, every time.
+    int before[2] = {0}, after[2] = {0};
+    if ((*adc)->get_reg(*adc, MIC1_GAIN_REG, &before[0]) != ESP_CODEC_DEV_OK ||
+        (*adc)->get_reg(*adc, MIC2_GAIN_REG, &before[1]) != ESP_CODEC_DEV_OK ||
+        (*adc)->set_mic_gain(*adc, 30.0f) != ESP_CODEC_DEV_OK ||
+        (*adc)->get_reg(*adc, MIC1_GAIN_REG, &after[0]) != ESP_CODEC_DEV_OK ||
+        (*adc)->get_reg(*adc, MIC2_GAIN_REG, &after[1]) != ESP_CODEC_DEV_OK)
+        return ESP_FAIL;
+    ESP_LOGI("question", "mic gain codes %d/%d -> %d/%d",
+             before[0] & 15, before[1] & 15, after[0] & 15, after[1] & 15);
+    if ((after[0] & 31) != (16 | MIC_GAIN_30_DB) || (after[1] & 31) != (16 | MIC_GAIN_30_DB))
+        return ESP_ERR_INVALID_RESPONSE;
     return ESP_OK;
 }
 
@@ -207,6 +224,9 @@ cleanup:
     }
     if (err == ESP_OK) {
         *result = edith_audio_policy_finish(policy);
+        ESP_LOGI("question", "max frame power %u/%u voiced %u of %u",
+                 (unsigned)policy->max_power[0], (unsigned)policy->max_power[1],
+                 policy->voiced, policy->elapsed);
     }
     if (policy) erase_buffer(policy, sizeof *policy);
     free(policy);
