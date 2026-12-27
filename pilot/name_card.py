@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from binascii import crc32
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -17,6 +18,10 @@ from edith_venue.deps import EVENT_ID_PATTERN
 from edith_venue.security import canonical_json
 
 WIDTH, HEIGHT = 168, 50
+
+
+class BadgeBlocked(ValueError):
+    """A fixed operator message, safe to display even when a transfer contains private data."""
 
 
 def checked_name(client, event, assignment, device, operator, public_key, *, now=time.time):
@@ -77,6 +82,20 @@ def render(name, font_path):
     raise ValueError("Name does not fit. Use a shorter approved display name.")
 
 
+@contextmanager
+def usb(device):
+    from serial import Serial
+
+    with Serial(None, 115200, timeout=0.25, write_timeout=2) as port:
+        port.dtr = port.rts = False
+        port.port = device
+        port.open()
+        port.write(b"\n")
+        time.sleep(0.25)
+        port.reset_input_buffer()
+        yield port
+
+
 def exchange(port, line, expected):
     command = line.encode("ascii") + b"\n"
     if port.write(command) != len(command):
@@ -84,14 +103,28 @@ def exchange(port, line, expected):
     deadline = time.monotonic() + 3
     while time.monotonic() < deadline:
         reply = port.read_until(b"\n", 512).rstrip(b"\r\n")
-        if reply == expected:
+        if isinstance(expected, re.Pattern):
+            if match := expected.fullmatch(reply):
+                return match.groups()
+        elif reply == expected:
             return
         # ESP-IDF also prints informational logs prefixed with "I (milliseconds)".
-        if reply == b"I BUSY":
-            raise ValueError("Badge busy. Retry when Q&A and discovery have finished.")
-        if reply.startswith(b"I ") and not reply.startswith(b"I ("):
+        if reply in (b"I BUSY", b"A BUSY"):
+            raise BadgeBlocked("Badge busy. Finish or cancel pending questions and wait for discovery to end.")
+        if reply == b"A PANEL":
+            raise BadgeBlocked("Panel failed to clear. Quarantine this badge and retry after repair.")
+        if reply == b"A LOCKED":
+            raise BadgeBlocked("Check the enrolled image and physical board. Hardware identity unavailable.")
+        if reply.startswith((b"I ", b"A ")) and not reply.startswith(b"I ("):
             raise ValueError("Unexpected badge state or transfer rejected")
     raise TimeoutError("No confirmation from badge")
+
+
+def send_rows(port, pixels):
+    stride = WIDTH // 2
+    for row in range(HEIGHT):
+        data = pixels[row * stride:(row + 1) * stride]
+        exchange(port, f"I ROW {row:02x} {data.hex()}", b"I OK ROW")
 
 
 def show(port, pixels, expires, *, now=time.time):
@@ -103,10 +136,7 @@ def show(port, pixels, expires, *, now=time.time):
         raise ValueError("Assignment expires too soon")
     exchange(port, f"I BEGIN {seconds:08x}", b"I OK BEGIN")
     try:
-        stride = WIDTH // 2
-        for row in range(HEIGHT):
-            data = pixels[row * stride:(row + 1) * stride]
-            exchange(port, f"I ROW {row:02x} {data.hex()}", b"I OK ROW")
+        send_rows(port, pixels)
         checksum = crc32(seconds.to_bytes(4, "big") + pixels)
         exchange(port, f"I SHOW {checksum:08x}", b"I OK SHOW")
         exchange(port, "I STATUS", b"I ACTIVE")
@@ -125,8 +155,6 @@ def clear(port):
 
 
 def main():
-    from serial import Serial
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -144,13 +172,7 @@ def main():
                 name, expires = checked_name(client, args.event, args.assignment, args.device,
                                              os.environ["EDITH_OPERATOR_TOKEN"], os.environ["EDITH_VENUE_PUBLIC_KEY"])
             pixels = render(name, args.font)
-        with Serial(None, 115200, timeout=0.25, write_timeout=2) as port:
-            port.dtr = port.rts = False
-            port.port = args.port
-            port.open()
-            port.write(b"\n")
-            time.sleep(0.25)
-            port.reset_input_buffer()
+        with usb(args.port) as port:
             if args.command == "show":
                 show(port, pixels, expires)
                 print("Name display confirmed.")

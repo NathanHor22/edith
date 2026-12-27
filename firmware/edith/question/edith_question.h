@@ -13,6 +13,7 @@ void edith_question_buttons(bool plus_down, bool minus_down);
 /* Complete ASCII line, excluding newline. Returns false for non-Q commands. */
 bool edith_question_usb_line(const char *line);
 bool edith_question_checking(void);
+bool edith_question_clear_idle(void);
 edith_question_view_t edith_question_view(void);
 /* Only after drawing the recording indicator and position prompt to the live LCD. */
 void edith_question_visible(uint32_t generation);

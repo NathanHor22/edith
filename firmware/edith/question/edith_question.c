@@ -30,7 +30,7 @@ static struct {
     unsigned started_ms;
     export_mode_t export_requested;
     size_t request_offset, sent_through;
-    bool exporting, exported;
+    bool exporting, exported, capturing;
     char checking[SESSION_LEN + 1];
 } bench;
 
@@ -305,12 +305,16 @@ static void worker(void *arg)
         export_mode_t mode = bench.export_requested;
         size_t first = bench.request_offset;
         bench.exporting = mode != NONE;
+        bench.capturing = state == EDITH_QUESTION_RECORDING;
         bench.export_requested = NONE;
         xSemaphoreGive(bench.lock);
 
-        if (state == EDITH_QUESTION_RECORDING)
+        if (state == EDITH_QUESTION_RECORDING) {
             capture(generation);
-        else if (mode != NONE) {
+            xSemaphoreTake(bench.lock, portMAX_DELAY);
+            bench.capturing = false;
+            xSemaphoreGive(bench.lock);
+        } else if (mode != NONE) {
             export_clip(generation, mode, first);
             xSemaphoreTake(bench.lock, portMAX_DELAY);
             bench.exporting = false;
@@ -318,6 +322,25 @@ static void worker(void *arg)
         }
         vTaskDelay(pdMS_TO_TICKS(10) + 1);
     }
+}
+
+bool edith_question_clear_idle(void)
+{
+    if (!bench.lock) return true;
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    bool idle = bench.policy.state == EDITH_QUESTION_IDLE && !bench.clip && !bench.capturing &&
+                !bench.exporting && !bench.export_requested && !bench.checking[0];
+    if (idle) {
+        secure_clear(bench.session, sizeof bench.session);
+        secure_clear(bench.hash, sizeof bench.hash);
+        secure_clear(bench.id, sizeof bench.id);
+        secure_clear(bench.checking, sizeof bench.checking);
+        bench.started_ms = 0;
+        bench.request_offset = bench.sent_through = 0;
+        bench.exported = false;
+    }
+    xSemaphoreGive(bench.lock);
+    return idle;
 }
 
 esp_err_t edith_question_init(i2c_master_bus_handle_t bus, FILE *usb_out)

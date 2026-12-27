@@ -62,6 +62,18 @@ bool venue_live_init(void) {
     return false;
 }
 
+bool venue_live_clear_idle(void) {
+    if (!state_lock) return true;
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    bool idle = !in_flight;
+    if (idle) {
+        esp_timer_stop(expiry_timer);
+        venue_erase(&state, sizeof state);
+    }
+    xSemaphoreGive(state_lock);
+    return idle;
+}
+
 bool venue_live_usb_line(const char *line, size_t length, FILE *out) {
     if (!line || !length || line[0] != 'V' || (length > 1 && line[1] != ' '))
         return false;

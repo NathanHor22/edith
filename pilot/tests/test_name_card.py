@@ -77,7 +77,7 @@ def test_frame_order_time_bound_and_reuse():
 
 def test_never_echo_usb_diagnostics():
     port = Mock()
-    port.write.return_value = len(b"I CLEAR\n")
+    port.write.side_effect = len
     port.read_until.side_effect = [b"unrelated private diagnostics\n", b"I ERR private diagnostics\n"]
     with pytest.raises(ValueError) as failure:
         exchange(port, "I CLEAR", b"I OK CLEAR")
@@ -87,6 +87,10 @@ def test_never_echo_usb_diagnostics():
     port.read_until.side_effect = [b"I BUSY\n"]
     with pytest.raises(ValueError, match="busy"):
         exchange(port, "I CLEAR", b"I OK CLEAR")
+    for status, message in [(b"A PANEL", "Quarantine"), (b"A BUSY", "pending"), (b"A LOCKED", "physical")]:
+        port.read_until.side_effect = [status + b"\n"]
+        with pytest.raises(ValueError, match=message):
+            exchange(port, "A WIPE", b"A WIPED")
 
 
 @pytest.mark.parametrize("unplug", [False, True])

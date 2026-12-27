@@ -7,6 +7,7 @@
 
 /* Call once on the owning application task before accepting USB input. */
 bool venue_live_init(void);
+bool venue_live_clear_idle(void);
 bool venue_live_ready(const char *session, uint64_t required_ms);
 
 /*

@@ -107,6 +107,13 @@ static void host(void *arg) {
 
 bool radio_active(void) { return atomic_load(&running); }
 
+bool radio_clear_idle(void) {
+    if (radio_active()) return false;
+    memset(alias, 0, sizeof alias);
+    memset(peers, 0, sizeof peers);
+    return true;
+}
+
 void radio_find(uint32_t now) {
     if (radio_active()) return;
     memset(peers, 0, sizeof peers);

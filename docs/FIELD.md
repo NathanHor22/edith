@@ -13,7 +13,7 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Storage | Host journal survived 576 simulated interruptions over 64 write boundaries. Missing-card probes left the device usable. | Physical card write, reboot, power loss, protected meeting storage and audio recovery |
 | Discovery | The laptop read the correct GATT alias in two successive discovery windows on one badge. Aliases changed and BLE stopped. | Authenticated badge-to-badge connection and safe assignment key provisioning |
 | Meetings | Portable C peers exercised timing ambiguity, two approvals, reboot, signed receipt replay, changed signatures and undo against FastAPI. | Real BLE transport, wearer confirmation, undo after restart, and a policy for the current 21-encounter limit |
-| Check-in and contact email | Four synthetic guests, two agreed contacts, one cancelled pair, returns, replay, two consent-filtered CSVs and two messages in isolated Miniflare inboxes | Physical package install, device wipe, live provider configuration and retention enforcement |
+| Check-in and contact email | Four synthetic guests, two agreed contacts, one cancelled pair, returns, replay, two consent-filtered CSVs and two messages in isolated Miniflare inboxes | Provisioning contact exchange keys, live provider configuration and retention enforcement |
 | Matching | Offline ranking ran with 500 synthetic attendees. OpenAI and ticketing adapters used fixtures. | Human usefulness, event-specific strategy review, opt-in provider checks and delivery to each badge |
 | Q&A | On compact firmware 0.24.2 one spoken question reached the local FastAPI test venue over USB with zero block retries. The badge confirmed receipt. Two local Faster-Whisper models transcribed the same recording. Separately the C client recovered a lost response in simulation. Repeated moderator approval produced one dashboard entry. | Transcript fidelity, end-to-end venue Wi-Fi with real TLS, on-device Opus and persistent clips, noisy-room accuracy |
 | Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use, Kube32 worker and OTA rollback on a canary |
@@ -47,7 +47,18 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Storage and restart | Test the receipt journal on an expendable card, then implement protected pending audio. Interrupt power and recover the correct clip and submission ID. | Card probe timed out. Current audio is volatile. The receipt journal has no audio storage. |
 | Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Session control still uses USB. The provisioned HTTPS path needs real association, TLS and reconnection tests. |
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
-| Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 032 confirmed two synthetic names on one badge through the USB display protocol. Device credentials, return and verified wipe remain open. |
+| Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 033 passed for the compact badge's RAM-only attendee state. Test real meeting reconciliation and protected storage before enabling either on hardware. |
+
+**Batch 033.** One enrolled 0.33.1 badge accepted two synthetic check-ins in the same
+event. The first took 1.91 s from the desk issue command through verified readback.
+The badge refused changed pixels, a stale grant and an unsigned clear. A lost wipe
+reply left the venue slot occupied. A fresh attempt invalidated the old proof and
+allowed the next guest to check in. A stale return could not clear that guest. The
+venue accepted a verified return after revocation. A separate reboot of the assigned
+badge and restart of the venue left the screen empty and the slot occupied. The same
+unit completed a new return and check-in after recovery. The observer resumed after
+both tests. This measures application behaviour on one development board. It gives
+no assurance against physical flash extraction.
 
 **Batch 032.** The laptop verified two signed assignments in separate test databases.
 The same compact badge acknowledged drawing a Latin name and a Chinese name in 1.75 s

@@ -6,22 +6,56 @@ active -> returned. A device becomes reusable only after a verified (or explicit
 
 from __future__ import annotations
 
+import re
 import secrets
 import sqlite3
 from typing import Any
 
 from .context import AppContext
 from .errors import ApiError
+from .schemas import BadgeChallenge
 from .security import (
     SHARE_FIELDS,
     device_token,
     hash_token,
+    mac_hex,
     receipt_key,
+    unit_key,
     verify_mac,
     wipe_message,
 )
 
 PACKAGE_VERSION = 1
+
+
+def authorize_badge(conn: sqlite3.Connection, ctx: AppContext, event_id: str, assignment_id: str,
+                    request: BadgeChallenge) -> dict[str, Any]:
+    """Verify the actual board before authorizing this one display or wipe transaction."""
+    a = get_assignment(conn, event_id, assignment_id)
+    device = a["device_id"]
+    if not re.fullmatch(r"ed33-[0-9a-f]{24}", device):
+        raise ApiError(409, "not_enrolled", "use an enrolled compact badge")
+    key = unit_key(ctx.settings.master_secret, device)
+    proof = "\n".join(("edith-id-v1", device, assignment_id, request.challenge, request.nonce, request.state))
+    if not verify_mac(key, proof.encode(), request.proof):
+        raise ApiError(403, "wrong_badge", "connected badge could not be verified")
+    if request.action == "inspect":
+        return {"device_id": device, "state": request.state, "status": a["status"]}
+    if a["status"] == "returned":
+        raise ApiError(409, "already_returned", "assignment was already returned")
+    if request.action == "wipe":
+        operation = "return-" + secrets.token_hex(16)
+        conn.execute("UPDATE assignments SET return_operation = ?, return_deadline = ? WHERE assignment_id = ?",
+                     (operation, ctx.now() + 60, assignment_id))
+        message = "\n".join(("edith-clear-v1", request.nonce, event_id, assignment_id, operation))
+        return {"grant": mac_hex(key, message.encode()), "operation_id": operation}
+    # Reserve the entire board challenge lifetime so a delayed request cannot extend the lease.
+    seconds = min(86400, int(a["credential_expires_at"] - ctx.now()) - 10)
+    if (a["status"] != "active" or a["return_operation"] or seconds < 12 or
+            request.state != "empty" or not request.pixels_sha256):
+        raise ApiError(409, "cannot_issue", "check badge state, assignment and expiry")
+    message = "\n".join(("edith-show-v1", request.nonce, assignment_id, str(seconds), request.pixels_sha256))
+    return {"seconds": seconds, "grant": mac_hex(key, message.encode())}
 
 
 def get_assignment(conn: sqlite3.Connection, event_id: str, assignment_id: str) -> sqlite3.Row:
@@ -38,6 +72,8 @@ def assign(
     conn: sqlite3.Connection, ctx: AppContext, event_id: str, registrant_id: str, device_id: str
 ) -> str:
     """Caller owns the transaction. Returns the new assignment_id."""
+    if device_id.startswith("ed33-") and not re.fullmatch(r"ed33-[0-9a-f]{24}", device_id):
+        raise ApiError(422, "bad_hardware_id", "expected the enrolled unit ID")
     now = ctx.now()
     registrant = conn.execute(
         "SELECT status, consent_version FROM registrants WHERE event_id = ? AND registrant_id = ?",
@@ -185,10 +221,16 @@ def return_device(
             )
         )
     missing = [rid for rid in wanted if rid not in stored]
-    key = receipt_key(ctx.settings.master_secret, event_id, assignment_id, a["device_id"])
+    physical = a["device_id"].startswith("ed33-")
+    key = (unit_key(ctx.settings.master_secret, a["device_id"]) if physical else
+           receipt_key(ctx.settings.master_secret, event_id, assignment_id, a["device_id"]))
     wipe_ok = wipe_proof is not None and verify_mac(
         key, wipe_message(event_id, assignment_id, a["device_id"], operation_id), wipe_proof
     )
+    if physical and force_reason is not None:
+        raise ApiError(409, "physical_return_required", "enrolled badges require a verified return")
+    if physical and (operation_id != a["return_operation"] or ctx.now() >= a["return_deadline"]):
+        raise ApiError(422, "stale_wipe", "request a fresh return at the desk")
     if force_reason is None:
         if missing:
             raise ApiError(
@@ -202,7 +244,8 @@ def return_device(
 
     now = ctx.now()
     conn.execute(
-        "UPDATE assignments SET status = 'returned', returned_at = ?, return_forced_reason = ?"
+        "UPDATE assignments SET status = 'returned', returned_at = ?, return_forced_reason = ?,"
+        " return_operation = NULL, return_deadline = NULL"
         " WHERE assignment_id = ?",
         (now, force_reason, assignment_id),
     )

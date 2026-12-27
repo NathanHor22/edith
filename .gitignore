@@ -8,3 +8,5 @@ node_modules/
 dist/
 private/
 /firmware/build/
+edith_unit.h
+*.dpapi

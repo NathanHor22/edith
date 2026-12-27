@@ -46,7 +46,68 @@ and replay, expiry, revocation during an upload, and refusal of stale
 credentials after verified return. It uses temporary state and synthetic WAV
 bytes. Local transcription is a separate [voice worker](../voice/README.md#local-transcription).
 
+## Enrolled badges
+
+Batch 033 uses one trusted USB desk and synthetic guests. Keep the board, cable and
+laptop under staff control. The desk verifies the signed guest record and renders the
+name. The badge verifies the venue's permission to show those pixels. Staff still
+check who receives the badge. USB carries readable name pixels and this development
+board stores the unit key in unencrypted flash.
+
+### Enroll once per unit
+
+On the private build machine, set `EDITH_VENUE_SECRET` to the venue's existing master
+(at least 32 random bytes encoded as hex). Set `EDITH_UNIT_DIR` to a new private
+directory outside the checkout. From the repo root, select the native ESP32-S3 USB port.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.enroll --port COM_NUMBER
+```
+
+Record the printed `ed33-` device ID for check-in. Keep `edith_unit.h`, binaries,
+debug files and backups private. Leave `EDITH_UNIT_DIR` set before configuring a
+[fresh firmware build](../firmware/edith/README.md#build) in a separate build directory
+for this unit. Install it only on the matching board. A clean build without the
+variable supports the display demo below. Keep the venue master across restarts.
+Changing it requires re-enrollment, so reconcile all outstanding assignments first.
+
+### Issue and return
+
+1. Close any serial monitor or battery observer. Use the enrolled device ID in
+   `POST /venue/v1/events/{event}/assignments` from step 1 above. Keep the returned
+   `package.assignment_id` until the badge is back.
+2. Set `EDITH_OPERATOR_TOKEN` for the event. Pin `EDITH_VENUE_PUBLIC_KEY` independently
+   during trusted setup using `public_key` from `GET /venue/v1/trust-anchor`.
+3. Run `issue` with a local font covering the name. Check the display before handoff.
+   Provision venue Wi-Fi **after** issue. Both issue and return clear prior Wi-Fi state.
+4. At collection run `return` for that same assignment. Use `inspect` if interrupted.
+   Reuse the badge only when the venue reports **returned** and the badge reports **empty**.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.badge --port COM_NUMBER --event EVENT --assignment ASSIGNMENT_ID issue --font PATH_TO_FONT
+uv --project pilot run --locked --extra card python -m pilot.badge --port COM_NUMBER --event EVENT --assignment ASSIGNMENT_ID inspect
+uv --project pilot run --locked --extra card python -m pilot.badge --port COM_NUMBER --event EVENT --assignment ASSIGNMENT_ID return
+```
+
+Expiry and reboot leave the venue assignment in place. Retry a lost return with the
+same assignment to obtain a fresh receipt or confirm an earlier success. For `A BUSY`,
+finish or cancel pending questions and wait for discovery to end. For `A LOCKED`,
+verify that this board has its own enrolled image. For `A PANEL`, quarantine the
+badge, revoke the assignment if the guest needs a replacement, then repair the
+display and retry the return. There is no forced return for enrolled badges.
+
+To repeat the bench trial, use an idle, empty, dedicated test unit with its matching
+venue secret. Set `EDITH_TEST_PORT`, `EDITH_TEST_FONT` (a Latin font) and
+`EDITH_BADGE_TRIAL=synthetic-only` for this run. It issues and clears two test names
+using a temporary database.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pytest -q -s pilot/tests/test_physical_badge.py
+```
+
 ## Name card
+
+This display-only demo is for unenrolled firmware. Enrolled units reject these commands.
 
 Use a synthetic assignment from step 1 and a trusted check-in laptop. Match the physical
 badge label and USB port to the device ID at the desk. The software cannot verify this

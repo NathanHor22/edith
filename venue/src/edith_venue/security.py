@@ -47,6 +47,17 @@ def receipt_key(master: bytes, event_id: str, assignment_id: str, device_id: str
     return _derive(master, "edith-device-receipt-key-v1", event_id, assignment_id, device_id)
 
 
+def unit_id(factory_mac: bytes) -> str:
+    if len(factory_mac) != 6:
+        raise ValueError("Expected a six-byte factory ID")
+    return "ed33-" + sha256_hex(factory_mac)[:24]
+
+
+def unit_key(master: bytes, device_id: str) -> bytes:
+    """Per-board factory credential. Never include it in an operator response."""
+    return _derive(master, "edith-unit-v1", device_id)
+
+
 def device_token(master: bytes, event_id: str, assignment_id: str) -> str:
     """Deterministic so a provisioning retry can re-issue the same package."""
     return "edt_" + _derive(master, "edith-device-token-v1", event_id, assignment_id).hex()

@@ -12,6 +12,28 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 033 · Enrolled compact badge
+
+The [check-in desk](../../pilot/README.md#enrolled-badges) handles the signed guest package.
+The firmware checks its own factory identity and uses a separate per-unit key to
+authenticate the name bitmap, lifetime and return. It keeps attendee state in RAM.
+Enrolled firmware refuses the unsigned SHOW and CLEAR commands below.
+
+The same USB connection carries three commands. `A HELLO` takes an assignment ID
+and a fresh desk challenge. It returns a board nonce, authenticated state and proof.
+A new challenge cancels any partial card. `A SHOW` commits the staged name only
+with a valid venue grant. `A WIPE` requires an event, a fresh return operation and
+a venue grant. Grants expire on the board after ten seconds and are consumed on use.
+The firmware signs a return receipt only after clearing the name, assignment,
+in-memory question identifiers, idle BLE observations, staged and active Wi-Fi
+credentials, and redrawing Ready. Ongoing capture, delivery, discovery and pending
+questions block the handoff. A failed display stays out of service until repaired.
+
+The compact build has no persistent attendee records. The SD journal holds only
+the separate synthetic test below. The return leaves that journal, other files,
+firmware, recovery images and the per-board credential intact. Extend reconciliation
+and erasure before enabling durable attendee storage.
+
 ## Batch 032 · Name card
 
 The [operator tool](../../pilot/README.md#name-card) sends a 168 × 50 mask over trusted

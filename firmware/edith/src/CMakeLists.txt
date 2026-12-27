@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS main.c wake.c card.c name_card.c journal.c store.c power.c ../radio/radio.c
+    SRCS main.c wake.c card.c name_card.c assignment.c journal.c store.c power.c ../radio/radio.c
          ../audio/edith_audio.c ../audio/audio_policy.c
          ../question/edith_question.c ../question/question_policy.c
          ../venue_link/venue_link.c ../venue_link/venue_protocol.c
@@ -7,4 +7,14 @@ idf_component_register(
     INCLUDE_DIRS . ../radio ../audio ../question ../venue_link
     PRIV_REQUIRES esp_driver_gpio esp_driver_i2c esp_driver_spi esp_lcd esp_timer esp_app_format vfs
                   esp_driver_sdmmc sdmmc fatfs bt esp_hw_support esp_driver_i2s mbedtls
-                  esp_wifi esp_netif esp_event esp_http_client json esp_adc esp_driver_usb_serial_jtag)
+                  esp_wifi esp_netif esp_event esp_http_client json esp_adc esp_driver_usb_serial_jtag
+                  bootloader_support)
+
+if(DEFINED ENV{EDITH_UNIT_DIR})
+    file(TO_CMAKE_PATH "$ENV{EDITH_UNIT_DIR}" unit_dir)
+    if(NOT EXISTS "${unit_dir}/edith_unit.h")
+        message(FATAL_ERROR "Missing private edith_unit.h")
+    endif()
+    target_include_directories(${COMPONENT_LIB} PRIVATE "${unit_dir}")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE EDITH_ENROLLED=1)
+endif()

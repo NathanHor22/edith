@@ -150,6 +150,10 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (event_id, version)
     );
     """,
+    """
+    ALTER TABLE assignments ADD COLUMN return_operation TEXT;
+    ALTER TABLE assignments ADD COLUMN return_deadline REAL;
+    """,
 ]
 
 

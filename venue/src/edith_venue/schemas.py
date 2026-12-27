@@ -73,6 +73,15 @@ class ReturnIn(Strict):
     force_reason: Annotated[str, Field(min_length=1, max_length=200)] | None = None
 
 
+class BadgeChallenge(Strict):
+    action: Literal["show", "wipe", "inspect"]
+    challenge: Hex32
+    nonce: Hex32
+    state: Literal["empty", "bound", "expired"]
+    proof: Hex64
+    pixels_sha256: Hex64 | None = None
+
+
 class ResolveIn(Strict):
     operation_id: OperationId
     decision: Literal["release", "reject"]

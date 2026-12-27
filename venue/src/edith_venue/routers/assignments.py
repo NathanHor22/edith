@@ -12,7 +12,7 @@ from ..deps import Principal, get_conn, get_ctx, require_operator
 from ..errors import ApiError
 from ..idempotency import run_idempotent
 from ..receipts import process_batch
-from ..schemas import AssignIn, ReturnIn, RevokeIn
+from ..schemas import AssignIn, BadgeChallenge, ReturnIn, RevokeIn
 
 router = APIRouter(prefix="/v1/events/{event_id}")
 
@@ -55,6 +55,19 @@ def get_package(
 ) -> dict:
     """Re-provision an active badge (for example after a failed transfer)."""
     return svc.build_package(conn, ctx, principal.event_id, assignment_id)
+
+
+@router.post("/assignments/{assignment_id}/badge")
+def authorize_badge(
+    body: BadgeChallenge,
+    assignment_id: str = AssignmentId,
+    principal: Principal = Depends(require_operator),
+    conn: sqlite3.Connection = Depends(get_conn),
+    ctx: AppContext = Depends(get_ctx),
+) -> JSONResponse:
+    with transaction(conn):
+        result = svc.authorize_badge(conn, ctx, principal.event_id, assignment_id, body)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/assignments")

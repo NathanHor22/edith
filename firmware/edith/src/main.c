@@ -3,6 +3,7 @@
 // The display wakes on the button, a lift to view or serial 'w', and sleeps 6 s later.
 // Serial 'j' and 't' probe and exercise the microSD test journal (store.c).
 #include "card.h"
+#include "assignment.h"
 #include "power.h"
 #include "edith_question.h"
 #include "radio.h"
@@ -169,22 +170,30 @@ static bool display(bool on) {
     return true;
 }
 
+static bool redraw_card(void) {
+    if (gpio_set_level(PIN_LCD_BL, 0) != ESP_OK) return false;
+    wake_request(&wake, now_ms(), WAKE_SERIAL);
+    return display(true);
+}
+
 static void name_command(const char *line, uint32_t now) {
     static const char *const replies[] = {
         "I ERR", "I OK BEGIN", "I OK ROW", "I OK SHOW", "I OK CLEAR"
     };
     if (radio_active() || discovering || view.state != EDITH_QUESTION_IDLE ||
         edith_question_view().state != EDITH_QUESTION_IDLE || edith_question_checking()) {
-        puts("I BUSY");
+        puts(line[0] == 'A' ? "A BUSY" : "I BUSY");
+    } else if (line[0] == 'A') {
+        assignment_command(line, &name_card, redraw_card);
     } else if (!strcmp(line, "I STATUS")) {
         puts(name_card.visible ? "I ACTIVE" : name_card.lifetime_ms ? "I LOADING" : "I EMPTY");
+    } else if (!assignment_allows(line)) {
+        puts("I ERR");
     } else {
         name_result_t result = name_receive(&name_card, line, now);
         if (result == NAME_SHOW || result == NAME_CLEAR) {
             // Never acknowledge a handoff with the previous person's pixels still lit.
-            gpio_set_level(PIN_LCD_BL, 0);
-            wake_request(&wake, now, WAKE_SERIAL);
-            if (!display(true)) {
+            if (!redraw_card()) {
                 name_clear(&name_card);
                 result = NAME_ERROR;
             }
@@ -194,7 +203,7 @@ static void name_command(const char *line, uint32_t now) {
     fflush(stdout);
 }
 
-// USB I, Q and V commands are framed. An ID containing 't', 'b' or 'w' can never
+// USB A, I, Q and V commands are framed. An ID containing 't', 'b' or 'w' can never
 // dispatch a storage write, start discovery, or simulate a button press.
 static void usb_input(int c, uint32_t now) {
     static char line[224];
@@ -209,12 +218,12 @@ static void usb_input(int c, uint32_t now) {
         }
         return;
     }
-    if (used || c == 'I' || c == 'Q' || c == 'V') {
+    if (used || c == 'A' || c == 'I' || c == 'Q' || c == 'V') {
         last_byte = now;
         if (c == '\r' || c == '\n') {
-            if (used < sizeof line && (line[0] == 'I' || !radio_active())) {
+            if (used < sizeof line && (line[0] == 'I' || line[0] == 'A' || !radio_active())) {
                 line[used] = 0;
-                if (line[0] == 'I') name_command(line, now);
+                if (line[0] == 'I' || line[0] == 'A') name_command(line, now);
                 else if (line[0] == 'V') venue_live_usb_line(line, used, stdout);
                 else edith_question_usb_line(line);
             }
@@ -332,10 +341,11 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B32 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B33 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "empty card, offline. Bluetooth on demand only. Audio off");
 
+    assignment_init();
     power_init();
     lcd_ok = lcd_init() == ESP_OK;
     if (!lcd_ok) ESP_LOGE(TAG, "display init failed");
@@ -370,6 +380,7 @@ void app_main(void) {
     wake_init(&wake, now);
     for (;;) {
         now = now_ms();
+        assignment_tick(&name_card);
         if (name_expire(&name_card, now) && lit && !discovering && view.state == EDITH_QUESTION_IDLE) {
             gpio_set_level(PIN_LCD_BL, 0);
             display(true);

@@ -73,6 +73,7 @@ with the same content returns the stored result; different content returns 409
 | `POST /v1/events/{e}/assignments` `{operation_id, registrant_id, device_id}` | operator | Check in and return a signed package |
 | `GET /v1/events/{e}/assignments` | operator | Assignment log |
 | `GET /v1/events/{e}/assignments/{a}/package` | operator | Re-issue the package for an active badge |
+| `POST /v1/events/{e}/assignments/{a}/badge` | operator | Verify the physical board, inspect state or authorize display and return |
 | `POST /v1/events/{e}/assignments/{a}/revoke` `{operation_id, reason}` | operator | Lost badge, wrong person |
 | `POST /v1/events/{e}/assignments/{a}/return` | operator | Upload journal, verify wipe, free the device |
 | `POST /v1/events/{e}/receipts` `{receipts: [...]}` | operator or party device | Reconcile receipts (≤ 500), one result per record |
@@ -146,6 +147,16 @@ A receipt naming a different pair for a known encounter marks it conflicted and 
 
 ### Return
 
+For [enrolled devices](../pilot/README.md#enrolled-badges), the reserved `ed33-` prefix
+selects a per-unit key that never appears in a guest package. The desk obtains a fresh
+operation from the badge endpoint. Schema version 2 stores this operation and its
+60-second deadline. Starting a return prevents new display grants on that assignment.
+A retry replaces the prior operation. The ordinary return endpoint checks the unit's
+proof, the current operation and any declared journal entries before freeing the device.
+Forced return is unavailable on this path.
+
+Simulated badges use the existing receipt-key contract.
+
 ```json
 {"operation_id": "...", "receipts": [...], "journal_receipt_ids": ["..."],
  "wipe_proof": "<HMAC-SHA256(receipt_key, 'edith-wipe-v1\n<event>\n<assignment>\n<device>\n<operation_id>')>",
@@ -154,7 +165,8 @@ A receipt naming a different pair for a known encounter marks it conflicted and 
 
 The uploaded receipts are stored first and kept even if the return is refused. The return then
 requires every journal ID to be stored (409 `unaccounted_receipts`) and a valid wipe proof
-(422 `wipe_not_verified`). `force_reason` overrides both for a damaged badge and is recorded.
+(422 `wipe_not_verified`). Only simulated badges accept a recorded `force_reason`
+to override both checks.
 
 ### Finalise and export
 
@@ -192,8 +204,9 @@ Append schema changes to `db.MIGRATIONS`; never edit an applied migration. Injec
 ## Known limits
 
 - Jobs run when an operator calls the `run` endpoints. There is no background scheduler yet.
-- The wipe proof shows that the badge held its key when it committed to wiping. It cannot prove
-  that erasure happened. There is no challenge nonce beyond the operation ID.
+- The wipe proof authenticates a firmware report. It cannot independently establish
+  physical erasure. Enrolled boards use a nonce and server-issued operation. Simulated
+  boards use the operation ID alone.
 - Device tokens are bearer tokens over the local network. TLS and per-device pairing belong to
   the deployment and are not implemented here.
 - Receipt keys are derived from one master secret. Rotating the secret between events
