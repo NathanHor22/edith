@@ -18,7 +18,7 @@ def install_pages(app):
     @app.get("/live", include_in_schema=False)
     def live_page():
         return FileResponse(WEB / "live.html", headers={
-            "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; "
+            "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; media-src blob:; "
                                        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             "Permissions-Policy": "microphone=(), camera=()",
             "Referrer-Policy": "no-referrer",
@@ -45,7 +45,8 @@ def approved_groups(rows):
 def snapshot(db, sid, moderate):
     # One statement sees a consistent commit even during cross-process GPU writes.
     # Never read BLOBs. Keep private columns out of the projection for stage viewers.
-    columns = ", device, id, CASE WHEN state='review' THEN transcript END AS draft" if moderate else ""
+    columns = """, device, id, CASE WHEN state='review' THEN transcript END AS draft,
+                  CASE WHEN state='review' THEN alternative END AS alternative""" if moderate else ""
     rows = db.execute(f"""SELECT state, group_id, approved_text{columns} FROM questions
                           WHERE session=? ORDER BY received, device, id""", (sid,)).fetchall()
     counts = Counter(row["state"] for row in rows)
@@ -59,6 +60,8 @@ def snapshot(db, sid, moderate):
         for row in rows:
             if row["state"] == "review":
                 waiting.append({"device": row["device"], "id": row["id"], "text": row["draft"]})
+                if row["alternative"]:
+                    waiting[-1]["alternative"] = row["alternative"]
                 if len(waiting) == 20:
                     break
         data.update(transcribing=counts["queued"] + counts["working"], pending=counts["review"],

@@ -158,6 +158,9 @@ async def upload(url, staff, badges, clips, limit, *, at_close=False, last_secon
         print(f"HTTP {len(receipts)} receipts in {elapsed:.2f}s, {retries} deferrals/retries, "
               f"peak client PUTs in flight {peak}, admission cap {limit}", flush=True)
         if screen:
+            # Keep the two screens and badge WebSockets open during inference,
+            # but release the short-lived HTTP clients before a long GPU drain.
+            await asyncio.gather(*(client.aclose() for client in clients))
             while not completed.is_set():
                 await asyncio.sleep(0.1)
             await report(pages, receipts, launch_ms)
@@ -304,6 +307,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clips", type=Path, required=True)
     parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--rojak-model", type=Path, help="second local multilingual model")
     parser.add_argument("--count", type=int, default=500)
     parser.add_argument("--workers", type=int, choices=range(1, 33), default=1)
     parser.add_argument("--batch-size", type=int, choices=(1, 4, 8, 12, 16, 24, 32), default=1)
@@ -330,7 +334,8 @@ def main():
         clips, durations = zip(*encoders.map(encode, paths))
     print(f"{len(clips)} x 20s Opus, {sum(map(len, clips))} bytes, "
           f"mean source duration before padding {sum(durations)/len(durations):.2f}s", flush=True)
-    model = local_model(args.model, device=args.device, workers=args.workers, batch_size=args.batch_size)
+    model = local_model(args.model, device=args.device, workers=args.workers, batch_size=args.batch_size,
+                        rojak_path=args.rojak_model)
     with closing(model) if args.batch_size > 1 else nullcontext(), \
             tempfile.TemporaryDirectory(prefix="edith-burst-") as directory:
         if not model(clips[0]):

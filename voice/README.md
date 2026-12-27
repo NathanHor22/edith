@@ -94,6 +94,13 @@ uv --directory voice run --locked --extra local python -m edith_voice.worker --m
 
 For the tested English GPU configuration use `--device cuda --workers 24 --batch-size 16`. This shares one model across concurrent requests. It stacks independent features in a batch, preserving a separate result for each clip. Low-confidence or incomplete batches fall back to individual local decoding. Check the [500-badge rehearsal](bench/README.md) before sizing a venue.
 
+For Bahasa Malaysia, English and Mandarin in the same room, use multilingual
+weights. The GPU worker detects language separately for each question. For
+mixed speech within a sentence, the optional [Malaysian rojak trial](bench/ROJAK.md)
+adds a second local model and editable alternatives. This costs extra GPU time.
+The private moderator view can replay the original with **Listen**. Use headphones.
+Automatic drafts can omit or translate words even when a model returns fluent text.
+
 ## Redis and Upstash
 
 Install the `redis` extra on both venue processes. Set `EDITH_REDIS_URL` via the venue secret store and set a short unique `EDITH_REDIS_PREFIX` per deployment. The [Upstash Redis client](https://upstash.com/docs/redis/howto/connect-client) uses a TLS `rediss://` URL. Only loopback can use plaintext. Keep the URL out of shell history and logs.

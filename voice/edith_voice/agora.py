@@ -23,6 +23,7 @@ from .agora_token import build_rtc_publisher_token
 from .api import validate_wav
 from .hosted import _normalized_wav
 from .opus import validate_opus
+from .rojak import Drafts
 
 log = logging.getLogger(__name__)
 PUBLISHER = 20001
@@ -220,7 +221,7 @@ class AgoraTranscriber:
         except Exception:
             # Do not log provider errors, which may contain private data.
             text = None
-        if isinstance(text, str) and text.strip():
+        if isinstance(text, Drafts) or (isinstance(text, str) and text.strip()):
             self._status.provider = "Local Whisper"
             return text
         # Resolve credentials only when needed. Bad configuration or an outage

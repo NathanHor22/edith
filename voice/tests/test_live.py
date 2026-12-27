@@ -1,10 +1,12 @@
 """Exercise the real streaming transport and a separate worker connection."""
 import asyncio
+import io
 import json
 import os
 import socket
 import sys
 import time
+import wave
 from contextlib import closing
 from threading import Thread
 
@@ -15,6 +17,7 @@ from fastapi import HTTPException
 
 from edith_voice import VoiceStore, create_app
 from edith_voice.live import snapshot
+from edith_voice.rojak import RojakWhisper
 from edith_voice.worker import work_one
 from edith_voice.writes import BadgeWrites
 
@@ -196,16 +199,31 @@ def test_browser_publication_and_reconnect(venue, tmp_path):
         expect(stage.locator("#display")).to_be_visible()
         enqueue(worker, sid, 2)
         expect(stage.locator("#received")).to_have_text("2")
-        assert work_one(worker, lambda _: "A private draft")
+        data = io.BytesIO()
+        with wave.open(data, "wb") as wav:
+            wav.setparams((1, 2, 16000, 0, "NONE", ""))
+            wav.writeframes(bytes(96000))
+        with worker.transaction(write=True) as db:
+            db.execute("UPDATE questions SET audio=?", (data.getvalue(),))
+        rojak = RojakWhisper(lambda _: "A private reading", lambda _: "这个系统 boleh offline tak?")
+        assert work_one(worker, rojak)
         editor = staff.locator("textarea").first
-        expect(editor).to_have_value("A private draft")
-        text = "How do we keep badges working when the internet goes down?"
+        expect(editor).to_have_value("这个系统 boleh offline tak?")
+        staff.get_by_text("Swap drafts", exact=True).click()
+        expect(editor).to_have_value("A private reading")
+        expect(staff.locator(".alternative p")).to_have_text("这个系统 boleh offline tak?")
+        with staff.expect_response(lambda response: response.url.endswith("/audio")) as response:
+            staff.get_by_text("Listen", exact=True).click()
+        assert response.value.ok
+        staff.wait_for_function("document.querySelector('.listen').textContent === 'Stop'")
+        staff.get_by_text("Stop", exact=True).click()
+        text = "Kalau Wi-Fi down, 这个系统 still boleh sync tak?"
         editor.fill(text)
         assert work_one(worker, lambda _: "Another private draft")
         expect(staff.locator("#pending")).to_have_text("2")
         expect(editor).to_have_value(text)
         staff.screenshot(path=tmp_path / "staff.png")
-        assert "private" not in stage.inner_text("body")
+        assert "private" not in stage.inner_text("body") and "这个系统" not in stage.inner_text("body")
         staff.get_by_text("Publish", exact=True).first.click()
         expect(stage.locator(".question span")).to_have_text(text)
         expect(staff.locator("#pending")).to_have_text("1")

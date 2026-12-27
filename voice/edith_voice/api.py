@@ -284,7 +284,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
         authenticate_staff(authorization, event)
         with store.transaction() as db:
             return [dict(row) for row in db.execute("""
-                SELECT q.session,q.device,q.id,q.state,q.transcript,q.approved_text,q.group_id,q.received,
+                SELECT q.session,q.device,q.id,q.state,q.transcript,q.alternative,q.approved_text,q.group_id,q.received,
                        q.audio IS NOT NULL AS has_audio
                 FROM questions q JOIN sessions s ON s.id=q.session WHERE s.event=?
                 ORDER BY q.received,q.session,q.device,q.id

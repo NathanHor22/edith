@@ -1,4 +1,4 @@
-"""Optional batched GPU decoding for the single-language, 20-second venue model."""
+"""Optional batched GPU decoding of independent 20-second questions."""
 import io
 import time
 from concurrent.futures import Future
@@ -69,12 +69,14 @@ class BatchedWhisper:
         from faster_whisper.tokenizer import Tokenizer
 
         self.local = local
-        if local.model.model.is_multilingual:
-            raise ValueError("use an English-only model or disable cross-question batching")
+        multilingual = local.model.model.is_multilingual
+        self.multilingual = multilingual
         self.pipeline = BatchedInferencePipeline(local.model)
-        self.tokenizer = Tokenizer(local.model.hf_tokenizer, False, task="transcribe", language="en")
-        # Keep the installed Faster-Whisper beam and suppression settings.
+        self.tokenizer = Tokenizer(local.model.hf_tokenizer, multilingual, task="transcribe", language="en")
+        # The initial token supplies the prompt shape. Faster-Whisper replaces
+        # the language token independently for each item before generation.
         _, info = self.pipeline.transcribe(np.zeros(16000, dtype=np.float32), language="en",
+                                           task="transcribe", multilingual=multilingual,
                                            vad_filter=False, without_timestamps=True)
         self.options = info.transcription_options
         self.decoder = BatchDecoder(self._decode, size)

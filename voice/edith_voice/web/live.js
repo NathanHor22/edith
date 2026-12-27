@@ -5,6 +5,41 @@ const fields = ["received", "published", "pending", "transcribing"];
 const drafts = new Map();
 let current;
 let opening;
+let playback;
+
+function stopAudio() {
+  if (!playback) return;
+  playback.audio.pause();
+  if (playback.source) URL.revokeObjectURL(playback.source);
+  playback.button.textContent = "Listen";
+  playback = null;
+}
+
+async function listen(session, item, element, button) {
+  const same = playback?.element === element;
+  stopAudio();
+  if (same) return;
+  message();
+  const audio = new Audio();
+  const request = playback = {audio, element, button};
+  button.textContent = "Stop";
+  try {
+    const url = "v1/sessions/" + session.id + "/questions/" + encodeURIComponent(item.device) +
+                "/" + encodeURIComponent(item.id) + "/audio";
+    const response = await fetch(url, requestOptions(session));
+    if (!response.ok) throw new Error();
+    const blob = await response.blob();
+    if (playback !== request) return;
+    request.source = URL.createObjectURL(blob);
+    audio.src = request.source;
+    audio.onended = () => { if (playback === request) stopAudio(); };
+    await audio.play();
+  } catch {
+    if (playback !== request) return;
+    stopAudio();
+    message("Audio unavailable. Check the original before publishing.");
+  }
+}
 
 function message(text = "") {
   $("error").textContent = text;
@@ -28,6 +63,7 @@ function setMode() {
 }
 
 function leave() {
+  stopAudio();
   if (current) current.abort.abort();
   current = null;
   drafts.clear();
@@ -69,10 +105,22 @@ function buildDraft(session, item) {
   const element = $("draft").content.firstElementChild.cloneNode(true);
   const editor = element.querySelector("textarea");
   editor.value = item.text;
+  if (item.alternative) {
+    const alternative = element.querySelector(".alternative");
+    alternative.hidden = false;
+    const copy = alternative.querySelector("p");
+    copy.textContent = item.alternative;
+    alternative.querySelector(".swap").addEventListener("click", () => {
+      [editor.value, copy.textContent] = [copy.textContent, editor.value];
+    });
+  }
+  const button = element.querySelector(".listen");
+  button.addEventListener("click", () => listen(session, item, element, button));
   let last;
   element.addEventListener("click", async event => {
     const decision = event.target.dataset.decision;
     if (!decision || session !== current) return;
+    if (playback?.element === element) stopAudio();
     const text = editor.value.trim();
     if (decision === "approve" && !text) {
       editor.focus();
@@ -106,6 +154,7 @@ function showDrafts(session, queue) {
   for (const item of queue) active.add(key(item));
   for (const [id, element] of drafts) {
     if (active.has(id)) continue;
+    if (playback?.element === element) stopAudio();
     element.remove();
     drafts.delete(id);
   }

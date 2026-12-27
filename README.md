@@ -16,6 +16,7 @@ question reached local moderation from the physical badge over USB.
 **One badge first.** Run the [USB check and local voice trial](firmware/edith/question/README.md#one-badge-voice-check).
 Local Whisper goes first. [Agora fallback](voice/AGORA.md) requires event opt-in.
 The [live dashboard](voice/README.md#live-dashboard) separates private moderation from the projector.
+The [rojak trial](voice/bench/ROJAK.md) checks Malay, English and Mandarin switches.
 The [500-badge rehearsal](voice/bench/README.md) covers admission, sharding, Upstash and GPU decoding.
 See the [microphone policy](firmware/edith/audio/README.md) and [battery trials](firmware/edith/power/README.md)
 for bench diagnostics and limits.

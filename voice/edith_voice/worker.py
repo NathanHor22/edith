@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import Event
 
 from .store import SHARDS, VoiceStore
+from .rojak import Drafts, RojakWhisper
 from .dispatch import mirror_pending as mirror_pending  # keep the original operator import
 
 
@@ -19,6 +20,7 @@ class LocalWhisper:
         precision = compute_type or ("float16" if device == "cuda" else "int8")
         self.model = WhisperModel(str(model_directory), device=device, compute_type=precision,
                                   num_workers=workers, local_files_only=True)
+        self.multilingual = self.model.model.is_multilingual
         # Decode a short silent clip to initialize the local model before serving.
         import wave
         sample = io.BytesIO()
@@ -32,7 +34,23 @@ class LocalWhisper:
         return " ".join(segment.text.strip() for segment in segments).strip()
 
 
-def local_model(path, *, device, workers, batch_size):
+def local_model(path, *, device, workers, batch_size, rojak_path=None):
+    if rojak_path:
+        if Path(path).resolve() == Path(rojak_path).resolve():
+            raise ValueError("use two distinct multilingual models for rojak")
+        loaded = []
+        try:
+            for directory in (path, rojak_path):
+                model = local_model(directory, device=device, workers=workers, batch_size=batch_size)
+                loaded.append(model)
+                if not model.multilingual:
+                    raise ValueError("rojak requires two multilingual models")
+            return RojakWhisper(*loaded)
+        except Exception:
+            for model in loaded:
+                if hasattr(model, "close"):
+                    model.close()
+            raise
     if batch_size == 1:
         if not 1 <= workers <= 8:
             raise ValueError("use one to eight independent model workers")
@@ -68,23 +86,27 @@ def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, ma
         db.execute("""UPDATE questions SET state='working',work_token=?,work_until=?,
                       attempts=attempts+1 WHERE session=? AND device=? AND id=?""",
                    (token, now + work_timeout, *key))
+    alternative = None
     try:
         event = item["event"]
         if hosted is not None and hosted.allows(event):
             text = hosted(event, audio)
         else:
             text = transcribe(audio)
+        if isinstance(text, Drafts):
+            alternative = text.alternative[:4000] if text.alternative else None
+            text = text.text
         if not isinstance(text, str) or not text.strip():
             raise ValueError("no words returned")
         transcript = text.strip()[:4000]
         state = "review"
     except Exception:
-        transcript = None
+        transcript = alternative = None
         state = "failed" if item["attempts"] + 1 >= max_attempts else "queued"
     with store.transaction(write=True) as db:
-        db.execute("""UPDATE questions SET state=?,transcript=?,work_token=NULL,work_until=NULL
+        db.execute("""UPDATE questions SET state=?,transcript=?,alternative=?,work_token=NULL,work_until=NULL
                       WHERE session=? AND device=? AND id=? AND work_token=?""",
-                   (state, transcript, *key, token))
+                   (state, transcript, alternative, *key, token))
     return True
 
 
@@ -132,10 +154,14 @@ def run_worker():
     online.add_argument("--hosted-event", action="append", default=[])
     online.add_argument("--agora-event", action="append", default=[],
                         help="allow Agora fallback if Whisper fails for this event")
+    parser.add_argument("--rojak-model", help="second local multilingual model for mixed-language review")
     parser.add_argument("--hosted-model", default="whisper-1")
     args = parser.parse_args()
+    if args.rojak_model and args.hosted_event:
+        parser.error("hosted-first transcription bypasses the local rojak models")
     try:
-        local = local_model(args.model, device=args.device, workers=args.workers, batch_size=args.batch_size)
+        local = local_model(args.model, device=args.device, workers=args.workers, batch_size=args.batch_size,
+                            rojak_path=args.rojak_model)
     except ValueError as error:
         parser.error(str(error))
     hosted = None

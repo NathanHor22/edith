@@ -67,7 +67,13 @@
   <template id="draft">
     <div class="draft">
       <textarea aria-label="Question to publish" rows="3" maxlength="4000" required></textarea>
-      <div class="actions"><button data-decision="reject" class="plain">Dismiss</button>
+      <div class="alternative" hidden>
+        <span>Second reading</span>
+        <p></p>
+        <button class="swap plain">Swap drafts</button>
+      </div>
+      <div class="actions"><button class="listen plain">Listen</button>
+      <button data-decision="reject" class="plain">Dismiss</button>
       <button data-decision="approve">Publish</button></div>
     </div>
   </template>

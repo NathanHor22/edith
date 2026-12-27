@@ -44,7 +44,7 @@ class VoiceStore:
                     digest TEXT NOT NULL, audio BLOB, received REAL NOT NULL,
                     shard INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'queued',
                     work_token TEXT, work_until REAL, attempts INTEGER NOT NULL DEFAULT 0,
-                    transcript TEXT, approved_text TEXT, group_id TEXT,
+                    transcript TEXT, approved_text TEXT, group_id TEXT, alternative TEXT,
                     PRIMARY KEY(session, device, id)
                 );
                 CREATE INDEX IF NOT EXISTS queue ON questions(shard, state, received);
@@ -52,6 +52,9 @@ class VoiceStore:
                     event TEXT, operation TEXT, body TEXT, PRIMARY KEY(event, operation)
                 );
             """)
+        with self.transaction(write=True) as db:
+            if not any(row["name"] == "alternative" for row in db.execute("PRAGMA table_info(questions)")):
+                db.execute("ALTER TABLE questions ADD COLUMN alternative TEXT")
 
     @contextmanager
     def transaction(self, *, write=False):

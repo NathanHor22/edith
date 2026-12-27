@@ -146,6 +146,9 @@ took 1,007 ms. The 95th percentile time from receipt to a transcript was 40.16 s
 Faster intake can leave more recordings waiting for one GPU. This test measured
 one publish action per run, with no human decision time.
 
+See [the rojak trial](ROJAK.md) for the separate multilingual test. The figures
+above all use English-only weights.
+
 ## Release limits
 
 The test checks ownership, count and latency. It does not score word accuracy,
