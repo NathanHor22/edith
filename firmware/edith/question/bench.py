@@ -113,7 +113,7 @@ class BenchBridge:
             if frame[:2] == ["Q", "ERROR"]:
                 raise BenchError("Badge refused bench command")
 
-    def _keys(self):
+    def key_status(self):
         self._command("k")
         line = bytearray()
         until = self.monotonic() + 2
@@ -132,18 +132,47 @@ class BenchBridge:
     def wait_for_minus(self, timeout=300):
         """Arm nothing until a fresh MINUS press is released on an idle badge."""
         end = self.monotonic() + timeout
-        initial = previous = self._keys()
+        initial = previous = self.key_status()
         if initial[4] != 0:
             raise BenchError("Badge is already in a question window")
         while self.monotonic() < end:
             self.pause(0.35)
-            current = self._keys()
+            current = self.key_status()
             if current[4] != 0 or current[0] < previous[0] or current[1] < previous[1]:
                 raise BenchError("Badge restarted or left idle during key check")
             if current[1] > initial[1] and current[2:4] == (0, 0) and self.monotonic() < end:
                 return
             previous = current
         raise BenchError("No fresh MINUS press, no question window opened")
+
+    def wait_for_clip(self, timeout=60, report=print):
+        """Watch the physical state on 0.23.x. No USB command can start recording."""
+        end = self.monotonic() + timeout
+        previous = None
+        while self.monotonic() < end:
+            state = self.key_status()[4]
+            if state == 5:  # EDITH_QUESTION_WAITING
+                return
+            if state == 0:
+                raise BenchError("Question window closed without a clip")
+            if state == 7:
+                raise BenchError("Question cancelled on badge")
+            if state == 8:
+                raise BenchError("Badge reported a capture failure")
+            if state not in (1, 2, 3, 4):
+                raise BenchError("Unexpected badge state during capture")
+            if state != previous and state == 4:
+                report("Too quiet. Press PLUS to retry within this window.")
+            if state != previous and state == 3:
+                report("Recording. Pause after the question or press MINUS to cancel.")
+            previous = state
+            self.pause(0.2)
+        raise BenchError("Timed out waiting for a question")
+
+    def disarm(self, session):
+        self._require_session(session)
+        self._command(f"Q DISARM {session}")
+        self._wait_for("DISARMED", session, timeout=2)
 
     def open_session(self, event, room, staff_token):
         if not SESSION.fullmatch(event) or not SESSION.fullmatch(room):

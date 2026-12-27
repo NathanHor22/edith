@@ -42,6 +42,29 @@ Commands are case-sensitive and use ASCII. A session ID is supplied by the local
 
 Wi-Fi is a separate operator-selected route. It never starts from pressing **+** alone. Choose the route before export. During a transfer, additional requests to send, disarm or export are refused. A send already received by the venue cannot be recalled. On failure, the clip can be retried within the same window. Expired clips are wiped once the transfer relinquishes the buffer. The device omits the optional start claim, so it must obtain its first permit while the venue session is open.
 
+## One-badge voice check
+
+For a supervised bench trial, use a local Faster-Whisper model directory and a
+private terminal. This command opens an isolated temporary venue, with no
+account or running server required. Replace COMx and the model path.
+
+```powershell
+uv --directory voice run --locked --extra local --with pyserial python ../firmware/edith/question/check_voice.py --port COMx --model C:\models\tiny.en --consent-test-recording --show-transcript
+```
+
+After the model warms up, tap MINUS once. At QUESTION OPEN, press PLUS once.
+Speak when RECORDING appears and pause to finish. MINUS during capture cancels
+the check. A weak signal permits a retry during the same window. The tool
+automatically transfers one ready clip, verifies the receipt and matches the
+moderation result to the same question. It closes the test window and removes
+the temporary database on normal exit.
+
+Omit `--show-transcript` to print only status, time and word count. With that
+flag, the words remain visible in terminal history. Keep transcripts and test
+audio out of the repo. Optionally add `--compare-model C:\models\small.en` to
+check two local recognizers against the identical recording. The comparison
+never edits the first transcript or creates another submission.
+
 ## Operator
 
 Start the [local voice service](../../../voice/README.md). Use a test event and provision a test badge token in the voice store. Set `EDITH_VOICE_STAFF_TOKEN` and `EDITH_VOICE_DEVICE_TOKEN` in the operator environment. Use a native USB Serial/JTAG port, and close any other serial monitor. This path requires a venue service on the same computer. The operator must obtain the wearer's consent before opening a recording session.

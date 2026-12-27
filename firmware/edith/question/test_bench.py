@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from bench import BenchBridge, BenchError, loopback_transport
+from check_voice import USBLines, run_trial
 from edith_voice import VoiceStore, create_app
 
 
@@ -175,3 +176,74 @@ def test_key_wait_expires_without_arming():
     with pytest.raises(BenchError, match="No fresh MINUS"):
         BenchBridge(keys, None, "badge", "example").wait_for_minus(timeout=0)
     assert keys.commands == ["k"]
+
+
+class TrialSerial(FakeSerial):
+    def __init__(self, states):
+        super().__init__(wav())
+        self.states = iter(states)
+
+    def write(self, data):
+        if data == b"k\n":
+            minus, state = next(self.states)
+            if state == 5:
+                self.simulate_consented_question()
+            self._line(f"I (41) edith: keys plus 0 minus {minus} down 0 0 state {state}")
+        elif data.startswith(b"Q DISARM "):
+            self.commands.append(data.decode().strip())
+            self._line("Q DISARMED " + self.commands[-1].split()[-1])
+        else:
+            super().write(data)
+
+
+@pytest.mark.parametrize("show", [True, False])
+def test_local_trial_requires_opt_in_for_visible_text(show):
+    output = []
+    keys = TrialSerial([(0, 0), (0, 0), (1, 0), (1, 1), (1, 4), (1, 3), (1, 5)])
+    phrase = "How long is the next session?"
+    clips = []
+    def primary(audio):
+        clips.append(audio)
+        return phrase
+
+    def comparison(audio):
+        clips.append(audio)
+        return "A different result"
+
+    run_trial(keys, primary, compare=comparison, show_transcript=show, report=output.append, pause=lambda _: None)
+    assert clips == [keys.data, keys.data]
+    assert sum("A different result" in line for line in output) == int(show)
+    assert sum("Q EXPORT" in cmd for cmd in keys.commands) == 1
+    assert keys.saved
+    assert keys.commands[-1].startswith("Q DISARM ")
+    assert any("Too quiet" in line for line in output)
+    assert sum(phrase in line for line in output) == int(show)
+
+
+@pytest.mark.parametrize("state", [0, 7, 8, 9])
+def test_local_trial_will_not_export_on_abort(state):
+    keys = TrialSerial([(2, 0), (2, 0), (3, 0), (3, 3), (3, state)])
+    with pytest.raises(BenchError):
+        run_trial(keys, lambda _: pytest.fail("unexpected transcription"), pause=lambda _: None)
+    assert [command.split()[1] for command in keys.commands] == ["ARM", "DISARM"]
+
+
+def test_local_trial_does_not_invent_an_empty_transcript():
+    keys = TrialSerial([(0, 0), (0, 0), (1, 0), (1, 5)])
+    with pytest.raises(BenchError, match="no words"):
+        run_trial(keys, lambda _: " ", show_transcript=True, pause=lambda _: None)
+
+
+def test_native_usb_combined_frames_and_partial_timeout():
+    class Port:
+        in_waiting = 1024
+        chunks = iter([b"first\nsec", b"", b"ond\nthird\n"])
+
+        def read(self, size):
+            return next(self.chunks)
+
+    usb = USBLines(Port())
+    assert usb.read_until(b"\n", 20) == b"first\n"
+    assert usb.read_until(b"\n", 20) == b""
+    assert usb.read_until(b"\n", 20) == b"second\n"
+    assert usb.read_until(b"\n", 20) == b"third\n"
