@@ -1,0 +1,26 @@
+{
+  "name": "edith-delivery",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc",
+    "lint": "oxlint src test",
+    "dev": "wrangler dev --local --port 8788",
+    "migrate:local": "wrangler d1 migrations apply DB --local",
+    "build": "wrangler deploy --dry-run --outdir dist"
+  },
+  "dependencies": {
+    "hono": "^5.0.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "esbuild": "^0.28.2",
+    "miniflare": "^5.20261217.1",
+    "oxlint": "^1.99.0",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
+  },
+  "type": "module",
+  "private": true
+}

@@ -1,0 +1,23 @@
+﻿{
+  "name": "edith-delivery",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-09-01",
+  "vars": { "DELIVERY_MODE": "test" },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "edith-delivery",
+    "database_id": "00000000-0000-0000-0000-000000000000"
+  }],
+  "r2_buckets": [{ "binding": "PRIVATE_EXPORTS", "bucket_name": "edith-private-exports" }],
+  "queues": {
+    "producers": [{ "binding": "DELIVERIES", "queue": "edith-deliveries" }],
+    "consumers": [{
+      "queue": "edith-deliveries",
+      "max_batch_size": 5,
+      "max_batch_timeout": 1,
+      "max_retries": 5,
+      "retry_delay": 120
+    }]
+  },
+  "triggers": { "crons": ["*/5 * * * *"] }
+}
