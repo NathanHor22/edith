@@ -1,6 +1,6 @@
 ﻿# Host tests (MSVC), then the RAM image if xtensa-esp32s3-elf-gcc and esptool are on PATH.
-# .\build.ps1 [-Csv Motion-....csv]   Outputs go to build\ (ignored by git).
-param([string]$Csv)
+# .\build.ps1 [-Csv trace.csv [-Taps n]]   Outputs go to build\ (ignored by git).
+param([string]$Csv, [int]$Taps = 0)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 New-Item -ItemType Directory -Force build | Out-Null
@@ -13,7 +13,7 @@ if (-not (Get-Command cl -ErrorAction SilentlyContinue)) {
 }
 cl /nologo /W4 /WX /D_CRT_SECURE_NO_WARNINGS /Fobuild\ /Fe:build\test_tap.exe tap.c test_tap.c
 if ($LASTEXITCODE) { throw 'host compile failed' }
-if ($Csv) { .\build\test_tap.exe $Csv } else { .\build\test_tap.exe }
+if ($Csv) { .\build\test_tap.exe $Csv $Taps } else { .\build\test_tap.exe }
 if ($LASTEXITCODE) { throw 'host tests failed' }
 
 if (-not (Get-Command xtensa-esp32s3-elf-gcc -ErrorAction SilentlyContinue)) { Write-Host 'xtensa-esp32s3-elf-gcc not on PATH: RAM image skipped'; exit 0 }

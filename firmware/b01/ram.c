@@ -195,11 +195,15 @@ static int get(void) {
     if ((CONF & 4) == 0) return -1;
     return EP & 0xff;
 }
+// Return to the installed app: clear the forced USB download boot, then a full RTC watchdog reset,
+// as esptool 5.7 ESP32S3ROM.hard_reset and watchdog_reset do. A full reset re-reads the straps.
 static void boot(void) {
-    // Clear force-download boot mode and restart from the original flash.
-    REG(0x6000812c) &= ~1u;
+    REG(0x6000812c) &= ~1u;       // RTC_CNTL_OPTION1: clear FORCE_DOWNLOAD_BOOT
+    REG(0x600080b0) = 0x50d83aa1; // RTC_CNTL_WDTWPROTECT: unlock
+    REG(0x6000809c) = 2000;       // RTC_CNTL_WDTCONFIG1: stage 0 timeout
+    REG(0x60008098) = (1u << 31) | (5u << 28) | (1u << 8) | 2; // WDTCONFIG0: enable, full reset
+    REG(0x600080b0) = 0;                                       // lock
     __asm__ volatile("memw");
-    ((void (*)(void))0x400006d8)();
     for (;;) {
     }
 }
@@ -253,7 +257,8 @@ void b01(void) {
     accel();
     screen_start();
     cc_prev = ticks();
-    u32 t = clock_us(), mark = t, secs = 0, samples = 0, peak2 = 0, raw = 0;
+    u32 t = clock_us(), mark = t, secs = 0, samples = 0, peak2 = 0, raw = 0, sent = 9, sent_t = t;
+    static const unsigned short colors[] = {SLATE, AMBER, MINT, WHITE}; // by tap.state
     tap_init(&tap, t);
     show(0);
     for (;;) {
@@ -272,6 +277,13 @@ void b01(void) {
                 t = clock_us();
                 samples++;
                 if (tap_feed(&tap, t, x, y, z)) show(tap.count);
+                if (tap.reject) {
+                    begin('R');
+                    num(tap.reject, 1);
+                    num(isqrt(tap.strength2), 4);
+                    num(tap.rejects, 4);
+                    flush();
+                }
                 if (tap.strength2 > peak2) peak2 = tap.strength2;
                 if (raw) {
                     begin('A');
@@ -284,8 +296,16 @@ void b01(void) {
                 }
             }
         }
+        status(colors[tap.state]);
         draw_step();
         t = clock_us();
+        if (tap.state != sent && t - sent_t >= 100000u) { // at most 10 lines a second
+            sent = tap.state;
+            sent_t = t;
+            begin('S');
+            num(sent, 1);
+            flush();
+        }
         if (t - mark >= 1000000u) {
             mark += 1000000u;
             secs++;
@@ -297,6 +317,9 @@ void b01(void) {
             num(errors, 6);
             num(drops, 6);
             num(isqrt(peak2), 4);
+            num(tap.state, 1);
+            num(tap.impacts, 4);
+            num(tap.rejects, 4);
             flush();
             peak2 = 0;
             if (secs >= RUN_S) quit(2);

@@ -12,6 +12,7 @@
 #define MINT        0x5ff2
 #define SLATE       0x326b
 #define SOFT        0xa639
+#define AMBER       0xfd20
 #define STEP_PIXELS 48 // ~0.4 ms of bit-banging per loop pass; a sample is ~2.2 ms
 static void outpin(int n) {
     GPIO(0x74 + 4 * n) = 0;
@@ -80,6 +81,7 @@ typedef struct {
 } Box;
 static Box q[128];
 static u32 qn, qi, left, ack, shown;
+static int bar = -1; // colour of the status bar on screen, -1 if not drawn
 static void box(int x, int y, int w, int h, unsigned c) {
     if (qn >= sizeof q / sizeof q[0]) return;
     Box *b = &q[qn++];
@@ -130,7 +132,8 @@ static void show(u32 v) {
     } while (v);
     int off = (17 - (len * 6 - 1)) / 2;
     qi = qn = left = 0;
-    ack = 1; // newest count wins; the field is redrawn whole
+    ack = 1;  // newest count wins; the field is redrawn whole
+    bar = -1; // the reset may have dropped a queued status bar
     for (int r = 0; r < 7; r++) {
         int run = 0, prev = -1;
         for (int c = 0; c <= 17; c++) {
@@ -148,6 +151,13 @@ static void show(u32 v) {
             }
         }
     }
+}
+// Status bar under the count: green when a tap will count. Queued only when idle, so it never
+// delays a count redraw.
+static void status(int color) {
+    if (qi != qn || left || bar == color) return;
+    box(FX, 152, 170, 8, color);
+    bar = color;
 }
 static void pulse(int on) {
     box(210, 22, 8, 8, on ? MINT : SLATE);
@@ -180,8 +190,8 @@ static void screen_start(void) {
     command(0x13);
     rect(0, 0, 240, 240, BG);
     center("TAP COUNT", 15, 3, MINT);
-    center("TAP CASE EDGE", 180, 2, WHITE);
-    center("RETURNS IN 5 MIN", 206, 2, SOFT);
+    center("HOLD UPRIGHT", 180, 2, WHITE);
+    center("TAP WHEN GREEN", 206, 2, SOFT);
     command(0x29);
     delay(10000);
     hi(BL);
