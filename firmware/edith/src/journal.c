@@ -1,7 +1,15 @@
+#if !defined(_WIN32) && !defined(ESP_PLATFORM) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "journal.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 // Record layout, little endian: magic, type, flags (bit 0 acknowledged), len, seq, op, event,
 // assignment, subject, payload (zero filled), CRC-32 of everything before it, commit = ~CRC.
@@ -351,14 +359,24 @@ static int f_read(void *ctx, int file, uint32_t off, void *buf, uint32_t n) {
     return ok ? 0 : -1;
 }
 
+static int finish_write(FILE *f) {
+    int ok = fflush(f) == 0;
+#ifdef _WIN32
+    if (ok) ok = _commit(_fileno(f)) == 0;
+#else
+    if (ok) ok = fsync(fileno(f)) == 0;
+#endif
+    return fclose(f) == 0 && ok ? 0 : -1;
+}
+
 static int f_write(void *ctx, int file, uint32_t off, const void *buf, uint32_t n) {
     const char *p = ((j_files_t *)ctx)->path[file];
     FILE *f = fopen(p, "r+b");
-    if (!f && off == 0) f = fopen(p, "w+b");
+    if (!f && errno == ENOENT && off == 0) f = fopen(p, "w+b");
     if (!f) return -1;
     int ok = !fseek(f, 0, SEEK_END) && ftell(f) >= (long)off && !fseek(f, (long)off, SEEK_SET) &&
              fwrite(buf, 1, n, f) == n;
-    return fclose(f) == 0 && ok ? 0 : -1;
+    return finish_write(f) == 0 && ok ? 0 : -1;
 }
 
 static int f_sync(void *ctx, int file) {
@@ -368,7 +386,7 @@ static int f_sync(void *ctx, int file) {
 
 static int f_clear(void *ctx, int file) {
     FILE *f = fopen(((j_files_t *)ctx)->path[file], "wb");
-    return f && fclose(f) == 0 ? 0 : -1;
+    return f ? finish_write(f) : -1;
 }
 
 static long f_size(void *ctx, int file) {

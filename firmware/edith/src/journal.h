@@ -86,8 +86,8 @@ j_state_t journal_state(const journal_t *j, const uint8_t subject[J_ID_LEN]);
 unsigned journal_pending(const journal_t *j); // receipts and revocations not yet acknowledged
 const char *journal_result_name(j_result_t r);
 
-// j_io_t over <dir>/J0.BIN and <dir>/J1.BIN with C stdio. Every write closes its file, so data is
-// flushed before the call returns; sync has nothing left to do.
+// j_io_t over <dir>/J0.BIN and <dir>/J1.BIN. Each write flushes, syncs the descriptor
+// and closes its file, so the subsequent sync callback has no outstanding data.
 typedef struct {
     char path[2][160];
     j_io_t io;

@@ -67,7 +67,10 @@ static void test_receipt(void) {
     int i = journal_find(&journal, want.op);
     bool same = i >= 0 && journal_read(&journal, (unsigned)i, &got) == J_OK &&
                 got.type == want.type && got.len == want.len &&
-                !memcmp(got.op, want.op, 4 * J_ID_LEN) && // op, event, assignment, subject
+                !memcmp(got.op, want.op, J_ID_LEN) &&
+                !memcmp(got.event, want.event, J_ID_LEN) &&
+                !memcmp(got.assignment, want.assignment, J_ID_LEN) &&
+                !memcmp(got.subject, want.subject, J_ID_LEN) &&
                 !memcmp(got.payload, want.payload, want.len);
     if (same)
         ESP_LOGI(TAG, "t: synthetic receipt replayed from the card and verified");

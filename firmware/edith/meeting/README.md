@@ -15,8 +15,8 @@ receipts to the actual venue API using FastAPI's in-process test client.
   For ESP-IDF, compile `edith_meeting_mbedtls.c` with the mbedTLS component and pass
   `edm_mbedtls_hmac` with a pointer to the binary 32-byte key. Keep that key available in
   protected memory until the assignment is retired. Use real durable `j_io_t` storage
-  with a power-loss-tested `sync` implementation. The journal's stdio adapter closes its
-  files but does not force persistence to physical media.
+  with a power-loss-tested `sync` implementation. The stdio adapter flushes and syncs
+  each file descriptor before close. Validate the filesystem and card under physical power loss.
 - The transport provides cryptographic random bytes and queues outgoing frames without
   calling back into the bridge. After verifying the event and peer credentials, inject
   the proven assignment into `edm_link_open`. Route all receive and disconnect events
