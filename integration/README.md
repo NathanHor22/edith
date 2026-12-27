@@ -1,5 +1,23 @@
 # Edith local integration rehearsal
 
+## Windows regression run
+
+With MSVC x64 Build Tools, ESP-IDF 5.5.3, Python 3.11+, uv, Node 22+ and npm installed,
+run these commands from the repository root.
+
+```powershell
+npm --prefix cloud ci
+.\integration\check.ps1 -IdfPath $env:IDF_PATH
+```
+
+The script runs the portable firmware tests for both board targets, the venue,
+matching, fleet and ticketing suites, the C-to-FastAPI tests, the 500-clip
+simulation, Worker type checks, Oxlint, local Worker tests and the private inbox
+rehearsal below. The Worker build uses Wrangler dry-run mode. The script never
+flashes a badge. Build each firmware separately for its physical board.
+
+## Contact delivery only
+
 Run from the repository root with Node 22+, Python 3.11+ and uv.
 
 ```powershell

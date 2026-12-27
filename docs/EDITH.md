@@ -2,9 +2,16 @@
 
 *Even in denial I'm the hero.*
 
-This document describes the target system. [Batch 002](../firmware/edith/) runs the offline
-identity card on one compact badge. The [release sequence](#7-build-and-release-sequence)
-sets out what each later batch must demonstrate before it can ship.
+This is the target architecture. The [field checklist](FIELD.md) separates results on hardware
+from simulations and remaining release tests. Batches identify areas of work. A later batch
+number does not certify the earlier physical trials.
+
+**What runs today.** One [compact badge](../firmware/edith/) runs the offline demo card,
+on-demand BLE discovery and supervised Q&A. A [local pilot](../pilot/) hosts check-in,
+voice admission and moderation. A [separate rehearsal](../integration/) runs the contact
+flow through a local Cloudflare Worker using synthetic guests. Live device provisioning of
+signed identity packages, two-badge exchange, protected persistent audio, hosted delivery
+and fleet adoption remain work for the pilot.
 
 ## What has to be true
 
@@ -63,14 +70,12 @@ through touch after the compact version passes. Never assume both boards have th
 | microSD | FATFS on SDMMC | Store encrypted pending audio and recoverable logs. Never auto-format a card that fails to mount |
 | BLE and Wi-Fi | Shared 2.4 GHz radio | Stagger BLE advertising, scan in short windows, boost briefly on interaction, schedule Wi-Fi association |
 
-**Next build · Batch 003.** Use synthetic records to prove persistence before adding Bluetooth.
-Start with a bounded append-only journal. Each entry has a version, sequence, length, operation ID,
-event and assignment IDs, record type, payload and integrity check. Persist the body before a commit
-marker. Replay committed records in order, ignore a torn tail and flag corruption elsewhere. Retain
-cancellations through final reconciliation. Copy pending entries to a second verified generation
-before freeing the first. Use test files on the host and a dedicated test card on the device. Leave
-the existing firmware slots, settings and model partition untouched. The production layout will
-need a dedicated internal region for receipts when the card is missing.
+**Local receipts.** The two-generation [journal](../firmware/edith/README.md#test-journal)
+syncs each body before its commit marker, replays complete entries and flags corruption.
+The [meeting bridge](../firmware/edith/meeting/) reserves approval, confirmation and
+revocation space for up to 21 encounters per assignment. The current badge exercises a
+separate synthetic SD store only. It still needs a protected storage backend, an internal
+fallback, and tests on real cards before confirmed meetings can be trusted through reboots.
 
 Test power loss at every write boundary, including compaction and acknowledgement. Reboot twice and
 replay the same operations. Require all acknowledged records to survive, zero duplicate effects
@@ -154,18 +159,30 @@ copies, backups and cloud objects on schedule.
 
 ## 4. Useful introductions
 
-Run on the backend before doors open. Keep separate prompt files for profile extraction, business
-strategy, sales, growth, complementary skills and introductions. Adapt the reasoning from Quipus to
-the event goal. Exclude private contact fields. Preserve evidence for each claim and leave gaps unknown.
+Run on the backend before doors open. The [match compiler](../matches/) uses approved
+catalog choices and deterministic reciprocal scoring. It excludes contact fields. It can
+run without OpenAI, with optional Responses API wording for introductions. The original
+Quipus strategy documents have not been verified against this implementation.
 
-Use the OpenAI Responses API for structured profiles, embeddings for candidate retrieval and Python
-for reciprocal scoring. Start with needs/offer 30%, strategy 20%, commercial fit 15%, complementary
+Evaluate structured extraction and embeddings separately if the catalog limits match quality.
+Use needs/offer 30%, strategy 20%, commercial fit 15%, complementary
 skills 15%, timing 10%, interests 5% and objectives 5%. Score the 124,750 potential pairs for 500
 people locally. Apply consent and availability first. Balance exposure, rank both directions and
 generate short, grounded introductions only for the final shortlist. Test usefulness with organisers
 and attendees. Anyone eligible can still connect if a recommendation is missing or all AI calls fail.
 
 ## 5. Voice Q&A under load
+
+In the [supervised build](../firmware/edith/question/) the operator arms one session over
+USB. The badge keeps one PCM WAV in PSRAM. Silence after speech ends capture and MINUS
+discards a waiting clip. The operator chooses USB or [provisioned HTTPS](../firmware/edith/venue_link/)
+for delivery. A power loss or expiry can lose a pending question. The server accepts
+Ogg Opus, but the current badge still transmits WAV. Budget about **320 MB** for 500 full
+uncompressed clips. At 10 Mbps that is at least 256 seconds of payload alone. This
+exceeds the pilot window, so keep physical trials small until compression, queue lifetime
+and local recovery have passed together.
+
+The following describes the event target.
 
 1. A speaker opens a session locally for 60 seconds. Use a versioned room/session ID, deadline
    and policy for finishing an already-started question. Stagger Wi-Fi association before the session.
@@ -181,9 +198,9 @@ and attendees. Anyone eligible can still connect if a recommendation is missing 
    On a durable acknowledgement, remove the local copy. Retry with jitter and the same ID.
    If the original session expires, explain the outcome and remove the clip according to policy.
 5. FastAPI streams to a temporary file, checks size, format and integrity, persists the clip and
-   records the receipt in SQLite WAL. Recover incomplete file/row pairs at startup. Enqueue file
-   references into Redis Streams, initially five logical shards keyed by submission ID. The journal
-   can rebuild the queue. Throttle transcription separately from upload admission.
+   records the audio and receipt together in SQLite. Workers claim work from five logical
+   shards keyed by submission ID. Optionally mirror job references to Redis Streams.
+   SQLite can rebuild the mirror. Throttle transcription separately from upload admission.
 6. With permission, use OpenAI file transcription. Install and warm Faster-Whisper locally before
    doors open. Preserve originals for moderators, group related questions with embeddings, show
    a representative question and an exact count, and update the speaker view progressively.
@@ -215,7 +232,7 @@ All mutating requests carry an operation ID. Reusing an ID with different conten
 | Reconcile | `POST /v1/events/{event}/receipts` | Per-record durable acknowledgement, including repeats and cancellations |
 | Session control | `WS /v1/events/{event}/control` | Reconnect with a cursor and recover current session state |
 | Admit / transfer | `POST /v1/sessions/{id}/permits`, `PUT /v1/questions/{id}/audio` | Valid lease or existing durable receipt |
-| Return | `POST /v1/assignments/{id}/return` | All pending records accounted for, wipe verified before reuse |
+| Return | `POST /v1/events/{event}/assignments/{id}/return` | All pending records accounted for, wipe verified before reuse |
 | Finalise | `POST /v1/events/{event}/finalise` | Freeze approved results and enqueue one job per recipient and version |
 
 **Failure tests**
@@ -257,7 +274,7 @@ before promoting the same build. A Git push never triggers a fleet update.
 
 Stop promotion on wrong-recipient disclosure, a lost acknowledged record, failed rollback or a
 device that cannot be reassigned safely. Single-badge tap accuracy is a diagnostic. The decision to
-ship a dink depends on the two-badge test. Manual confirmation remains available.
+ship a dink depends on the two-badge test. Manual confirmation must work before enabling dinks.
 
 ## Engineering references
 

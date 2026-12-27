@@ -2,33 +2,47 @@
 
 *Even in denial I'm the hero.*
 
-Edith is a wearable for a single event. The goal is to meet someone, bring the badges together to
-connect, ask a speaker a question with one press, and receive approved contacts by email. Attendees
-should be able to use their existing ticket without installing an app.
+Edith is a wearable for a single event. Two attendees can choose each other, even without a
+recommendation. They should leave with a private email containing only the contact details
+each person agreed to share. A separate, deliberate action lets them ask the speaker a
+question. Networking never records a conversation.
 
-**Current build · Batch 002 · v0.2.0** runs an offline demo identity card. Lift the badge from rest
-to a reading angle or use the wake key. The screen goes dark after six seconds. Pairing, registration,
-voice capture and email are planned. This build collects no attendee data.
+**Current stage — compact firmware 0.23.1 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+runs a demo identity card, lift and button wake, six-second panel sleep, on-demand Bluetooth
+discovery and supervised Q&A. The physical badge does not yet exchange contacts. The
+two-party and event workflows run with synthetic attendees on a laptop. One spoken
+question reached local moderation from the physical badge over USB.
 
-## Start here
+## Rehearse locally
 
-The first target is the **Waveshare ESP32-S3-LCD-1.54**, the compact version without touch.
-The device must be usable through a venue outage. Pairing and voice are separate actions.
-The microphone stays off during networking.
+From the repo root with uv, Python 3.11+, Node.js 22+ and npm, run
 
-| Path | Purpose |
+```powershell
+uv --directory venue sync --locked
+npm --prefix cloud ci
+node integration/rehearse.mjs .\venue\.venv\Scripts\python.exe
+uv --directory pilot run --locked pytest -q
+```
+
+Use `./venue/.venv/bin/python` on macOS or Linux. The [rehearsal](integration/README.md)
+checks in four synthetic guests, confirms one introduction, revokes another and verifies
+two private contact lists in local test inboxes. No account, badge or email delivery is
+needed. The [pilot](pilot/README.md) mounts venue and voice in one loopback process.
+
+## Where to start
+
+| Area | Code and tests |
 | --- | --- |
-| [Firmware](firmware/edith/) | Batch 002. Standalone ESP-IDF badge, local demo identity, display wake and sleep |
-| [Motion experiment](firmware/b01/) | Batch 001. RAM-only sensor and display diagnostic |
-| [System design and release plan](docs/EDITH.md) | Product rules, interfaces, failure handling and field tests |
+| Wearable | [Compact firmware](firmware/edith/), [touchscreen comparison](firmware/touch/), [motion experiment](firmware/b01/) |
+| Meeting | [Bluetooth check](firmware/edith/README.md#batch-005-discovery), [pairing rules](firmware/edith/pair/), [signed receipts and undo](firmware/edith/meeting/) |
+| Event | [Venue check-in](venue/), [matching](matches/), [Cloudflare delivery](cloud/), [read-only Luma adapter](ticketing/) |
+| Q&A | [Dual mic](firmware/edith/audio/), [USB test](firmware/edith/question/), [optional Wi-Fi](firmware/edith/venue_link/), [admission and transcription](voice/) |
+| Operations | [Fleet checks](fleet/), [system design and milestones](docs/EDITH.md), [field checklist](docs/FIELD.md) |
 
-## Development order
-
-1. Prove the wearable works alone, including sleep, recovery and storage.
-2. Prove two people can choose each other offline, then test a crowded room.
-3. Run a small event from check-in through private contact delivery with test data.
-4. Add recommendations, voice Q&A and live registration integrations.
-5. Rehearse outages and rollouts with progressively larger physical fleets.
+**Before an event** verify physical storage recovery, authenticated two-badge pairing,
+real venue Wi-Fi, competing speakers, battery runtime, and the consent and deletion process.
+The 500-device runs are software simulations. Public commits do not deploy software to badges
+or enable real email. Keep identities, recordings, credentials, device traces and recovery
+images out of Git.
 
 Quipus and Persephone inform the design. Edith has its own firmware, data model and release cycle.
-Keep real identities, motion traces, audio, credentials and flash backups out of Git.
