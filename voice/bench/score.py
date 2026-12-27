@@ -28,37 +28,61 @@ def distance(ref, draft):
     return previous[-1]
 
 
+def contains(tokens, phrase):
+    return any(tokens[i:i + len(phrase)] == phrase for i in range(len(tokens) - len(phrase) + 1))
+
+
+def parse_reference(index, line):
+    reference, *phrases = map(units, line.split("\t"))
+    if not reference:
+        raise ValueError(f"missing reference at clip {index}")
+    if phrases and (not all(phrases) or not contains(reference, phrases[0])):
+        raise ValueError(f"invalid required phrase at clip {index}")
+    return reference, phrases
+
+
 def evaluate(references, readings):
-    total = errors = correct = missing = 0
-    for expected, result in zip(references, readings, strict=True):
-        reference = units(expected)
-        if not reference:
-            raise ValueError("each line needs a nonempty reference")
+    total = errors = correct = missing = checked = 0
+    missed = []
+    for index, (line, result) in enumerate(zip(references, readings, strict=True)):
+        reference, phrases = parse_reference(index, line)
         candidate = units(result.text if isinstance(result, Drafts) else result or "")
+        if phrases:
+            checked += 1
+            if not any(contains(candidate, phrase) for phrase in phrases):
+                missed.append(index)
         edits = distance(reference, candidate)
         missing += int(not candidate)
         correct += int(edits == 0)
         total += len(reference)
         errors += edits
-    return {"clips": len(references), "exact": correct, "empty": missing,
-            "edits": errors, "units": total, "mixed_error_percent": round(100 * errors / total, 2)}
+    scores = {"clips": len(references), "exact": correct, "empty": missing,
+              "edits": errors, "units": total, "mixed_error_percent": round(100 * errors / total, 2)}
+    if checked:
+        scores.update(phrases_checked=checked, missed_clips=missed)
+    return scores
 
 
 def main():
-    from burst import encode
-
     parser = argparse.ArgumentParser(description=__doc__)
     model_arguments(parser)
     parser.add_argument("--clips", type=Path, required=True)
     parser.add_argument("--wav", action="store_true", help="score the original PCM WAV as the badge sends it")
     parser.add_argument("--references", type=Path, required=True,
-                        help="UTF-8, one line per numbered WAV starting at 0.wav")
+                        help="UTF-8, one line per WAV from 0.wav. Optional tab columns: required phrase, variants")
     args = parser.parse_args()
     lines = args.references.read_text(encoding="utf-8-sig").splitlines()
-    if not lines or any(not units(line) for line in lines):
+    if not lines:
         parser.error("expected one nonempty reference per clip")
+    try:
+        for index, line in enumerate(lines):
+            parse_reference(index, line)
+    except ValueError as error:
+        parser.error(str(error))
     if any(not (args.clips / f"{i}.wav").is_file() for i in range(len(lines))):
         parser.error("each reference needs its own numbered WAV file")
+    from burst import encode
+
     model = load_model(args)
 
     def transcribe(i):

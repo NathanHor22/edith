@@ -105,7 +105,28 @@ each line of [the reference list](rojak-references.txt) to its numbered
 recording. The test used eSpeak NG Malay and Piper English and Mandarin
 voices, joined before resampling. For the burst, repeat the numbered set
 in order through `499.wav`. No recordings or model weights are distributed.
-Scoring prints aggregate results only. The script has no hosted fallback.
+Scoring never prints speech. The script has no hosted fallback.
+
+## Phrase retention
+
+Use the same scoring command with `--wav --references bench/phrase-checks.tsv`
+and the matching 20 new recordings. Each [line](phrase-checks.tsv) contains
+the full reference, one phrase to check and any accepted variants, separated
+by tabs. Only the first column contributes to the original error score.
+The first phrase must occur in the reference. The check looks for consecutive
+whole units in the first displayed draft. It reports zero-based clip numbers
+so an operator can listen without dumping transcripts into logs. A match
+cannot establish that the rest of the question is correct.
+
+On synthetic 16 kHz WAVs, Malaysian Large with Scicom (four GPU batch slots,
+one CPU reader) retained 14 of 20 marked phrases. Ten first drafts matched
+all reference units, with 26 edits over 179 units. Clips 7, 9, 11, 13, 15
+and 16 missed their phrase. These include a lost condition about internet
+access and the missing payment alternative “or kena bayar”. All four “AI”
+endings survived added pauses of 0, 350, 630 and 800 ms and respective
+amplitude multipliers of 1, 0.32, 0.16 and 0.13. This exercises recognition
+of saved speech. The physical microphone and recording cutoff are untested
+by this benchmark. Keep human approval enabled.
 
 ## Sharding the work
 

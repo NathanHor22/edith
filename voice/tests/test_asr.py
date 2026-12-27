@@ -36,6 +36,33 @@ def test_mixed_script_scoring_counts_words_and_han_characters(bench_scripts):
         evaluate(["..."], ["nothing"])
 
 
+def test_required_phrase_uses_whole_tokens_and_only_the_displayed_draft(bench_scripts):
+    from score import evaluate
+
+    refs = ["Use AI?\tAI", "Fifteen?\tfifteen\t15", "Fifteen?\tfifteen\t15",
+            "可不可以?\t不可以", "Free or kena bayar?\tor kena bayar", "Plain"]
+    scores = evaluate(refs, ["Paid", "1.5", "15", "可不可以", Drafts("Free?", refs[4]), "plain"])
+    assert scores["phrases_checked"] == 5 and scores["missed_clips"] == [0, 1, 4]
+    assert scores["units"] == 13
+    for bad in ["Use AI?\tprice", "Use AI?\tAI\t", "Use AI?\t!"]:
+        with pytest.raises(ValueError, match="clip 0"):
+            evaluate([bad], ["AI"])
+
+
+def test_invalid_phrase_rejected_before_model_load(bench_scripts, monkeypatch, tmp_path, capsys):
+    import score
+
+    references = tmp_path / "wrong.tsv"
+    references.write_text("Use AI?\tprice", encoding="utf-8")
+    (tmp_path / "0.wav").touch()
+    monkeypatch.setattr(sys, "argv", ["score", "--references", str(references),
+                                      "--clips", str(tmp_path), "--model", "unused"])
+    monkeypatch.setattr(score, "load_model", lambda args: pytest.fail("model should stay unloaded"))
+    with pytest.raises(SystemExit):
+        score.main()
+    assert "invalid required phrase at clip 0" in capsys.readouterr().err
+
+
 def test_glossary_returns_sourced_hints_only_for_one_session(bench_scripts):
     from glossary import Term, retrieve
 
