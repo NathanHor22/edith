@@ -2,3 +2,5 @@
 __pycache__/
 .pytest_cache/
 *.sqlite*
+rtc/node_modules/
+.env*

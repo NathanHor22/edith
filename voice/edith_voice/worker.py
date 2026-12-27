@@ -109,7 +109,10 @@ def run_worker():
     parser = argparse.ArgumentParser(description="Run one local voice transcription worker")
     parser.add_argument("--model", required=True)
     parser.add_argument("--shard", type=int, choices=range(5), required=True)
-    parser.add_argument("--hosted-event", action="append", default=[])
+    online = parser.add_mutually_exclusive_group()
+    online.add_argument("--hosted-event", action="append", default=[])
+    online.add_argument("--agora-event", action="append", default=[],
+                        help="use Agora with local fallback for this event ID")
     parser.add_argument("--hosted-model", default="whisper-1")
     args = parser.parse_args()
     hosted = None
@@ -118,6 +121,12 @@ def run_worker():
         hosted = HostedTranscriber(opted_in_events=args.hosted_event, model=args.hosted_model)
     store = VoiceStore(os.environ["EDITH_VOICE_DB"])
     local = LocalWhisper(args.model)
+    if args.agora_event:
+        from .agora import AgoraError, AgoraTranscriber
+        try:
+            hosted = AgoraTranscriber(args.agora_event, local)
+        except AgoraError as error:
+            parser.error(str(error))
     while True:
         if not work_one(store, local, args.shard, hosted=hosted):
             time.sleep(0.5)

@@ -324,6 +324,50 @@ def test_hosted_transcription_formats_and_event_opt_in(tmp_path, use_opus):
             assert {row["transcript"] for row in rows} == {expected}
 
 
+@pytest.mark.parametrize("use_opus", [False, True], ids=["wav", "opus"])
+@pytest.mark.parametrize("available", [False, True])
+def test_agora_event_isolation_and_local_recovery(rig, monkeypatch, use_opus, available):
+    from edith_voice import agora
+
+    store, _, client = rig
+    data = opus_clip(320000) if use_opus else clip(frames=320000)
+    online_calls = []
+    offline_calls = []
+
+    def online(config, audio):
+        online_calls.append(audio)
+        assert 639900 <= len(agora._pcm(audio)) <= 640000
+        if not available:
+            raise agora.AgoraError("offline")
+        return "Online question"
+
+    def local(audio):
+        offline_calls.append(audio)
+        return "Local question"
+
+    monkeypatch.setattr(agora.AgoraConfig, "from_env", lambda: object())
+    monkeypatch.setattr(agora, "recognize", online)
+    provider = agora.AgoraTranscriber([EVENT], local)
+    with pytest.raises(PermissionError):
+        provider("private", data)
+    for event in (EVENT, "private"):
+        store.register_device(event, "badge-0", device_token(0), 9999)
+        sid = client.post(f"/v1/events/{event}/sessions", headers=STAFF,
+                          json={"room": "main", "operation": "open"}).json()["id"]
+        token = client.post(f"/v1/sessions/{sid}/permits", headers=badge(0),
+                            json={"question": "q"}).json()["token"]
+        headers = upload_headers(0, sid, token, data)
+        receipt = client.put("/v1/questions/q/audio", headers=headers, content=data).json()
+        assert work_one(store, local, receipt["shard"], hosted=provider)
+        assert client.put("/v1/questions/q/audio", headers=headers, content=data).json() == receipt
+        assert not work_one(store, local, receipt["shard"], hosted=provider)
+        rows = client.get(f"/v1/events/{event}/moderation", headers=STAFF).json()
+        assert len(rows) == 1
+        assert rows[0]["transcript"] == ("Online question" if available and event == EVENT else "Local question")
+    assert online_calls == [data]
+    assert offline_calls == [data] * (1 if available else 2)
+
+
 def test_semantic_suggestions_require_review_and_preserve_event_boundaries(tmp_path):
     from fastapi import WebSocketDisconnect
 

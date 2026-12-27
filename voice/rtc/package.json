@@ -1,0 +1,7 @@
+{
+  "name": "edith-venue-rtc",
+  "private": true,
+  "dependencies": {
+    "agora-rtc-sdk-ng": "4.25.0"
+  }
+}

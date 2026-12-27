@@ -300,15 +300,19 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "av", marker = "extra == 'agora'", specifier = ">=14,<20" },
     { name = "av", marker = "extra == 'hosted'", specifier = ">=14,<20" },
+    { name = "av", marker = "extra == 'local'", specifier = ">=14,<19" },
     { name = "av", marker = "extra == 'opus'", specifier = ">=14,<20" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "faster-whisper", marker = "extra == 'local'", specifier = ">=1.1,<2" },
+    { name = "httpx", marker = "extra == 'agora'", specifier = ">=0.28,<1" },
     { name = "openai", marker = "extra == 'hosted'", specifier = ">=1.60,<3" },
+    { name = "playwright", marker = "extra == 'agora'", specifier = ">=1.55,<2" },
     { name = "redis", marker = "extra == 'redis'", specifier = ">=5,<8" },
     { name = "uvicorn", specifier = ">=0.34,<1" },
 ]
-provides-extras = ["local", "redis", "opus", "hosted"]
+provides-extras = ["agora", "local", "redis", "opus", "hosted"]
 
 [package.metadata.requires-dev]
 dev = [

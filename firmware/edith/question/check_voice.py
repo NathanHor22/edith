@@ -1,4 +1,4 @@
-"""One supervised USB question, a temporary local venue and offline transcription."""
+"""One USB question and a temporary venue. Online speech requires separate opt-in."""
 import argparse
 from contextlib import closing
 import json
@@ -14,7 +14,8 @@ from edith_voice import VoiceStore, create_app
 from edith_voice.worker import LocalWhisper, work_one
 
 
-def run_trial(serial, transcribe, *, compare=None, show_transcript=False, report=print, pause=time.sleep):
+def run_trial(serial, transcribe, *, compare=None, agora=None, show_transcript=False,
+              report=print, pause=time.sleep):
     staff, device = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     with tempfile.TemporaryDirectory(prefix="edith-voice-") as directory, \
             closing(VoiceStore(Path(directory) / "trial.db")) as store, \
@@ -45,7 +46,7 @@ def run_trial(serial, transcribe, *, compare=None, show_transcript=False, report
                 report("Disarm unconfirmed. Check the badge for window expiry.")
 
         started = time.monotonic()
-        if not work_one(store, transcribe, receipt["shard"]):
+        if not work_one(store, transcribe, receipt["shard"], hosted=agora):
             raise BenchError("No queued question for this receipt")
         review = client.get("/v1/events/trial/moderation",
                             headers={"Authorization": f"Bearer {staff}"})
@@ -55,11 +56,14 @@ def run_trial(serial, transcribe, *, compare=None, show_transcript=False, report
                 or rows[0]["id"] != receipt["id"] or rows[0]["state"] != "review"):
             raise BenchError("No matching transcription in local moderation")
         text = (rows[0]["transcript"] or "").strip()
+        provider = agora.last_provider if agora else "Local Whisper"
         if not text:
-            raise BenchError("The recording was received but Whisper returned no words")
-        report(f"Local Whisper returned {len(text.split())} words in {time.monotonic() - started:.2f}s.")
+            raise BenchError("Recording received but transcription returned no words")
+        report(f"{provider} returned {len(text.split())} words in {time.monotonic() - started:.2f}s.")
         if show_transcript:
-            report("Whisper heard " + json.dumps(text, ensure_ascii=False))
+            report(f"{provider} heard " + json.dumps(text, ensure_ascii=False))
+        if provider == "Agora" and compare is None:
+            compare = transcribe
         if compare:
             # Both recognizers receive the same bytes. The second result is never
             # submitted as a question or used to modify the original transcript.
@@ -78,6 +82,8 @@ def main():
     parser.add_argument("--port", required=True)
     parser.add_argument("--model", type=Path, help="local Faster-Whisper directory")
     parser.add_argument("--compare-model", type=Path, help="optional second local model for the same recording")
+    parser.add_argument("--consent-agora", action="store_true",
+                        help="send this fresh question to Agora and compare against the local model")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--consent-test-recording", action="store_true")
     mode.add_argument("--probe-usb", action="store_true", help="test a generated 20-second WAV with the mic off")
@@ -85,12 +91,20 @@ def main():
     args = parser.parse_args()
     if args.consent_test_recording and not args.model:
         parser.error("A voice trial requires a local --model")
-    if args.probe_usb and (args.model or args.compare_model or args.show_transcript):
+    if args.probe_usb and (args.model or args.compare_model or args.show_transcript or args.consent_agora):
         parser.error("The USB probe does not use transcription")
     from serial import Serial
     try:
         recognizer = LocalWhisper(args.model) if args.model else None
         compare = LocalWhisper(args.compare_model) if args.compare_model else None
+        agora = None
+        if args.consent_agora:
+            from edith_voice.agora import AgoraError, AgoraTranscriber
+            try:
+                agora = AgoraTranscriber(["trial"], recognizer)
+            except AgoraError as error:
+                parser.error(str(error))
+            print("Online check. The next submitted recording will go to Agora.", flush=True)
         usb = Serial(port=None, baudrate=115200, timeout=0.15, write_timeout=2)
         usb.dtr = usb.rts = False
         usb.port = args.port
@@ -104,7 +118,7 @@ def main():
                 print(f"Verified {size} bytes in {time.monotonic() - started:.2f}s. "
                       f"Retried blocks {bridge.page_retries}.")
                 return
-            run_trial(USBLines(usb), recognizer, compare=compare, show_transcript=args.show_transcript,
+            run_trial(USBLines(usb), recognizer, compare=compare, agora=agora, show_transcript=args.show_transcript,
                       report=lambda line: print(line, flush=True))
     except (BenchError, ValueError, OSError, KeyboardInterrupt) as error:
         parser.exit(1, f"{error or 'Voice check interrupted'}\n")

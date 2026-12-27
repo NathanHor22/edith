@@ -14,6 +14,7 @@ two-party and event workflows run with synthetic attendees on a laptop. One spok
 question reached local moderation from the physical badge over USB.
 
 **One badge first.** Run the [USB check and local voice trial](firmware/edith/question/README.md#one-badge-voice-check).
+The [Agora trial](voice/AGORA.md) adds online transcription with local fallback for opted-in recordings.
 Finish the [single-badge checks](docs/FIELD.md#one-badge-first) before trying a second badge.
 
 ## Rehearse locally

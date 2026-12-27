@@ -50,7 +50,14 @@ uv --directory voice run --extra local python -m edith_voice.worker --model C:/m
 
 `work_one(store, transcribe, shard)` also accepts an injected offline callable. Operators can optionally install the `redis` extra and use `mirror_pending(store, redis_client)` to mirror pending references to five Redis Streams. Redis holds opaque references only. Clear those stream and deduplication keys together before rebuilding after a partial stream wipe. Processing can continue through a Redis outage because the worker polls SQLite.
 
-## Hosted transcription opt-in
+## Agora Real-Time Speech-to-Text
+
+For opted-in events, follow the [Agora setup and single-badge trial](AGORA.md).
+The worker replays each validated clip through an isolated RTC channel. If the
+agent is unavailable or no final caption arrives, the same worker processes
+the original recording locally. The provider flags are mutually exclusive.
+
+## OpenAI file transcription experiment
 
 A worker uses Faster-Whisper by default. An operator who has permission to send specific event recordings to OpenAI can install the `hosted` extra and add one `--hosted-event <event ID>` per opted-in event to the worker command. Configure the SDK credential outside the repository. Restart all workers to change the allowlist. Only recordings belonging to an opted-in event use the hosted adapter. Validated WAV is sent as WAV, and validated Opus is decoded and resampled to mono 16 kHz WAV in memory. The payload contains the audio and uses a generic filename. The worker handles service errors through its existing bounded retry and failure states.
 

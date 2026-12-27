@@ -41,7 +41,7 @@ flowchart TB
     C <--> A[Python · match ranking · OpenAI]
     C <-->|Signed event snapshot and deduplicated changes| V
     V[Venue laptop · FastAPI · SQLite journal] --> S[Redis Streams · transcription workers]
-    S -.->|Planned online speech path| G[Agora RTC and Real-Time STT]
+    S -.->|Opted-in events| G[Agora RTC and Real-Time STT]
     S --> F[Local Faster-Whisper]
     G -.-> M[Local speaker and moderation view]
     F --> M
@@ -214,10 +214,11 @@ The following describes the event target.
 
 ### One-badge Agora trial
 
-**Implementation status.** The USB check runs locally. The worker has a local
-Faster-Whisper path and an opt-in OpenAI file transcription experiment. The Agora
-publisher and transcript receiver are pending. The OpenAI experiment stays off
-for this trial.
+**Implementation status.** The [venue worker and supervised USB check](../voice/AGORA.md)
+support Agora with a local Faster-Whisper fallback. The default check stays offline.
+The venue worker uses a temporary headless Web SDK publisher for one clip at a
+time. Run the separate synthetic test before opting an event into online speech.
+The OpenAI experiment stays off for this trial.
 
 1. Keep one validated WAV and one question ID at the venue. Start with a synthetic
    question. A live test needs permission to send that new recording to Agora.
