@@ -31,4 +31,4 @@ def app():
             store.close()
 
     return create_app(store, staff_token=os.environ["EDITH_VOICE_STAFF_TOKEN"], lifespan=lifespan,
-                      codecs=codecs)
+                      codecs=codecs, screen_token=os.environ.get("EDITH_VOICE_SCREEN_TOKEN"))

@@ -19,6 +19,44 @@ uv --directory voice run --extra opus uvicorn edith_voice.server:app --factory -
 
 Set the same database path for the operator, the server and the workers. The venue provisions voice credentials with `VoiceStore(path).register_device(event, device, token, expires)`, where `expires` is Unix time in seconds. Call `revoke_device(event, device)` to revoke voice access. Keep device tokens unique and load them from the venue's provisioning process. For embedding, install this package and mount `create_app(store, staff_token=event_token_mapping)` under any FastAPI prefix. The mapping scopes staff access by event. A venue with its own staff credentials can instead pass `staff_authorize(event, token)`, which receives the event and raw bearer token and returns a boolean. The callback is the only staff authorization source when supplied. Use one active server and an appropriately protected data volume. Close a store via `store.close()` when the owning service shuts down.
 
+## Live dashboard
+
+The standalone venue server serves the dashboard at `/live`. Open
+`http://127.0.0.1:8782/live` on the venue computer or use the venue HTTPS
+address on a second screen. The two views share a session and require separate
+sign-ins. Do not project the moderator view.
+
+1. Configure `EDITH_VOICE_SCREEN_TOKEN` with a separate high-entropy secret
+   of at least 24 characters before starting the server. This credential can
+   only read the stage stream. With this setting omitted, the staff token can
+   display both views on a trusted machine. Never put the staff token on a
+   shared projector. The standalone credentials cover the whole deployment.
+   For a multi-event service pass separate event-to-token maps as `staff_token`
+   and `screen_token` when creating the app.
+2. Select **Moderator · open Q&A**, enter the event ID, room and staff token.
+   The page starts a 60-second window with 45 seconds to finish uploading.
+   For an existing window, use **Moderator · resume session** with its session ID.
+3. Open **Open projector** on the presentation screen or use the same session ID
+   in **Projector · approved only**. The link contains the session ID only.
+   Sign in with the screen token. A page reload requires the token again.
+4. The count changes as the venue commits each valid recording. The moderator
+   sees how many are transcribing and can edit, publish or dismiss a draft.
+   The queue shows the first 20 waiting questions and the total still pending.
+   Only approved wording and counts reach the projector. The most frequent
+   groups come first. **Leave** signs out of that view and leaves the session running.
+
+The browser reads a streaming HTTP response using the Authorization header.
+Disable proxy response buffering and caching for the live endpoint. The server
+checks its local journal about every 80 ms while a view is connected. It sends
+changed fields and a four-second keepalive. Network interruptions trigger a
+fresh snapshot on reconnect. Silence for 12 seconds triggers a new connection.
+Use a small number of staff displays per room. The badges use the separate
+control channel. Neither page needs a cloud connection.
+
+The USB check runs its own temporary venue and cannot drive this server.
+See [the browser rehearsal](bench/README.md#live-dashboard-rehearsal) for
+the local simulation and timing definitions.
+
 ## API
 
 Badge requests and the control handshake use `Authorization: Bearer <device token>` and `X-Device`. Staff routes use the staff bearer. Request and response timestamps are Unix seconds. HTTP responses carry `Cache-Control: no-store`.
@@ -35,12 +73,18 @@ Badge requests and the control handshake use `Authorization: Bearer <device toke
 | `POST /v1/sessions/{sid}/questions/{id}/review` | Staff sends `operation`, `device` and `decision` (approve or reject). Optional `text` edits the transcript and optional `group` merges related questions. Without a group, equivalent text after Unicode, case, whitespace and punctuation normalization groups automatically. |
 | `GET /v1/sessions/{sid}/questions/{device}/{id}/suggestion` | Staff can inspect a semantic group suggestion for a question awaiting review. Requires an injected local embedding callable. |
 | `GET /v1/sessions/{sid}/dashboard` | Staff can poll representative approved questions with exact counts as moderation progresses. An idempotent moderation retry cannot increase a count. |
+| `GET /v1/sessions/{sid}/live` | Authenticated newline-delimited JSON. Default `view=stage` returns the total received, published count, approved groups and timing. Staff-only `view=moderator` adds private drafts and queue counts. Replace fields as they arrive. A snapshot resets all state and a closed frame ends access. |
 
 The scheduler has one 25-permit cap across all sessions and rooms in the database. Permits expire in at most 12 seconds. Bodies are streamed to a temporary file with a size and timeout bound. The server accepts canonical 16 kHz PCM mono WAV (16-bit, at most 20 seconds), and with the `opus` extra it accepts single-stream mono Ogg Opus declared as captured at 16 kHz and decoded to verify duration. Compressed input is additionally checked for page bounds, sequence and checksums.
 
 SQLite WAL with full synchronous commits holds both the original and its durable receipt. One transaction makes the question visible to its queue shard and frees the permit. Restarts recover complete commits or no commit. SQLite is the authoritative queue across five deterministic shards. A worker that loses its claim can be retried after its work lease; the durable claim prevents late work from overwriting a retry. Temporary input files are process-private and deleted when their handle closes. Use `store.purge()` from an operator maintenance schedule to remove audio older than seven days and question records older than 30 days. Configure expiry for exported backup copies separately. There is no background retention process.
 
 ## Local transcription
+
+The 500-client test ran [OpenAI Whisper](https://github.com/openai/whisper)
+using [SYSTRAN's English small.en conversion](https://huggingface.co/Systran/faster-whisper-small.en)
+with [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) and CTranslate2.
+The venue loads the model from local disk. This path consumes no OpenAI API credits.
 
 Install the `local` extra and stage a compatible Faster-Whisper CTranslate2 model directory on disk. The worker opens it without downloads. With no shard argument one worker takes the oldest available job across all five shards. Set `--shard 0` through `--shard 4` only if dedicated pools cover all five. All processes must access the same local journal. The badge needs no provider credentials.
 

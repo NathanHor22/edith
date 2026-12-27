@@ -1,0 +1,227 @@
+"""Exercise the real streaming transport and a separate worker connection."""
+import asyncio
+import json
+import os
+import socket
+import sys
+import time
+from contextlib import closing
+from threading import Thread
+
+import httpx
+import pytest
+import uvicorn
+from fastapi import HTTPException
+
+from edith_voice import VoiceStore, create_app
+from edith_voice.live import snapshot
+from edith_voice.worker import work_one
+from edith_voice.writes import BadgeWrites
+
+ADMIN = "synthetic-admin-" + "x" * 24
+SCREEN = "synthetic-screen-" + "y" * 24
+STAFF = {"Authorization": "Bearer " + ADMIN}
+VIEW = {"Authorization": "Bearer " + SCREEN}
+
+
+@pytest.fixture
+def venue(tmp_path):
+    path = tmp_path / "venue.db"
+    with closing(VoiceStore(path)) as store, closing(VoiceStore(path)) as worker, closing(socket.socket()) as sock:
+        app = create_app(store, staff_token={"demo": ADMIN, "other": "z" * 30}, screen_token={"demo": SCREEN})
+        sock.bind(("127.0.0.1", 0))
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False))
+        thread = Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started:
+                assert thread.is_alive() and time.monotonic() < deadline
+                time.sleep(0.01)
+            with httpx.Client(base_url=f"http://127.0.0.1:{sock.getsockname()[1]}", timeout=3, trust_env=False) as client:
+                yield client, worker
+        finally:
+            server.should_exit = True
+            thread.join(5)
+            assert not thread.is_alive()
+
+
+def open_room(client):
+    result = client.post("/v1/events/demo/sessions", headers=STAFF,
+                         json={"room": "hall", "operation": "one"})
+    assert result.status_code == 200
+    return result.json()["id"]
+
+
+def enqueue(store, sid, count=1):
+    with store.transaction(write=True) as db:
+        for i in range(count):
+            db.execute("""INSERT INTO questions(session,device,id,digest,audio,received,shard)
+                          VALUES (?,?,'q1','private-digest',?,?,0)""",
+                       (sid, f"private-badge-{i}", b"private-audio", i))
+
+
+def test_stage_counters_private_queue_and_resync(venue):
+    client, worker = venue
+    sid = open_room(client)
+    url = f"/v1/sessions/{sid}/live"
+    with client.stream("GET", url, headers=VIEW) as projection, \
+            client.stream("GET", url + "?view=moderator", headers=STAFF) as panel:
+        assert projection.headers["cache-control"] == "no-store"
+        assert projection.headers["x-accel-buffering"] == "no"
+        public = projection.iter_lines()
+        private = panel.iter_lines()
+
+        def stage():
+            line = next(public)
+            assert "private" not in line and "queue" not in line
+            return json.loads(line)
+
+        first = stage()
+        assert first["type"] == "snapshot" and first["groups"] == [] and first["received"] == 0
+        assert json.loads(next(private))["queue"] == []
+        enqueue(worker, sid, 2)
+        assert stage()["received"] == 2
+        assert json.loads(next(private))["transcribing"] == 2
+        assert work_one(worker, lambda _: "private first draft")
+        result = json.loads(next(private))
+        assert result["queue"] == [{"device": "private-badge-0", "id": "q1", "text": "private first draft"}]
+        assert work_one(worker, lambda _: "private second draft")
+        assert json.loads(next(private))["pending"] == 2
+        for i in range(2):
+            body = {"device": f"private-badge-{i}", "operation": f"publish-{i}",
+                    "decision": "approve", "text": "Approved question"}
+            for _ in range(2):
+                assert client.post(f"/v1/sessions/{sid}/questions/q1/review", headers=STAFF, json=body).is_success
+            assert stage()["groups"] == [{"text": "Approved question", "count": i + 1}]
+
+    with client.stream("GET", url, headers=VIEW) as projection:
+        updates = projection.iter_lines()
+        first = json.loads(next(updates))
+        assert first["type"] == "snapshot" and first["received"] == first["published"] == 2
+        assert first["groups"] == [{"text": "Approved question", "count": 2}]
+        body = {"device": "private-badge-0", "operation": "unpublish", "decision": "reject"}
+        assert client.post(f"/v1/sessions/{sid}/questions/q1/review", headers=STAFF, json=body).is_success
+        assert json.loads(next(updates))["published"] == 1
+        worker.purge(audio_ttl=0, record_ttl=-200)
+        assert json.loads(next(updates)) == {"type": "closed"}
+
+
+def test_live_credential_scope_and_page(venue):
+    client, store = venue
+    sid = open_room(client)
+    url = f"/v1/sessions/{sid}/live"
+    page = client.get("/live")
+    assert page.status_code == 200 and ADMIN not in page.text and SCREEN not in page.text
+    assert "default-src 'none'" in page.headers["content-security-policy"]
+    assert client.get("/live.js").status_code == client.get("/live.css").status_code == 200
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers={"Authorization": "Bearer " + "z" * 30}).status_code == 401
+    assert client.get(url + "?view=moderator", headers=VIEW).status_code == 401
+    assert client.get(url + "?view=bad", headers=VIEW).status_code == 422
+    assert client.get("/v1/events/demo/moderation", headers=VIEW).status_code == 401
+    assert client.post(f"/v1/sessions/{sid}/questions/q1/review", headers=VIEW,
+                       json={"operation": "one", "device": "bad", "decision": "approve"}).status_code == 401
+    with pytest.raises(ValueError):
+        create_app(store, staff_token=ADMIN, screen_token=ADMIN)
+
+
+def test_bounded_moderator_window_and_independent_session(venue):
+    client, store = venue
+    sid = open_room(client)
+    enqueue(store, sid, 23)
+    with store.transaction(write=True) as db:
+        db.execute("UPDATE questions SET state='review', transcript='draft' WHERE session=?", (sid,))
+        result = snapshot(db, sid, True)
+        assert result["pending"] == 23 and len(result["queue"]) == 20
+        assert snapshot(db, sid, False) == {"groups": [], "published": 0, "received": 23}
+        assert snapshot(db, "other", True)["pending"] == 0
+
+
+def test_commit_isolation_and_no_early_success(tmp_path):
+    with closing(VoiceStore(tmp_path / "test.db")) as store:
+        write = BadgeWrites(store)
+
+        def save(name, failure=None):
+            def op(db):
+                db.execute("INSERT INTO reviews VALUES ('demo',?,'body')", (name,))
+                if failure:
+                    raise failure
+                return name
+            return op
+
+        async def exercise():
+            results = await asyncio.gather(write(save("yes")), write(save("no", HTTPException(409))),
+                                           write(save("also")), return_exceptions=True)
+            assert results[0] == "yes" and results[2] == "also"
+            assert results[1].status_code == 409
+            failed = await asyncio.gather(write(save("bad")), write(save("error", OSError("disk"))),
+                                          return_exceptions=True)
+            assert all(isinstance(outcome, OSError) for outcome in failed)
+            assert await write(save("next")) == "next"
+
+        asyncio.run(exercise())
+        with store.transaction() as db:
+            assert {r[0] for r in db.execute("SELECT operation FROM reviews")} == {"yes", "also", "next"}
+
+
+@pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1", reason="requires a local browser")
+def test_browser_publication_and_reconnect(venue, tmp_path):
+    from playwright.sync_api import sync_playwright, expect
+
+    client, worker = venue
+    errors = []
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(
+            channel="msedge" if sys.platform == "win32" else None, headless=True,
+            args=["--disable-background-networking"],
+            env={k: v for k, v in os.environ.items() if not k.startswith(("AGORA_", "EDITH_", "OPENAI_"))})
+        staff = browser.new_page(viewport={"width": 1120, "height": 760})
+        stage = browser.new_page(viewport={"width": 1280, "height": 720})
+        for page in [staff, stage]:
+            page.on("pageerror", lambda error: errors.append(error))
+            page.set_default_timeout(6000)
+        staff.goto(str(client.base_url.join("/live")))
+        staff.select_option("#mode", "open")
+        staff.fill("#event", "demo")
+        staff.fill("#hall", "Auditorium")
+        staff.fill("#key", ADMIN)
+        staff.click("#enter")
+        expect(staff.locator("#display")).to_be_visible()
+        sid = staff.inner_text("#session")
+        stage.goto(staff.locator("#link").evaluate("el => el.href"))
+        expect(stage.locator("#sid")).to_have_value(sid)
+        stage.fill("#key", SCREEN)
+        stage.click("#enter")
+        expect(stage.locator("#display")).to_be_visible()
+        enqueue(worker, sid, 2)
+        expect(stage.locator("#received")).to_have_text("2")
+        assert work_one(worker, lambda _: "A private draft")
+        editor = staff.locator("textarea").first
+        expect(editor).to_have_value("A private draft")
+        text = "How do we keep badges working when the internet goes down?"
+        editor.fill(text)
+        assert work_one(worker, lambda _: "Another private draft")
+        expect(staff.locator("#pending")).to_have_text("2")
+        expect(editor).to_have_value(text)
+        staff.screenshot(path=tmp_path / "staff.png")
+        assert "private" not in stage.inner_text("body")
+        staff.get_by_text("Publish", exact=True).first.click()
+        expect(stage.locator(".question span")).to_have_text(text)
+        expect(staff.locator("#pending")).to_have_text("1")
+        staff.get_by_text("Dismiss", exact=True).click()
+        expect(staff.locator("#pending")).to_have_text("0")
+        stage.screenshot(path=tmp_path / "stage.png")
+        for page in [staff, stage]:
+            page.set_viewport_size({"width": 360, "height": 740})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert page.evaluate("!localStorage.length && !sessionStorage.length")
+        stage.reload()
+        expect(stage.locator("#key")).to_have_value("")
+        stage.fill("#key", SCREEN)
+        stage.click("#enter")
+        expect(stage.locator(".question span")).to_have_text(text)
+        stage.click("#exit")
+        expect(stage.locator(".question")).to_have_count(0)
+        assert not errors
+        browser.close()

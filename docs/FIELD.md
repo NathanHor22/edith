@@ -20,6 +20,10 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 
 ## One badge first
 
+The [live dashboard test](../voice/bench/README.md#live-dashboard-rehearsal)
+uses synthetic badges, a local GPU and two browser pages. Repeat with a human
+moderator and the venue projector before relying on its latency in a room.
+
 The first pilot uses one compact unit, one test identity and one laptop. Work down
 this list before starting a two-badge trial. The targets are proposed acceptance
 criteria. Keep raw speech, transcripts and device identifiers private.

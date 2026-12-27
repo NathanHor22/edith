@@ -17,8 +17,10 @@ from starlette.requests import ClientDisconnect
 from pydantic import BaseModel, Field
 
 from .grouping import suggest_group
+from .live import approved_groups, install_pages, stream
 from .opus import validate_opus
 from .store import receipt, shard_for
+from .writes import BadgeWrites
 
 Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,90}$")]
 MAX_BYTES = 640_044
@@ -57,24 +59,44 @@ def validate_wav(data):
         raise ValueError("expected canonical 16 kHz, 16-bit, mono PCM WAV")
 
 
+def _preload_opus():
+    try:
+        import av  # noqa: F401
+    except ImportError:
+        pass  # The optional codec is unnecessary for WAV-only venues.
+
+
 def opus_pool():
     # Keep Python Ogg validation and native Opus decoding off the HTTP loop.
     # Spawn avoids inheriting SQLite handles or a live server socket.
-    return ProcessPoolExecutor(max_workers=3, mp_context=multiprocessing.get_context("spawn"))
+    pool = ProcessPoolExecutor(max_workers=3, mp_context=multiprocessing.get_context("spawn"))
+    # Start the validators before the audience submits its first clip.
+    for _ in range(3):
+        pool.submit(_preload_opus)
+    return pool
 
 
 def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, minimum_similarity=0.88,
-               lifespan=None, codecs=None):
+               lifespan=None, codecs=None, screen_token=None):
     if not 0 < minimum_similarity <= 1:
         raise ValueError("minimum_similarity must be in (0, 1]")
     tokens = dict(staff_token) if isinstance(staff_token, Mapping) else None
+    screens = dict(screen_token) if isinstance(screen_token, Mapping) else None
+    if screen_token is not None:
+        staff_values = tokens.values() if tokens is not None else [staff_token]
+        for key in screens.values() if screens is not None else [screen_token]:
+            if not isinstance(key, str) or len(key) < 24 or key in staff_values:
+                raise ValueError("use a separate high-entropy screen token of at least 24 characters")
     if staff_authorize is None:
         configured = tokens.values() if tokens is not None else [staff_token]
         if any(not isinstance(token, str) or len(token) < 24 for token in configured):
             raise ValueError("use a high-entropy staff token of at least 24 characters")
     app = FastAPI(title="Edith voice", docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
+    install_pages(app)
     active_transfers = 0
+    app.state.peak_active_uploads = 0
+    write = BadgeWrites(store)
 
     @app.middleware("http")
     async def private_responses(request, call_next):
@@ -131,9 +153,9 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             return dict(get_session(db, sid))
 
     @app.post("/v1/sessions/{sid}/permits")
-    def permit(sid: Identifier, body: PermitRequest, authorization: str = Header(""),
-               x_device: str = Header("")):
-        with store.transaction(write=True) as db:
+    async def permit(sid: Identifier, body: PermitRequest, authorization: str = Header(""),
+                     x_device: str = Header("")):
+        def admit(db):
             session = get_session(db, sid)
             authenticate_device(db, session["event"], x_device, authorization)
             existing = get_question(db, sid, x_device, body.question)
@@ -159,6 +181,8 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                        (token, sid, x_device, body.question, expires))
             return {"token": token, "expires": expires}
 
+        return await write(admit)
+
     @app.put("/v1/questions/{question}/audio")
     async def upload(question: Identifier, request: Request, x_session: Identifier = Header(),
                      authorization: str = Header(""), x_device: str = Header(""),
@@ -171,8 +195,8 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
         if not re.fullmatch(r"[0-9a-f]{64}", x_sha256):
             raise HTTPException(400, "X-SHA256 required")
         owner = secrets.token_urlsafe(18)
-        transfer_seconds = LEASE_SECONDS
-        with store.transaction(write=True) as db:
+
+        def acquire(db):
             session = get_session(db, x_session)
             authenticate_device(db, session["event"], x_device, authorization)
             existing = get_question(db, x_session, x_device, question)
@@ -185,9 +209,16 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                 if not claim.rowcount:
                     raise HTTPException(409, "valid unused lease required")
                 expiration = db.execute("SELECT expires FROM leases WHERE token=?", (x_permit,)).fetchone()
-                transfer_seconds = max(0, expiration["expires"] - store.clock())
+                return expiration["expires"]
+            return None
+
         active_transfers += 1
+        app.state.peak_active_uploads = max(app.state.peak_active_uploads, active_transfers)
+        release = False
         try:
+            expires = await write(acquire)
+            release = expires is not None
+            transfer_seconds = max(0, expires - store.clock()) if release else LEASE_SECONDS
             with tempfile.TemporaryFile() as temp:
                 size = 0
                 digest = hashlib.sha256()
@@ -217,7 +248,9 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                     validate_wav(data)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
-            with store.transaction(write=True) as db:
+
+            def persist(db):
+                session = get_session(db, x_session)
                 authenticate_device(db, session["event"], x_device, authorization)
                 existing = get_question(db, x_session, x_device, question)
                 if existing:
@@ -235,11 +268,16 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                             shard_for(session["event"], x_session, x_device, question)))
                 db.execute("DELETE FROM leases WHERE token=?", (x_permit,))
                 return receipt(get_question(db, x_session, x_device, question))
+
+            result = await write(persist)
+            release = False
+            return result
         finally:
             active_transfers -= 1
-            if x_permit:
-                with store.transaction(write=True) as db:
+            if release:
+                def abandon(db):
                     db.execute("UPDATE leases SET owner=NULL WHERE token=? AND owner=?", (x_permit, owner))
+                await write(abandon)
 
     @app.get("/v1/events/{event}/moderation")
     def moderation(event: Identifier, authorization: str = Header("")):
@@ -323,12 +361,19 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             rows = db.execute("""SELECT group_id,approved_text FROM questions
                                  WHERE session=? AND state='approved'
                                  ORDER BY received,device,id""", (sid,))
-            groups = {}
-            for row in rows:
-                entry = groups.setdefault(row["group_id"],
-                                          {"text": row["approved_text"], "count": 0})
-                entry["count"] += 1
-            return {"groups": list(groups.values())}
+            return {"groups": approved_groups(rows)}
+
+    @app.get("/v1/sessions/{sid}/live")
+    def live(sid: Identifier, view: Literal["stage", "moderator"] = "stage", authorization: str = Header("")):
+        def authorize(event):
+            if view == "moderator" or screen_token is None:
+                return authenticate_staff(authorization, event)
+            expected = screens.get(event) if screens is not None else screen_token
+            kind, _, token = authorization.partition(" ")
+            if kind != "Bearer" or not expected or not hmac.compare_digest(token.encode(), expected.encode()):
+                raise HTTPException(401, "screen credential required")
+
+        return stream(store, sid, view == "moderator", authorize)
 
     @app.get("/v1/events/{event}/presence")
     def presence(event: Identifier, authorization: str = Header("")):
@@ -356,8 +401,8 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             await socket.close(code=1008)
             return
 
-        def snapshot(sleep_until=None):
-            with store.transaction(write=True) as db:
+        async def snapshot(sleep_until=None):
+            def update(db):
                 authenticate_device(db, event, device, auth)
                 now = store.clock()
                 db.execute("UPDATE devices SET seen=?,sleep_until=? WHERE event=? AND device=?",
@@ -370,8 +415,10 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                 return {"type": "snapshot", "version": 1, "cursor": cursor,
                         "sessions": sessions, "heartbeat_seconds": 5, "offline_seconds": 15}
 
+            return await write(update)
+
         try:
-            state = snapshot()
+            state = await snapshot()
             await socket.accept()
             await socket.send_json(state)
             while True:
@@ -383,7 +430,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                 if sleep is not None and (type(sleep) is not int or not 1 <= sleep <= 3600):
                     await socket.close(code=1008)
                     break
-                await socket.send_json(snapshot(store.clock() + sleep if sleep else None))
+                await socket.send_json(await snapshot(store.clock() + sleep if sleep else None))
         except WebSocketDisconnect:
             pass
         except (HTTPException, TimeoutError, ValueError):

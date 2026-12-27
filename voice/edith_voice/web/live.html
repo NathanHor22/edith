@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edith · Live Q&amp;A</title>
+  <link rel="stylesheet" href="live.css">
+  <script src="live.js" defer></script>
+</head>
+<body>
+  <header>
+    <b class="brand"><i aria-hidden="true"></i>EDITH</b>
+    <span id="room">Live Q&amp;A</span>
+    <span id="status" role="status">Venue</span>
+    <button id="exit" class="plain" hidden>Leave</button>
+  </header>
+  <main>
+    <form id="login" autocomplete="off">
+      <h1>Live Q&amp;A</h1>
+      <label>View
+        <select id="mode">
+          <option value="stage">Projector · approved only</option>
+          <option value="moderator">Moderator · resume session</option>
+          <option value="open">Moderator · open Q&amp;A</option>
+        </select>
+      </label>
+      <div id="existing">
+        <label>Session ID<input id="sid" pattern="[A-Za-z0-9_\-]{1,90}" required></label>
+      </div>
+      <div id="new" hidden>
+        <label>Event ID<input id="event" pattern="[A-Za-z0-9_\-]{1,90}"></label>
+        <label>Room<input id="hall" pattern="[A-Za-z0-9_\-]{1,90}"></label>
+      </div>
+      <label><span id="keyLabel">Screen token</span>
+        <input type="password" id="key" autocomplete="off" required>
+      </label>
+      <button id="enter">Show questions</button>
+    </form>
+    <p id="error" role="alert" hidden></p>
+    <article id="display" hidden>
+      <section class="meters">
+        <div><span>Questions received</span><strong id="received">0</strong></div>
+        <div id="reviewStats" hidden>
+          <span>Transcribing</span><strong id="transcribing">0</strong>
+        </div>
+        <div><span id="phase">Q&amp;A open</span><strong id="clock">01:00</strong></div>
+      </section>
+      <div id="tools" hidden>
+        <span id="unavailable" role="status"></span>
+        <span>Session <code id="session"></code></span>
+        <a id="link" target="_blank" rel="noopener">Open projector ↗</a>
+      </div>
+      <div id="columns">
+        <section id="backstage" hidden>
+          <h2>Ready to review <span id="pending">0</span></h2>
+          <p class="empty" id="waiting">New transcripts will appear here.</p>
+          <div id="queue"></div>
+        </section>
+        <section>
+          <h2>Audience questions <span id="published">0</span></h2>
+          <p class="empty" id="prompt">Ask a question on your badge.</p>
+          <div id="groups"></div>
+        </section>
+      </div>
+    </article>
+  </main>
+  <template id="draft">
+    <div class="draft">
+      <textarea aria-label="Question to publish" rows="3" maxlength="4000" required></textarea>
+      <div class="actions"><button data-decision="reject" class="plain">Dismiss</button>
+      <button data-decision="approve">Publish</button></div>
+    </div>
+  </template>
+</body>
+</html>

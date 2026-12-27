@@ -1,0 +1,75 @@
+:root {
+  --paper: #f5f3eb;
+  --ink: #1b1c19;
+  --accent: #bf3617;
+  --rule: #bcbcb4;
+  --muted: #61635b;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.4 "Helvetica Neue", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+* {box-sizing:border-box}
+[hidden] {display:none !important}
+body {margin:0 auto; width:min(91%, 1650px); padding-bottom:8vh}
+header, .brand, #tools, .actions, h2 {display:flex; align-items:center; gap:1rem}
+header {height:clamp(68px, 10vh, 112px); border-bottom:2px solid; font-weight:600}
+.brand {letter-spacing:.15em; gap:.6rem}
+.brand i {width:1.05em; height:.86em; display:grid; align-items:center;
+  border-block:.2em solid var(--accent); transform:skewX(-14deg)}
+.brand i::after {content:""; width:76%; height:.2em; background:var(--accent)}
+#room {border-left:1px solid var(--rule); padding-left:1rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#status {margin-left:auto; display:flex; align-items:center; gap:.5em}
+#status::before {content:""; width:.6rem; height:.6rem; border-radius:50%; background:var(--muted)}
+#status[data-state="live"]::before {background:#287443}
+#status[data-state="stale"]::before {background:var(--accent)}
+button, input, select, textarea {font:inherit; color:inherit; background:transparent; border:1px solid var(--rule);
+  width:100%; padding:.7rem; border-radius:5px}
+input, select, textarea {background:#fffef9}
+button {width:auto; padding:.66rem 1.15rem; background:var(--ink); color:white; border:0; font-weight:600; cursor:pointer}
+button:disabled {opacity:.5; cursor:wait}
+button.plain {background:none; color:var(--ink); padding:.4rem 0}
+button:hover, a:hover {text-decoration:underline}
+:focus-visible {outline:3px solid #1960a3; outline-offset:2px}
+a {color:var(--ink); text-underline-offset:.2em}
+#login {width:min(100%, 425px); margin:clamp(32px, 10vh, 112px) auto 0}
+h1 {font-size:clamp(42px, 6vw, 72px); margin:0; letter-spacing:-.065em; line-height:1.04}
+label {display:grid; gap:.4rem; margin:1.2rem 0; font-weight:600}
+label input, label select {font-weight:400}
+#enter {width:100%; background:var(--accent); padding:.9rem}
+#error {color:var(--accent); text-align:center; font-weight:bold}
+.meters {display:flex; justify-content:space-between; align-items:baseline; gap:3vw; padding:4vh 0; border-bottom:2px solid}
+.meters span, #status, h2 {font-size:clamp(13px, 1.4vw, 24px); font-weight:650; letter-spacing:.075em; text-transform:uppercase}
+.meters strong {display:block; font-size:clamp(52px, min(13vw, 17vh), 215px); line-height:1;
+  letter-spacing:-.06em; margin-top:.1em; margin-left:-.04em}
+.meters div:last-child {text-align:right}
+#received, #pending, #unavailable {color:var(--accent)}
+#tools {padding:1rem 0; font-size:.85rem; flex-wrap:wrap; border-bottom:1px solid var(--rule)}
+#tools code {overflow-wrap:anywhere}
+#tools a {margin-left:auto}
+#unavailable:empty {display:none}
+#display.private #columns {display:grid; grid-template-columns:1fr 1fr; gap:5vw}
+#columns section {min-width:0}
+h2 {margin:0; padding:1.55rem 0 .9rem; justify-content:space-between; border-bottom:1px solid var(--rule)}
+.empty {color:var(--muted); margin:6vh 0; font-size:clamp(24px, 3.1vw, 54px); letter-spacing:-.035em}
+.question {display:flex; align-items:baseline; justify-content:space-between; gap:2rem; padding:.65em 0;
+  border-bottom:1px solid var(--rule); font-size:clamp(26px, 3vw, 58px); line-height:1.18; letter-spacing:-.034em}
+.question:first-child {font-size:clamp(30px, 4.3vw, 82px); font-weight:600}
+.question span {overflow-wrap:anywhere; white-space:pre-wrap}
+.question b {color:var(--accent); font-size:.8em; letter-spacing:-.045em}
+.private .question, .private .empty {font-size:clamp(20px, 1.7vw, 32px)}
+.private .meters strong {font-size:clamp(38px, 7vw, 82px)}
+.draft {padding:1.1rem 0; border-bottom:1px solid var(--rule)}
+.draft textarea {resize:vertical; font-size:1.1rem}
+.actions {justify-content:flex-end; margin-top:.6rem}
+@media(max-width:760px) {
+  :root {font-size:15px}
+  header {gap:.6rem}
+  #room {padding-left:.6rem}
+  .meters {padding:1.3rem 0}
+  .private .meters span {font-size:10px; letter-spacing:0}
+  .private .meters strong {font-size:clamp(30px, 8vw, 52px)}
+  #display.private #columns {display:block}
+  #tools a {margin:0}
+}
+@media(max-width:450px) {#room {display:none}}

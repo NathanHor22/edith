@@ -101,6 +101,51 @@ For a CPU smoke test, use `--count 4` with the model and clip paths alone.
 See [worker setup](../README.md) for continuous operation. To repeat the first
 restart configuration use `--device cuda --workers 3 --batch-size 1`.
 
+## Live dashboard rehearsal
+
+Batch 028.1 adds two real headless browser pages on the same Windows host. Use
+the same options and synthetic clips as above. Install Microsoft Edge on
+Windows or the Playwright Chromium binary on other platforms.
+
+```powershell
+uv --directory voice run --locked --all-extras python bench/burst.py @options --simultaneous --dashboard
+uv --directory voice run --locked --all-extras python bench/burst.py @options --simultaneous --dashboard --last-second
+$env:EDITH_DISPLAY_TEST = '1'
+uv --directory voice run --locked --all-extras pytest -q tests/test_live.py
+```
+
+One page edits and publishes questions, the other shows approved text. The
+synthetic benchmark clicks Publish on the first draft only, verifies the same
+text reached the projector and checks the remaining 499 are still private.
+The real moderator decides when to click. A separate browser test edits a
+draft, dismisses another, reconnects and checks a narrow viewport.
+
+Timing starts when the 500 clients request permits. The counter latency for
+each clip starts at the timestamp written into its durable receipt and ends
+when the projector page's DOM includes it in the total. The first draft is
+measured in the moderator page. Publish latency runs from the synthetic click
+to the question appearing in the projector DOM. These measurements exclude
+recording, human reading time, physical display refresh and venue network delay.
+
+The initial browser run measured a 1,505 ms p95 counter delay and 1,389 ms
+from the first click to publication. Heartbeats, permits and uploads now
+share short SQLite transactions off the HTTP event loop. Each request keeps
+its own savepoint. Success is returned only after the outer commit. The
+validators start before the first upload.
+
+| 500 clients | All receipts | First count | First draft | First click to stage | Receipt to count p95 | All transcripts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Burst at open | 11.49 s | 0.72 s | 2.34 s | 94 ms | 106 ms | 53.30 s |
+| Everyone starts 0.1 s before close | 13.18 s | 0.84 s | 2.43 s | 156 ms | 156 ms | 53.85 s |
+
+Client requests can still be awaiting replies after a permit is freed. Measure
+active uploads on the server separately from the client's outstanding requests.
+The server recorded a peak of 25 in the closing run, while the client had 26
+outstanding. All 500 stayed online. In that run, the counter's slowest update
+took 1,007 ms. The 95th percentile time from receipt to a transcript was 40.16 s.
+Faster intake can leave more recordings waiting for one GPU. This test measured
+one publish action per run, with no human decision time.
+
 ## Release limits
 
 The test checks ownership, count and latency. It does not score word accuracy,
