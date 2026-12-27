@@ -1,4 +1,5 @@
 #include "radio.h"
+#include "peer_link.h"
 #include <stdatomic.h>
 #include <inttypes.h>
 #include <string.h>
@@ -6,11 +7,16 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "host/ble_hs.h"
+#include "host/ble_sm.h"
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
+
+#if !CONFIG_BT_NIMBLE_SM_SC || defined(CONFIG_BT_NIMBLE_SM_LEGACY) || defined(CONFIG_BT_NIMBLE_SM_SC_DEBUG_KEYS)
+#error "Configure a fresh build with sdkconfig.defaults for BLE Secure Connections"
+#endif
 
 // A fresh address and 64-bit alias per window. The alias is public and has no
 // authority. It is never a registration, pairing proof or meeting receipt.
@@ -19,12 +25,21 @@ static const ble_uuid128_t service = BLE_UUID128_INIT(
     0x10,0x39,0xfa,0xf1,0xdb,0xa4,0x0a,0xb3,0xcc,0x41,0x31,0x64,0xb0,0x9d,0x05,0xed);
 static const ble_uuid128_t identity = BLE_UUID128_INIT(
     0x11,0x39,0xfa,0xf1,0xdb,0xa4,0x0a,0xb3,0xcc,0x41,0x31,0x64,0xb0,0x9d,0x05,0xed);
+static const ble_uuid128_t proof = BLE_UUID128_INIT(
+    0x12,0x39,0xfa,0xf1,0xdb,0xa4,0x0a,0xb3,0xcc,0x41,0x31,0x64,0xb0,0x9d,0x05,0xed);
 enum { WINDOW_MS = 45000, MAX_NEARBY = 12 };
 static uint8_t alias[8];
 static uint32_t deadline;
 static atomic_bool running, ready, start_adv, host_returned;
 static bool stopping;
 static atomic_int connection = ATOMIC_VAR_INIT(BLE_HS_CONN_HANDLE_NONE);
+// Only the host task touches the live ticket after radio_find, until it exits.
+static edl_t trial;
+static edl_role_t role;
+static atomic_bool verified, failed;
+static bool connecting, passkey_used, showing_result;
+static uint16_t proof_handle;
+static int gap_event(struct ble_gap_event *event, void *arg);
 static struct sighting {
     uint8_t id[8], count;
     uint32_t since, last;
@@ -36,12 +51,81 @@ static int read_alias(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
     return os_mbuf_append(ctx->om, alias, sizeof alias) ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
 }
 
+static void fail_trial(void) {
+    if (!atomic_load(&verified) && !atomic_exchange(&failed, true))
+        ESP_LOGW(TAG, "link unconfirmed");
+}
+
+static bool secure(uint16_t conn) {
+    struct ble_gap_conn_desc desc;
+    return role && !atomic_load(&failed) && atomic_load(&connection) == conn &&
+           ble_gap_conn_find(conn, &desc) == 0 && desc.sec_state.encrypted &&
+           desc.sec_state.authenticated && desc.sec_state.key_size == 16;
+}
+
+static void complete(void) {
+    if (edl_done(&trial) && !atomic_load(&failed)) {
+        atomic_store(&verified, true);
+        ESP_LOGI(TAG, "peer verified");
+    }
+}
+
+static bool receive(struct os_mbuf *om) {
+    uint8_t token[EDL_PROOF];
+    return om && OS_MBUF_PKTLEN(om) == sizeof token &&
+           os_mbuf_copydata(om, 0, sizeof token, token) == 0 &&
+           edl_receive(&trial, token, sizeof token);
+}
+
+static int access_proof(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctx, void *arg) {
+    if (role != EDL_PERIPHERAL || !secure(conn)) return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
+    if (ctx->op == BLE_GATT_ACCESS_OP_WRITE_CHR && receive(ctx->om)) {
+        complete();
+        return 0;
+    }
+    if (ctx->op == BLE_GATT_ACCESS_OP_READ_CHR && edl_out(&trial) &&
+        !os_mbuf_append(ctx->om, edl_out(&trial), EDL_PROOF) && edl_sent(&trial)) return 0;
+    fail_trial();
+    return BLE_ATT_ERR_UNLIKELY;
+}
+
 static const struct ble_gatt_chr_def chars[] = {
-    {.uuid=&identity.u, .access_cb=read_alias, .flags=BLE_GATT_CHR_F_READ}, {0}
+    {.uuid=&identity.u, .access_cb=read_alias, .flags=BLE_GATT_CHR_F_READ},
+    {.uuid=&proof.u, .access_cb=access_proof, .min_key_size=16,
+     .flags=BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_READ_AUTHEN |
+            BLE_GATT_CHR_F_WRITE_AUTHEN | BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_WRITE_ENC}, {0}
 };
 static const struct ble_gatt_svc_def services[] = {
     {.type=BLE_GATT_SVC_TYPE_PRIMARY, .uuid=&service.u, .characteristics=chars}, {0}
 };
+
+static int wrote(uint16_t conn, const struct ble_gatt_error *error, struct ble_gatt_attr *attr, void *arg);
+
+static bool send_proof(uint16_t conn) {
+    const uint8_t *out = edl_out(&trial);
+    return out && !ble_gattc_write_flat(conn, proof_handle, out, EDL_PROOF, wrote, NULL);
+}
+
+static int read_proof(uint16_t conn, const struct ble_gatt_error *error, struct ble_gatt_attr *attr, void *arg) {
+    if (error->status || !secure(conn) || !attr || !receive(attr->om) || !send_proof(conn))
+        fail_trial();
+    return 0;
+}
+
+static int wrote(uint16_t conn, const struct ble_gatt_error *error, struct ble_gatt_attr *attr, void *arg) {
+    if (error->status || !secure(conn) || !edl_sent(&trial)) fail_trial();
+    else if (edl_done(&trial)) complete();
+    else if (ble_gattc_read(conn, proof_handle, read_proof, NULL)) fail_trial();
+    return 0;
+}
+
+static int found(uint16_t conn, const struct ble_gatt_error *error,
+                 const struct ble_gatt_chr *chr, void *arg) {
+    if (!secure(conn)) fail_trial();
+    else if (!error->status && chr && !proof_handle) proof_handle = chr->val_handle;
+    else if (error->status != BLE_HS_EDONE || !proof_handle || !send_proof(conn)) fail_trial();
+    return 0;
+}
 
 // The controller supplies single legacy PDUs. Restrict parsing to our exact AD
 // layout and reject duplicate callbacks within a single advertising interval.
@@ -50,7 +134,9 @@ static void sighting(const struct ble_gap_disc_desc *p) {
     const uint8_t *d = p->data;
     if (memcmp(d, "\x02\x01\x06\x19\x21", 5) || memcmp(d+5, service.value, 16)) return;
     const uint8_t *id = d+21;
-    if (memcmp(id, alias, 8) == 0) return;
+    if (role == EDL_CENTRAL) {
+        if (connecting || memcmp(id, trial.alias, 8)) return;
+    } else if (memcmp(id, alias, 8) == 0) return;
     uint32_t now = (uint32_t)(esp_timer_get_time()/1000);
     struct sighting *s = NULL;
     for (size_t i=0; i<MAX_NEARBY; i++) {
@@ -65,8 +151,15 @@ static void sighting(const struct ble_gap_disc_desc *p) {
         s->since=now;
     } else if (now-s->last < 150) return;
     s->last=now;
-    if (s->count < 3 && ++s->count == 3)
+    if (s->count < 3 && ++s->count == 3) {
         ESP_LOGI(TAG, "nearby badge, three sightings (no contact saved)");
+        if (role == EDL_CENTRAL) {
+            connecting = true;
+            if (ble_gap_disc_cancel() ||
+                ble_gap_connect(BLE_OWN_ADDR_RANDOM, &p->addr, 6000, NULL, gap_event, NULL))
+                fail_trial();
+        }
+    }
 }
 
 static int gap_event(struct ble_gap_event *event, void *arg) {
@@ -78,11 +171,36 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
         if (!event->connect.status) {
             atomic_store(&connection, event->connect.conn_handle);
             ESP_LOGI(TAG, "discovery link open");
-        } else atomic_store(&start_adv, true);
+            if (role == EDL_CENTRAL && ble_gap_security_initiate(event->connect.conn_handle))
+                fail_trial();
+        } else if (role) fail_trial();
+        else atomic_store(&start_adv, true);
+        break;
+    case BLE_GAP_EVENT_PASSKEY_ACTION:
+        if (role) {
+            struct ble_sm_io io = {.action=event->passkey.params.action, .passkey=trial.passkey};
+            uint8_t expected = role == EDL_CENTRAL ? BLE_SM_IOACT_INPUT : BLE_SM_IOACT_DISP;
+            if (passkey_used || io.action != expected || atomic_load(&failed)) fail_trial();
+            else {
+                passkey_used = true;
+                if (ble_sm_inject_io(event->passkey.conn_handle, &io)) fail_trial();
+            }
+        }
+        break;
+    case BLE_GAP_EVENT_ENC_CHANGE:
+        if (role) {
+            uint16_t conn = event->enc_change.conn_handle;
+            if (event->enc_change.status || !passkey_used || !secure(conn) ||
+                !edl_secure(&trial, true, true, 16)) fail_trial();
+            else if (role == EDL_CENTRAL &&
+                     ble_gattc_disc_chrs_by_uuid(conn, 1, UINT16_MAX, &proof.u, found, NULL))
+                fail_trial();
+        }
         break;
     case BLE_GAP_EVENT_DISCONNECT:
         atomic_store(&connection, BLE_HS_CONN_HANDLE_NONE);
-        atomic_store(&start_adv, true);
+        if (role) fail_trial();
+        else atomic_store(&start_adv, true);
         ESP_LOGI(TAG, "discovery link closed");
         break;
     default: break;
@@ -106,9 +224,15 @@ static void host(void *arg) {
 }
 
 bool radio_active(void) { return atomic_load(&running); }
+bool radio_verified(void) { return radio_active() && atomic_load(&verified); }
+
+bool radio_arm(char side, const char *ticket, uint32_t now) {
+    return !radio_active() && edl_arm(&trial, side, ticket, now);
+}
 
 bool radio_clear_idle(void) {
     if (radio_active()) return false;
+    edl_clear(&trial);
     memset(alias, 0, sizeof alias);
     memset(peers, 0, sizeof peers);
     return true;
@@ -122,8 +246,24 @@ void radio_find(uint32_t now) {
     atomic_store(&start_adv, false);
     atomic_store(&host_returned, false);
     atomic_store(&connection, BLE_HS_CONN_HANDLE_NONE);
-    if (nimble_port_init() != ESP_OK) { ESP_LOGE(TAG, "BLE init failed"); return; }
+    atomic_store(&failed, false);
+    atomic_store(&verified, false);
+    connecting = passkey_used = showing_result = false;
+    proof_handle = 0;
+    role = edl_begin(&trial, now);
+    if (nimble_port_init() != ESP_OK) {
+        edl_clear(&trial);
+        ESP_LOGE(TAG, "BLE init failed");
+        return;
+    }
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_sc_only = 1;
+    ble_hs_cfg.sm_bonding = 0;
+    ble_hs_cfg.sm_mitm = role != EDL_NONE;
+    ble_hs_cfg.sm_io_cap = role == EDL_CENTRAL ? BLE_HS_IO_KEYBOARD_ONLY :
+                           role == EDL_PERIPHERAL ? BLE_HS_IO_DISPLAY_ONLY : BLE_HS_IO_NO_INPUT_OUTPUT;
     esp_fill_random(alias, sizeof alias);
+    if (role == EDL_PERIPHERAL) memcpy(alias, trial.alias, sizeof alias);
     ESP_LOGI(TAG, "window %02x%02x%02x%02x%02x%02x%02x%02x", alias[0], alias[1],
              alias[2], alias[3], alias[4], alias[5], alias[6], alias[7]);
     ble_hs_cfg.sync_cb=synced;
@@ -132,6 +272,7 @@ void radio_find(uint32_t now) {
     if (ble_gatts_count_cfg(services) || ble_gatts_add_svcs(services)) {
         ESP_LOGE(TAG, "discovery service unavailable");
         nimble_port_deinit();
+        edl_clear(&trial);
         return;
     }
     deadline=now+WINDOW_MS;
@@ -140,17 +281,27 @@ void radio_find(uint32_t now) {
 }
 
 void radio_tick(uint32_t now) {
-    if (!radio_active()) return;
+    if (!radio_active()) {
+        edl_expire(&trial, now);
+        return;
+    }
     if (stopping) {
         if (!atomic_load(&host_returned)) return;
         int rc=nimble_port_deinit();
+        edl_clear(&trial);
         atomic_store(&running, false);
         ESP_LOGI(TAG, "discovery ended, deinit %d", rc);
         return;
     }
+    if (!showing_result && (atomic_load(&failed) || atomic_load(&verified))) {
+        showing_result = true;
+        uint32_t hold = atomic_load(&verified) ? 5000 : 0;
+        if ((int32_t)(deadline - now) > (int32_t)hold) deadline = now + hold;
+    }
     int32_t left=(int32_t)(deadline-now);
     if (left<=0) {
         if (ble_gap_disc_active()) ble_gap_disc_cancel();
+        if (ble_gap_conn_active()) ble_gap_conn_cancel();
         if (ble_gap_adv_active()) ble_gap_adv_stop();
         int link=atomic_load(&connection);
         if (link!=BLE_HS_CONN_HANDLE_NONE && left > -1500) {
@@ -174,11 +325,15 @@ void radio_tick(uint32_t now) {
         .conn_mode=BLE_GAP_CONN_MODE_UND, .disc_mode=BLE_GAP_DISC_MODE_GEN,
         .itvl_min=480, .itvl_max=640
     };
-    int rc=ble_gap_adv_set_data(ad,sizeof ad);
-    if (!rc) rc=ble_gap_adv_start(BLE_OWN_ADDR_RANDOM, NULL, left, &adv, gap_event,NULL);
+    int rc=0;
+    if (role != EDL_CENTRAL) {
+        rc=ble_gap_adv_set_data(ad,sizeof ad);
+        if (!rc) rc=ble_gap_adv_start(BLE_OWN_ADDR_RANDOM, NULL, left, &adv, gap_event,NULL);
+    }
     if (rc) { ESP_LOGE(TAG, "advertising error %d", rc); deadline=now; return; }
-    if (!ble_gap_disc_active()) {
-        const struct ble_gap_disc_params scan={.passive=1, .itvl=480, .window=96};
+    if (role != EDL_PERIPHERAL && !ble_gap_disc_active()) {
+        const struct ble_gap_disc_params scan={.passive=1, .itvl=480,
+            .window=role == EDL_CENTRAL ? 320 : 96};
         rc=ble_gap_disc(BLE_OWN_ADDR_RANDOM, left, &scan, gap_event,NULL);
         if (rc) { ESP_LOGE(TAG, "scan error %d", rc); deadline=now; return; }
     }

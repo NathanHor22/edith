@@ -116,12 +116,13 @@ static esp_err_t lcd_init(void) {
 }
 
 static edith_question_view_t view;
-static bool discovering;
+static bool discovering, peer_verified;
 static name_card_t name_card;
 static unsigned plus_count, minus_count;
 
 static void draw_rows(int y) {
-    card_compact(strip, y, STRIP_H, view, discovering, &name_card);
+    card_discovery_t state = peer_verified ? CARD_VERIFIED : discovering ? CARD_DISCOVERY : CARD_IDLE;
+    card_compact(strip, y, STRIP_H, view, state, &name_card);
 }
 
 static bool lcd_draw(void) {
@@ -341,7 +342,7 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B33 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B34 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "empty card, offline. Bluetooth on demand only. Audio off");
 
@@ -414,13 +415,17 @@ void app_main(void) {
         }
         wake_update(&wake, now);
         edith_question_view_t next = edith_question_view();
+        bool verified = radio_verified();
         bool changed = next.generation != view.generation || discovering != radio_active() ||
+            verified != peer_verified ||
             (next.state == EDITH_QUESTION_RECORDING && next.seconds_left != view.seconds_left);
         if (next.generation != view.generation)
             ESP_LOGI(TAG, "question state %d", (int)next.state);
         if (next.live && next.state == EDITH_QUESTION_ARMED && !view.live)
             wake_request(&wake, now, WAKE_SERIAL);
         view = next;
+        if (verified && !peer_verified) wake_request(&wake, now, WAKE_SERIAL);
+        peer_verified = verified;
         discovering = radio_active();
         bool live_wait = view.live && view.state == EDITH_QUESTION_ARMED;
         bool should_light = wake.on || (view.state != EDITH_QUESTION_IDLE && !live_wait);

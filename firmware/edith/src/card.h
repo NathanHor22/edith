@@ -11,5 +11,6 @@
 void card_render(uint16_t *buf, int y0, int rows);
 
 // Compact badge. The current Q&A state always takes priority over discovery.
-void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, bool discovery,
+typedef enum { CARD_IDLE, CARD_DISCOVERY, CARD_VERIFIED } card_discovery_t;
+void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, card_discovery_t discovery,
                   const name_card_t *card);

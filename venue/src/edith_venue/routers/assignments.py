@@ -12,7 +12,7 @@ from ..deps import Principal, get_conn, get_ctx, require_operator
 from ..errors import ApiError
 from ..idempotency import run_idempotent
 from ..receipts import process_batch
-from ..schemas import AssignIn, BadgeChallenge, ReturnIn, RevokeIn
+from ..schemas import AssignIn, BadgeChallenge, LinkTrial, ReturnIn, RevokeIn
 
 router = APIRouter(prefix="/v1/events/{event_id}")
 
@@ -67,6 +67,18 @@ def authorize_badge(
 ) -> JSONResponse:
     with transaction(conn):
         result = svc.authorize_badge(conn, ctx, principal.event_id, assignment_id, body)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/link-trials")
+def authorize_link(
+    body: LinkTrial,
+    principal: Principal = Depends(require_operator),
+    conn: sqlite3.Connection = Depends(get_conn),
+    ctx: AppContext = Depends(get_ctx),
+) -> JSONResponse:
+    with transaction(conn):
+        result = svc.link_trial(conn, ctx, principal.event_id, body)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 

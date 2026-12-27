@@ -145,6 +145,18 @@ changes. An approval signed by an assignment that is no longer active when it ar
 A receipt naming a different pair for a known encounter marks it conflicted and `held`. Staff
 `release` or `reject` held encounters; a later revoke still wins over `release`.
 
+### Two-badge trial
+
+An event operator can post two authenticated assignment proofs to
+`POST /v1/events/{e}/link-trials`. The `central` and `peripheral` objects each
+contain `assignment_id`, `challenge`, `nonce`, `state` and `proof`. Both must be
+bound, active, distinct, in this event, outside return and valid for at least
+90 more seconds. The [desk](../pilot/README.md#bluetooth-trial) receives a
+random ticket and two unit-specific authorizations in a no-store response.
+Never log the body. Each badge checks its own current nonce and consumes it.
+Offline revocations cannot recall an already issued ticket. The trial neither
+records a meeting nor grants permission to share details.
+
 ### Return
 
 For [enrolled devices](../pilot/README.md#enrolled-badges), the reserved `ed33-` prefix

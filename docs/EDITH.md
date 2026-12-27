@@ -11,8 +11,9 @@ supports on-demand BLE discovery and runs supervised Q&A. A [local pilot](../pil
 voice admission and moderation. A [separate rehearsal](../integration/) runs the contact
 flow through a local Cloudflare Worker using synthetic guests. The trusted laptop verifies
 the signed assignment. An enrolled badge authenticates the venue's authorization for one
-rendered name and lifetime. The venue verifies the device's return before reuse. Two-badge
-exchange, protected persistent audio, hosted delivery
+rendered name and lifetime. The venue verifies the device's return before reuse. The
+[Bluetooth trial](../pilot/README.md#bluetooth-trial) tests authentication for one
+desk-selected pair. Live radio verification, wearable contact exchange, protected persistent audio, hosted delivery
 and fleet adoption remain work for the pilot.
 
 ## What has to be true

@@ -32,11 +32,14 @@ class Desk:
             raise ValueError(f"Venue refused {suffix} ({response.status_code}). Check the badge and assignment.")
         return response.json()
 
-    def authorize(self, action="inspect", pixels=None):
+    def proof(self):
         challenge = secrets.token_hex(16)
         reply = exchange(self.port, f"A HELLO {self.assignment} {challenge}", IDENTIFIED)
         nonce, state, proof = (field.decode("ascii") for field in reply)
-        body = dict(action=action, challenge=challenge, nonce=nonce, state=state, proof=proof)
+        return dict(challenge=challenge, nonce=nonce, state=state, proof=proof)
+
+    def authorize(self, action="inspect", pixels=None):
+        body = dict(action=action, **self.proof())
         if pixels is not None:
             body["pixels_sha256"] = sha256(pixels).hexdigest()
         return self.post("/badge", body)

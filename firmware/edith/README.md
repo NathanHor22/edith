@@ -12,6 +12,30 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 034 · Two-badge Bluetooth trial
+
+Use a fresh build directory and a fresh SDK configuration from `sdkconfig.defaults`.
+The build rejects legacy pairing and debug keys. The [desk procedure](../../pilot/README.md#bluetooth-trial)
+selects one central and one peripheral. Each enrolled badge accepts `A LINK` for
+its own bound assignment, current challenge, role and venue-authorized ticket.
+The ticket expires unused after 20 seconds. Returning the badge clears it.
+
+The next deliberate discovery window consumes the ticket. The peripheral advertises
+an eight-byte temporary alias. The central needs three sightings of this alias at
+or above -64 dBm in eight seconds. Only then does it connect. The two boards use
+NimBLE LE Secure Connections with a one-use passkey, no bonding, and a 128-bit
+encryption key. The desk supplies the passkey to both boards over private USB.
+
+The encrypted GATT characteristic ending in `3912` carries three ordered 16-byte
+confirmations (write, read, write), each matching a separate random value in the
+ticket. A connection alone never displays **Verified**. Each side checks its own
+completion and the desk requires both logs. A disconnect ends the trial. Both
+roles clear their ticket when the radio stops. Ordinary discovery preserves its
+read-only public alias and cannot enter the authenticated exchange.
+
+Run `test.ps1` for the portable exchange and display tests. The [meeting engine](pair/)
+still runs separately. Nothing in this test approves a meeting or writes a journal.
+
 ## Batch 033 · Enrolled compact badge
 
 The [check-in desk](../../pilot/README.md#enrolled-badges) handles the signed guest package.

@@ -105,6 +105,30 @@ using a temporary database.
 uv --project pilot run --locked --extra card python -m pytest -q -s pilot/tests/test_physical_badge.py
 ```
 
+## Bluetooth trial
+
+Use two separately enrolled compact 0.34.0 badges on private USB cables. Issue
+two distinct synthetic assignments in the same event with at least 90 seconds
+remaining. Close other serial tools. With the event operator token set as above,
+run from the repository root.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.ble_trial --event EVENT --central PORT_A ASSIGNMENT_A --peripheral PORT_B ASSIGNMENT_B
+```
+
+The command verifies both USB proofs with the venue, loads a single-use ticket
+and opens both 45-second discovery windows. The badges authenticate over Bluetooth.
+The laptop only checks the two results. Keep USB logs and response bodies private.
+Expect **Verified** and **No details shared** on each screen. Require both
+confirmations and two clean radio shutdowns before counting a pass. Swap the
+roles and repeat. Finally return both badges through the normal desk procedure.
+
+If either side fails, let both windows end and retry with a fresh ticket.
+If setup stopped before discovery, wait 20 seconds for any staged ticket to expire.
+This supervised trial uses no microphone, Wi-Fi, meeting storage or email.
+It requires two physical units to validate the radio. For the host tests, run
+`uv --directory pilot run --locked --extra card python -m pytest -q tests/test_ble_trial.py`.
+
 ## Name card
 
 This display-only demo is for unenrolled firmware. Enrolled units reject these commands.

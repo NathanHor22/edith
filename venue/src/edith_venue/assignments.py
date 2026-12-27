@@ -13,7 +13,7 @@ from typing import Any
 
 from .context import AppContext
 from .errors import ApiError
-from .schemas import BadgeChallenge
+from .schemas import BadgeChallenge, BadgeProof, LinkTrial
 from .security import (
     SHARE_FIELDS,
     device_token,
@@ -28,8 +28,8 @@ from .security import (
 PACKAGE_VERSION = 1
 
 
-def authorize_badge(conn: sqlite3.Connection, ctx: AppContext, event_id: str, assignment_id: str,
-                    request: BadgeChallenge) -> dict[str, Any]:
+def verify_badge(conn: sqlite3.Connection, ctx: AppContext, event_id: str, assignment_id: str,
+                 request: BadgeProof) -> tuple[sqlite3.Row, bytes]:
     """Verify the actual board before authorizing this one display or wipe transaction."""
     a = get_assignment(conn, event_id, assignment_id)
     device = a["device_id"]
@@ -39,6 +39,31 @@ def authorize_badge(conn: sqlite3.Connection, ctx: AppContext, event_id: str, as
     proof = "\n".join(("edith-id-v1", device, assignment_id, request.challenge, request.nonce, request.state))
     if not verify_mac(key, proof.encode(), request.proof):
         raise ApiError(403, "wrong_badge", "connected badge could not be verified")
+    return a, key
+
+
+def link_trial(conn: sqlite3.Connection, ctx: AppContext, event_id: str, request: LinkTrial) -> dict[str, str]:
+    """One supervised radio trial. No long-term key or guest data goes on the air."""
+    if request.central.assignment_id == request.peripheral.assignment_id:
+        raise ApiError(409, "same_badge", "two distinct badges required")
+    # Public advertising alias, single-use SC passkey, then three independent
+    # 16-byte confirmations for the encrypted write / read / write exchange.
+    ticket = secrets.token_hex(8) + f"{secrets.randbelow(1_000_000):06d}" + secrets.token_hex(48)
+    result = {"ticket": ticket}
+    for role, peer in (("C", request.central), ("P", request.peripheral)):
+        a, key = verify_badge(conn, ctx, event_id, peer.assignment_id, peer)
+        if (peer.state != "bound" or a["status"] != "active" or a["return_operation"]
+                or a["credential_expires_at"] - ctx.now() < 90):
+            raise ApiError(409, "link_unavailable", "both badges must have live assignments")
+        message = "\n".join(("edith-link-v1", peer.nonce, peer.assignment_id, role, ticket))
+        result[role] = mac_hex(key, message.encode())
+    return result
+
+
+def authorize_badge(conn: sqlite3.Connection, ctx: AppContext, event_id: str, assignment_id: str,
+                    request: BadgeChallenge) -> dict[str, Any]:
+    a, key = verify_badge(conn, ctx, event_id, assignment_id, request)
+    device = a["device_id"]
     if request.action == "inspect":
         return {"device_id": device, "state": request.state, "status": a["status"]}
     if a["status"] == "returned":

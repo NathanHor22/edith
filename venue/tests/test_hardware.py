@@ -1,6 +1,8 @@
 """Physical badges and simulated assignments have different return credentials."""
 import secrets
 
+import pytest
+
 from edith_venue.security import mac_hex, unit_id, unit_key, wipe_message
 
 
@@ -42,6 +44,66 @@ def test_issued_only_to_verified_device(venue, event, settings, clock):
     clock.advance(settings.credential_ttl_seconds)
     assert send(body).status_code == 409
     assert send({**body, "action": "wipe"}).status_code == 200
+
+
+def test_link_trials_require_two_live_badges_in_this_event(venue, event, settings, clock):
+    _, first, key = assigned(venue, event, settings)
+    e, op = event
+    second = venue.assign(e, op, "syn-b", unit_id(secrets.token_bytes(6)))
+    other_key = unit_key(settings.master_secret, second.package["device_id"])
+
+    def peer(badge, secret, state="bound"):
+        data = challenge(badge, secret, state)
+        return {"assignment_id": badge.assignment_id, **{
+            k: data[k] for k in ("state", "proof", "challenge", "nonce")}}
+
+    a, b = peer(first, key), peer(second, other_key)
+
+    def send(left=a, right=b, headers=op, name=e):
+        return venue.client.post(f"/v1/events/{name}/link-trials", headers=headers,
+                                 json={"central": left, "peripheral": right})
+
+    assert send(headers={}).status_code == 401
+    assert send(headers={"Authorization": f"Bearer {first.token}"}).status_code == 403
+    alternate = venue.create_event("another-event")
+    assert send(headers=alternate, name="another-event").status_code == 404
+    assert send(right=a).status_code == 409
+    assert send(right=peer(second, key)).status_code == 403
+    for state in ("empty", "expired"):
+        assert send(left=peer(first, key, state)).status_code == 409
+    rsp = send()
+    assert rsp.status_code == 200 and rsp.headers["cache-control"] == "no-store"
+    trial = rsp.json()
+    ticket = trial["ticket"]
+    assert len(ticket) == 118 and ticket[16:22].isdigit() and len(bytes.fromhex(ticket[22:])) == 48
+    assert ticket != send().json()["ticket"]
+    for role, who, secret in (("C", a, key), ("P", b, other_key)):
+        msg = "\n".join(("edith-link-v1", who["nonce"], who["assignment_id"], role, ticket))
+        assert trial[role] == mac_hex(secret, msg.encode())
+    clock.advance(settings.credential_ttl_seconds - 89)
+    assert send().status_code == 409
+
+
+@pytest.mark.parametrize("action", ("wipe", "revoke"))
+def test_link_unavailable_during_return_or_after_revocation(venue, event, settings, action):
+    e, op = event
+    path, badge, key = assigned(venue, event, settings)
+    body = challenge(badge, key, "bound")
+    other = venue.assign(e, op, "syn-b", unit_id(secrets.token_bytes(6)))
+    second = challenge(other, unit_key(settings.master_secret, other.package["device_id"]), "bound")
+
+    def record(b, data):
+        return dict(assignment_id=b.assignment_id,
+                    **{k: data[k] for k in ("state", "proof", "challenge", "nonce")})
+
+    data = {"central": record(badge, body), "peripheral": record(other, second)}
+    assert venue.client.post(f"/v1/events/{e}/link-trials", headers=op, json=data).status_code == 200
+    if action == "wipe":
+        venue.client.post(path + "/badge", headers=op, json={**body, "action": "wipe"}).raise_for_status()
+    else:
+        venue.client.post(path + "/revoke", headers=op,
+                          json={"operation_id": "revoke-link", "reason": "lost"}).raise_for_status()
+    assert venue.client.post(f"/v1/events/{e}/link-trials", headers=op, json=data).status_code == 409
 
 
 def test_release_requires_hardware_and_reconciled_receipts(venue, event, settings, clock):

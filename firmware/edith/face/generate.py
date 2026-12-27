@@ -23,8 +23,8 @@ fonts = [
     ("body", 16, 510, "Mic at 5-10 cm Come closer No details shared Venue confirmed Bluetooth on "
                       "Seconds left Wait for venue Try again Ask again Your question Wi-Fi Hold for discovery "
                       "Press to ask Cancel Finish Retry Discard Sending Saved Please wait Thank you "
-                      "Hold to discover Ask a question Bluetooth on Capture failed"),
-    ("title", 32, 570, "Ask now Too quiet Ready Saved Discarded Try again Sending Nearby Open Offline"),
+                      "Hold to discover Ask a question Bluetooth on Capture failed Badge link"),
+    ("title", 32, 570, "Ask now Too quiet Ready Saved Discarded Try again Sending Nearby Open Offline Verified"),
     ("name", 47, 565, "Nathan"),
     ("wheel", 56, 540, "0123456789"),
 ]

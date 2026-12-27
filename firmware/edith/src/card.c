@@ -163,7 +163,7 @@ static void message(strip_t s, bool discovery, message_t m) {
     action(s, 120, m.button, m.hint);
 }
 
-void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, bool discovery,
+void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, card_discovery_t discovery,
                   const name_card_t *card) {
     strip_t s = {buf, y0, y0 + rows};
     bool recording = view.state == EDITH_QUESTION_RECORDING ||
@@ -191,6 +191,8 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, b
             [EDITH_QUESTION_SENDING]   = {"Sending", "Wi-Fi", "Please wait", 0},
         };
         message_t msg = messages[view.state];
+        if (view.state == EDITH_QUESTION_IDLE && discovery == CARD_VERIFIED)
+            msg = (message_t){"Verified", "Badge link", "No details shared", 0};
         if (view.live && view.state == EDITH_QUESTION_ARMED)
             msg = (message_t){"Open", "Mic at 5-10 cm", "Ask and send", '+'};
         if (view.live && view.state == EDITH_QUESTION_WAITING)

@@ -73,13 +73,25 @@ class ReturnIn(Strict):
     force_reason: Annotated[str, Field(min_length=1, max_length=200)] | None = None
 
 
-class BadgeChallenge(Strict):
-    action: Literal["show", "wipe", "inspect"]
+class BadgeProof(Strict):
     challenge: Hex32
     nonce: Hex32
     state: Literal["empty", "bound", "expired"]
     proof: Hex64
+
+
+class BadgeChallenge(BadgeProof):
+    action: Literal["show", "wipe", "inspect"]
     pixels_sha256: Hex64 | None = None
+
+
+class LinkPeer(BadgeProof):
+    assignment_id: Hex32
+
+
+class LinkTrial(Strict):
+    central: LinkPeer
+    peripheral: LinkPeer
 
 
 class ResolveIn(Strict):

@@ -11,7 +11,7 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Compact board | One Waveshare ESP32-S3-LCD-1.54 booted from the second slot. Original image recovery, readback, panel sleep and USB wake passed. Both physical keys registered. The IMU reported zero errors in the 30-second smoke test. The app found 8 MiB of PSRAM. | Battery-only runtime, enclosure ergonomics and repeatable recovery on other boards |
 | Touch comparison | Separate ES3C28P target compiled. Host tests exercised touch debounce and panel timeout. | Display, touch, sleep current and wake latency on the actual board |
 | Storage | Host journal survived 576 simulated interruptions over 64 write boundaries. Missing-card probes left the device usable. | Physical card write, reboot, power loss, protected meeting storage and audio recovery |
-| Discovery | The laptop read the correct GATT alias in two successive discovery windows on one badge. Aliases changed and BLE stopped. | Authenticated badge-to-badge connection and safe assignment key provisioning |
+| Discovery | The laptop read rotating aliases on one badge. Two simulated peers exercised the one-use link trial. | Run the [Bluetooth trial](../pilot/README.md#bluetooth-trial) on two physical badges, reverse roles and repeat with a third bystander. |
 | Meetings | Portable C peers exercised timing ambiguity, two approvals, reboot, signed receipt replay, changed signatures and undo against FastAPI. | Real BLE transport, wearer confirmation, undo after restart, and a policy for the current 21-encounter limit |
 | Check-in and contact email | Four synthetic guests, two agreed contacts, one cancelled pair, returns, replay, two consent-filtered CSVs and two messages in isolated Miniflare inboxes | Provisioning contact exchange keys, live provider configuration and retention enforcement |
 | Matching | Offline ranking ran with 500 synthetic attendees. OpenAI and ticketing adapters used fixtures. | Human usefulness, event-specific strategy review, opt-in provider checks and delivery to each badge |
@@ -48,6 +48,13 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Session control still uses USB. The provisioned HTTPS path needs real association, TLS and reconnection tests. |
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 033 passed for the compact badge's RAM-only attendee state. Test real meeting reconciliation and protected storage before enabling either on hardware. |
+
+**Batch 034.** Both 0.34.0 firmware variants built. Portable C tests covered both
+roles, incomplete exchanges, incorrect proofs, replay, timeout and minimum link
+security. A separate host simulation fed discovery and security events into the
+radio callbacks. The pilot test used two simulated USB endpoints against FastAPI.
+The desk rejected a one-sided confirmation. Physical radio pairing, range, power
+and coexistence are unverified. The trial has no contact or meeting side effects.
 
 **Batch 033.** One enrolled 0.33.1 badge accepted two synthetic check-ins in the same
 event. The first took 1.91 s from the desk issue command through verified readback.

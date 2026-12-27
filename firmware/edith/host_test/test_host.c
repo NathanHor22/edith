@@ -1,5 +1,6 @@
 // Host tests for the portable EDITH B02 logic: wake policy, button debounce and the card.
 #include "card.h"
+#include "peer_link.h"
 #include "checksum.h"
 #include "wake.h"
 #include <stdio.h>
@@ -360,6 +361,10 @@ static void test_name(void) {
     card_compact(full, 0, CARD_H, v, true, &card);
     card_compact(part, 0, CARD_H, v, true, NULL);
     CHECK(!memcmp(full, part, sizeof part));
+    card_compact(part, 0, CARD_H, v, CARD_VERIFIED, &card);
+    CHECK(memcmp(full, part, sizeof part));
+    card_compact(full, 0, CARD_H, v, CARD_VERIFIED, NULL);
+    CHECK(!memcmp(full, part, sizeof part));
     v.state = EDITH_QUESTION_ARMED;
     card_compact(full, 0, CARD_H, v, false, &card);
     card_compact(part, 0, CARD_H, v, false, NULL);
@@ -374,7 +379,62 @@ static void test_name(void) {
     CHECK(name_receive(&card, "I CLEAR", 30300) == NAME_CLEAR);
 }
 
+static void test_link(void) {
+    const char ticket[] = "0123456789abcdef000042"
+                          "11111111111111111111111111111111"
+                          "22222222222222222222222222222222"
+                          "33333333333333333333333333333333";
+    char other[sizeof ticket];
+    memcpy(other, ticket, sizeof other);
+    other[22] = '4';
+    edl_t a, b, empty;
+    edl_clear(&empty);
+    CHECK(!edl_arm(&a, 'X', ticket, 0));
+    CHECK(!edl_arm(&a, 'C', ticket + 1, 0));
+    CHECK(edl_arm(&a, 'C', ticket, UINT32_MAX - 10));
+    edl_expire(&a, UINT32_MAX - 11);
+    CHECK(a.role == EDL_CENTRAL);
+    CHECK(edl_begin(&a, EDL_ARM_MS) == EDL_NONE);
+    CHECK(!memcmp(&a, &empty, sizeof a));
+    for (int i = 0; i < 3; ++i) {
+        CHECK(edl_arm(&a, 'C', ticket, 0));
+        CHECK(edl_begin(&a, 1) == EDL_CENTRAL);
+        CHECK(!edl_secure(&a, i != 0, i != 1, i == 2 ? 15 : 16));
+        CHECK(!edl_out(&a) && !memcmp(&a, &empty, sizeof a));
+    }
+    for (int fault = 0; fault <= 6; ++fault) {
+        CHECK(edl_arm(&a, 'C', ticket, 1) && edl_arm(&b, 'P', fault == 1 ? other : ticket, 2));
+        CHECK(a.passkey == 42 && !memcmp(a.alias, b.alias, 8) && a.alias[7] == 0xef);
+        CHECK(edl_begin(&a, 100) == EDL_CENTRAL && edl_begin(&b, 150) == EDL_PERIPHERAL);
+        CHECK(edl_begin(&a, 101) == EDL_NONE && !edl_out(&a) && !edl_done(&b));
+        CHECK(edl_secure(&a, true, true, 16) && edl_secure(&b, true, true, 16));
+        const uint8_t *first = edl_out(&a);
+        CHECK(first && !edl_out(&b) && !edl_sent(&b));
+        if (fault == 1 || fault == 2) {
+            CHECK(!edl_receive(&b, first, fault == 2 ? 15 : 16));
+        } else if (fault == 3) {
+            CHECK(!edl_receive(&a, first, 16));
+        } else {
+            CHECK(edl_receive(&b, first, 16) && edl_sent(&a));
+            CHECK(edl_receive(&a, edl_out(&b), 16) && edl_sent(&b));
+            CHECK(!edl_done(&a) && !edl_done(&b));
+            if (fault == 4) CHECK(!edl_receive(&b, first, 16));
+            if (fault == 5) edl_clear(&a);
+            if (fault == 6) CHECK(!edl_secure(&a, true, true, 16));
+            if (!fault) {
+                CHECK(edl_receive(&b, edl_out(&a), 16) && edl_sent(&a));
+                CHECK(edl_done(&a) && edl_done(&b) && !edl_out(&a) && !edl_out(&b));
+            }
+        }
+        if (fault) CHECK(!edl_done(&a) && !edl_done(&b));
+        edl_clear(&a);
+        edl_clear(&b);
+        CHECK(!memcmp(&a, &empty, sizeof a) && !memcmp(&b, &empty, sizeof b));
+    }
+}
+
 int main(void) {
+    test_link();
     test_display();
     test_lift();
     test_button();
