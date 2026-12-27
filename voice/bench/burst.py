@@ -26,7 +26,7 @@ from edith_voice import VoiceStore, create_app
 from edith_voice.api import opus_pool
 from edith_voice.dispatch import keys, mirror_pending, pending, redis_client
 from edith_voice.store import SHARDS
-from edith_voice.worker import local_model, run_pool
+from edith_voice.worker import load_model, model_arguments, run_pool
 
 
 def encode(path):
@@ -306,12 +306,8 @@ def live_test(url, staff, badges, clips, store, model, workers, at_close, last_s
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clips", type=Path, required=True)
-    parser.add_argument("--model", type=Path, required=True)
-    parser.add_argument("--rojak-model", type=Path, help="second local multilingual model")
+    model_arguments(parser)
     parser.add_argument("--count", type=int, default=500)
-    parser.add_argument("--workers", type=int, choices=range(1, 33), default=1)
-    parser.add_argument("--batch-size", type=int, choices=(1, 4, 8, 12, 16, 24, 32), default=1)
-    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--redis", action="store_true", help="test temporary keys via EDITH_REDIS_URL")
     mode.add_argument("--simultaneous", action="store_true", help="offline pooled inference and live heartbeats")
@@ -334,9 +330,8 @@ def main():
         clips, durations = zip(*encoders.map(encode, paths))
     print(f"{len(clips)} x 20s Opus, {sum(map(len, clips))} bytes, "
           f"mean source duration before padding {sum(durations)/len(durations):.2f}s", flush=True)
-    model = local_model(args.model, device=args.device, workers=args.workers, batch_size=args.batch_size,
-                        rojak_path=args.rojak_model)
-    with closing(model) if args.batch_size > 1 else nullcontext(), \
+    model = load_model(args)
+    with closing(model) if hasattr(model, "close") else nullcontext(), \
             tempfile.TemporaryDirectory(prefix="edith-burst-") as directory:
         if not model(clips[0]):
             raise RuntimeError("check synthetic speech and local model")

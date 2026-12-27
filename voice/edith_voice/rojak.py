@@ -1,6 +1,7 @@
 """Two local readings of one question. Never splice or translate the speaker's words."""
 import re
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 
@@ -34,13 +35,15 @@ def key(text):
 class RojakWhisper:
     """Both decoders receive the same bytes. Only private moderation sees disagreement."""
 
-    def __init__(self, primary, alternate):
+    def __init__(self, primary, alternate, *, parallel_slots=0):
         self.primary = primary
         self.alternate = alternate
+        self.pool = ThreadPoolExecutor(max_workers=parallel_slots) if parallel_slots else None
 
     def __call__(self, audio):
+        pending = self.pool.submit(candidate, self.alternate, audio) if self.pool else None
         first = candidate(self.primary, audio)
-        second = candidate(self.alternate, audio)
+        second = pending.result() if pending else candidate(self.alternate, audio)
         if not re.search(r"\w", first):
             first, second = second, ""
         if not re.search(r"\w", first):
@@ -54,6 +57,8 @@ class RojakWhisper:
         return Drafts(first, second)
 
     def close(self):
+        if self.pool:
+            self.pool.shutdown()
         for model in (self.primary, self.alternate):
             if hasattr(model, "close"):
                 model.close()

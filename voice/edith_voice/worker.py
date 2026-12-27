@@ -11,7 +11,7 @@ from .dispatch import mirror_pending as mirror_pending  # keep the original oper
 
 
 class LocalWhisper:
-    def __init__(self, model_directory, *, device="cpu", compute_type=None, workers=1):
+    def __init__(self, model_directory, *, device="cpu", compute_type=None, workers=1, device_index=0):
         from faster_whisper import WhisperModel
 
         model_directory = Path(model_directory)
@@ -19,7 +19,7 @@ class LocalWhisper:
             raise ValueError("provide a locally installed Faster-Whisper model directory")
         precision = compute_type or ("float16" if device == "cuda" else "int8")
         self.model = WhisperModel(str(model_directory), device=device, compute_type=precision,
-                                  num_workers=workers, local_files_only=True)
+                                  num_workers=workers, local_files_only=True, device_index=device_index)
         self.multilingual = self.model.model.is_multilingual
         # Decode a short silent clip to initialize the local model before serving.
         import wave
@@ -34,14 +34,30 @@ class LocalWhisper:
         return " ".join(segment.text.strip() for segment in segments).strip()
 
 
-def local_model(path, *, device, workers, batch_size, rojak_path=None):
+def local_model(path, *, device, workers, batch_size, rojak_path=None, device_index=0,
+                transducer_path=None, cpu_slots=3):
+    if device_index < 0 or (device != "cuda" and device_index):
+        raise ValueError("choose a nonnegative CUDA device index")
+    if transducer_path:
+        if rojak_path:
+            raise ValueError("choose one second reader")
+        from .malaysian import MalaysianTransducer
+        alternate = MalaysianTransducer(transducer_path, cpu_slots)
+        primary = local_model(path, device=device, workers=workers, batch_size=batch_size,
+                              device_index=device_index)
+        if not primary.multilingual:
+            if hasattr(primary, "close"):
+                primary.close()
+            raise ValueError("use a multilingual Whisper model with the Malaysian transducer")
+        return RojakWhisper(primary, alternate, parallel_slots=cpu_slots)
     if rojak_path:
         if Path(path).resolve() == Path(rojak_path).resolve():
             raise ValueError("use two distinct multilingual models for rojak")
         loaded = []
         try:
             for directory in (path, rojak_path):
-                model = local_model(directory, device=device, workers=workers, batch_size=batch_size)
+                model = local_model(directory, device=device, workers=workers, batch_size=batch_size,
+                                    device_index=device_index)
                 loaded.append(model)
                 if not model.multilingual:
                     raise ValueError("rojak requires two multilingual models")
@@ -54,11 +70,11 @@ def local_model(path, *, device, workers, batch_size, rojak_path=None):
     if batch_size == 1:
         if not 1 <= workers <= 8:
             raise ValueError("use one to eight independent model workers")
-        return LocalWhisper(path, device=device, workers=workers)
+        return LocalWhisper(path, device=device, workers=workers, device_index=device_index)
     if device != "cuda" or workers < batch_size:
         raise ValueError("GPU batching requires CUDA and at least one worker per batch slot")
     from .batching import BatchedWhisper
-    return BatchedWhisper(LocalWhisper(path, device=device), batch_size)
+    return BatchedWhisper(LocalWhisper(path, device=device, device_index=device_index), batch_size)
 
 
 def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, max_attempts=3):
@@ -140,28 +156,41 @@ def run_pool(store, local, *, hosted=None, workers=1, shard=None, stop=None, wak
             task.result()
 
 
+def model_arguments(parser):
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    parser.add_argument("--device-index", type=int, default=0, help="CUDA device assigned to this pool")
+    parser.add_argument("--workers", type=int, choices=range(1, 33), default=1)
+    parser.add_argument("--batch-size", type=int, choices=(1, 4, 8, 12, 16, 24, 32), default=1)
+    alternative = parser.add_mutually_exclusive_group()
+    alternative.add_argument("--rojak-model", help="second local multilingual Whisper model")
+    alternative.add_argument("--transducer", help="local Malaysian transducer directory for parallel CPU review")
+    parser.add_argument("--cpu-slots", type=int, choices=range(1, 9), default=3)
+
+
+def load_model(args):
+    return local_model(args.model, device=args.device, workers=args.workers, batch_size=args.batch_size,
+                       rojak_path=args.rojak_model, transducer_path=args.transducer, cpu_slots=args.cpu_slots,
+                       device_index=args.device_index)
+
+
 def run_worker():
     import argparse
 
     parser = argparse.ArgumentParser(description="Run a venue voice worker pool")
-    parser.add_argument("--model", required=True)
-    parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
-    parser.add_argument("--workers", type=int, choices=range(1, 33), default=1)
-    parser.add_argument("--batch-size", type=int, choices=(1, 4, 8, 12, 16, 24, 32), default=1)
+    model_arguments(parser)
     parser.add_argument("--shard", type=int, choices=range(SHARDS), help="limit this pool to one shard")
     parser.add_argument("--redis", action="store_true", help="listen for work via EDITH_REDIS_URL")
     online = parser.add_mutually_exclusive_group()
     online.add_argument("--hosted-event", action="append", default=[])
     online.add_argument("--agora-event", action="append", default=[],
                         help="allow Agora fallback if Whisper fails for this event")
-    parser.add_argument("--rojak-model", help="second local multilingual model for mixed-language review")
     parser.add_argument("--hosted-model", default="whisper-1")
     args = parser.parse_args()
-    if args.rojak_model and args.hosted_event:
+    if (args.rojak_model or args.transducer) and args.hosted_event:
         parser.error("hosted-first transcription bypasses the local rojak models")
     try:
-        local = local_model(args.model, device=args.device, workers=args.workers, batch_size=args.batch_size,
-                            rojak_path=args.rojak_model)
+        local = load_model(args)
     except ValueError as error:
         parser.error(str(error))
     hosted = None
@@ -186,7 +215,7 @@ def run_worker():
         if args.redis:
             listener.join(6)
             client.close()
-        if args.batch_size > 1:
+        if hasattr(local, "close"):
             local.close()
         store.close()
 

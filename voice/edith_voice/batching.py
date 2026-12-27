@@ -35,13 +35,17 @@ class BatchDecoder:
         return future.result()
 
     def _run(self):
+        last = 0.0
         while True:
             first = self.queue.get()
             if first is None:
                 return
             group = [first]
+            # Let the first two attendees through promptly after an idle spell.
+            # Once the queue is moving, fill batches to their configured size.
+            limit = 2 if time.monotonic() - last >= 0.5 else self.size
             until = time.monotonic() + self.wait
-            while len(group) < self.size:
+            while len(group) < limit:
                 try:
                     item = self.queue.get(timeout=max(0, until - time.monotonic()))
                 except Empty:
@@ -60,6 +64,7 @@ class BatchDecoder:
             else:
                 for (_, future), text in zip(group, texts):
                     future.set_result(text)
+            last = time.monotonic()
 
 
 class BatchedWhisper:

@@ -101,6 +101,10 @@ adds a second local model and editable alternatives. This costs extra GPU time.
 The private moderator view can replay the original with **Listen**. Use headphones.
 Automatic drafts can omit or translate words even when a model returns fluent text.
 
+The [Batch 028.3 speech benchmarks](bench/ASR.md) cover a parallel CPU
+alternative, one pool per local GPU with `--device-index`, and how to measure
+errors in mixed Malay, English and Mandarin. The trial is opt-in.
+
 ## Redis and Upstash
 
 Install the `redis` extra on both venue processes. Set `EDITH_REDIS_URL` via the venue secret store and set a short unique `EDITH_REDIS_PREFIX` per deployment. The [Upstash Redis client](https://upstash.com/docs/redis/howto/connect-client) uses a TLS `rediss://` URL. Only loopback can use plaintext. Keep the URL out of shell history and logs.
