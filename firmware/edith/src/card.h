@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include "name_card.h"
 #include "../question/question_policy.h"
 
 // The EDITH demo identity card, 240x240 RGB565. Portable C, host tested.
@@ -10,4 +11,5 @@
 void card_render(uint16_t *buf, int y0, int rows);
 
 // Compact badge. The current Q&A state always takes priority over discovery.
-void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, bool discovery);
+void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, bool discovery,
+                  const name_card_t *card);

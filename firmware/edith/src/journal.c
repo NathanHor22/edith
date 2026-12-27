@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "journal.h"
+#include "checksum.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -30,16 +31,6 @@
 static const uint8_t rec_magic[4] = {'E', 'J', 'R', '1'};
 static const uint8_t sealed[4] = {'E', 'J', 'N', 'L'}, provisional[4] = {'E', 'J', 'N', 'P'};
 
-static uint32_t crc32(const uint8_t *p, uint32_t n) {
-    uint32_t c = 0xffffffffu;
-    while (n--) {
-        c ^= *p++;
-        for (int k = 0; k < 8; k++)
-            c = (c >> 1) ^ (0xedb88320u & (0u - (c & 1u)));
-    }
-    return ~c;
-}
-
 static void put32(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8), p[2] = (uint8_t)(v >> 16),
     p[3] = (uint8_t)(v >> 24);
@@ -50,7 +41,7 @@ static uint32_t get32(const uint8_t *p) {
 }
 
 static void seal_record(uint8_t *b) {
-    uint32_t c = crc32(b, O_CRC);
+    uint32_t c = edith_crc32(b, O_CRC);
     put32(b + O_CRC, c);
     put32(b + O_COMMIT, ~c);
 }
@@ -73,7 +64,7 @@ static void encode(uint8_t *b, uint8_t type, uint8_t flags, uint32_t seq, const 
 }
 
 static bool valid(const uint8_t *b) {
-    uint32_t c = crc32(b, O_CRC);
+    uint32_t c = edith_crc32(b, O_CRC);
     unsigned len = b[O_LEN] | b[O_LEN + 1] << 8;
     return !memcmp(b, rec_magic, 4) && get32(b + O_CRC) == c && get32(b + O_COMMIT) == ~c &&
            b[O_TYPE] >= J_RECEIPT && b[O_TYPE] <= J_ACK && b[O_FLAGS] <= 1 && len <= J_MAX_PAYLOAD;
@@ -100,7 +91,7 @@ static void header(uint8_t *h, uint32_t gen) {
     memcpy(h, provisional, 4);
     put32(h + 4, gen);
     put32(h + 8, REC);
-    put32(h + 12, crc32(h + 4, 8));
+    put32(h + 12, edith_crc32(h + 4, 8));
 }
 
 // ---- media access, counted ----
@@ -141,7 +132,7 @@ static int probe(journal_t *j, int f, uint32_t *gen) {
                    : F_BAD;
     if (!memcmp(h, provisional, 4)) return F_FREE; // compaction that never sealed
     *gen = get32(h + 4);
-    if (memcmp(h, sealed, 4) || get32(h + 12) != crc32(h + 4, 8) || get32(h + 8) != REC || !*gen)
+    if (memcmp(h, sealed, 4) || get32(h + 12) != edith_crc32(h + 4, 8) || get32(h + 8) != REC || !*gen)
         return F_BAD;
     return F_SEALED;
 }

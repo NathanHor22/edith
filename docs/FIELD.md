@@ -47,7 +47,15 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Storage and restart | Test the receipt journal on an expendable card, then implement protected pending audio. Interrupt power and recover the correct clip and submission ID. | Card probe timed out. Current audio is volatile. The receipt journal has no audio storage. |
 | Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Session control still uses USB. The provisioned HTTPS path needs real association, TLS and reconnection tests. |
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
-| Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | The compact screen is a demo identity. Physical provisioning and wipe remain open. |
+| Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 032 confirmed two synthetic names on one badge through the USB display protocol. Device credentials, return and verified wipe remain open. |
+
+**Batch 032.** The laptop verified two signed assignments in separate test databases.
+The same compact badge acknowledged drawing a Latin name and a Chinese name in 1.75 s
+each, measured from the initial status check to active confirmation. It refused direct
+replacement and accepted the next name after clearing. The second card stayed active
+through a sleep interval and USB wake, then expired. A truncated transfer was rejected.
+The final status was empty. Host renders verified the two layouts. Physical legibility
+and a full return within a single event still need checking.
 
 ## Single-badge procedures
 

@@ -46,6 +46,36 @@ and replay, expiry, revocation during an upload, and refusal of stale
 credentials after verified return. It uses temporary state and synthetic WAV
 bytes. Local transcription is a separate [voice worker](../voice/README.md#local-transcription).
 
+## Name card
+
+Use a synthetic assignment from step 1 and a trusted check-in laptop. Match the physical
+badge label and USB port to the device ID at the desk. The software cannot verify this
+physical mapping yet. Release the serial monitor or battery observer first.
+
+Set `EDITH_OPERATOR_TOKEN` in the private operator environment. Pin the venue's
+Ed25519 public key as `EDITH_VENUE_PUBLIC_KEY` (hex) during trusted setup. The local
+venue exposes it at `GET /venue/v1/trust-anchor` under `public_key`. Keep the pin
+independent of the assignment. Supply a local TrueType font covering the guest's name.
+The command uses the first face of a collection. A name that cannot fit at 16 px
+or larger is rejected. Check the rendering with the wearer.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.name_card --port COM_NUMBER show --event EVENT --assignment ASSIGNMENT_ID --device DEVICE_ID --font PATH_TO_FONT
+uv --project pilot run --locked --extra card python -m pilot.name_card --port COM_NUMBER clear
+```
+
+The laptop fetches the active assignment from the local pilot on port 8781, checks
+the signature, IDs and lifetime, and sends the rendered name. The badge can display
+it offline for up to 24 hours, bounded by the remaining assignment lifetime. An
+offline badge cannot learn of revocation. Clear it at the desk before handing it on.
+If clearing is unconfirmed, keep the badge at the desk and retry when idle.
+
+The device trusts USB. These commands handle the name display only. The venue's
+return procedure still requires reconciliation and wipe proof. Never treat a display
+acknowledgement as proof of return. Set `EDITH_TEST_FONT` to a local Latin font and
+run `uv --directory pilot run --locked --extra card pytest tests/test_name_card.py`
+to include the optional rendering check.
+
 ## Badge protocol rehearsal
 
 On Windows with MSVC and ESP-IDF available, run these commands from the repository root.

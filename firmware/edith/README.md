@@ -2,15 +2,29 @@
 
 *Even in denial I'm the hero.*
 
-ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch. The badge shows a demo identity
-card (sample name `Nathan`, labelled DEMO and OFFLINE) on boot, a lift to a reading angle, or a
-wake key press. The backlight and panel sleep six seconds after the last wake.
+ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch. The badge starts at
+**Ready**. After check-in a lift or wake key displays the guest's name. The backlight
+and panel sleep six seconds after the last wake.
 
 Wi-Fi, Bluetooth, the microphone and the speaker start off. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The microSD card is read only
 when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
+
+## Batch 032 · Name card
+
+The [operator tool](../../pilot/README.md#name-card) sends a 168 × 50 mask over trusted
+USB. Keep this link private. A USB capture can reconstruct the name. The badge stores
+4,200 bytes of pixels in RAM. Discovery and Q&A take display priority.
+
+While idle, `I STATUS` reports `EMPTY`, `LOADING` or `ACTIVE`. The laptop sends
+`I BEGIN <seconds>`, then 50 ordered `I ROW <index> <pixels>` lines and `I SHOW <crc32>`.
+Fields are lowercase hex with 8 digits for seconds and CRC, 2 for the zero-based index,
+and 168 for a row, left pixel first. The CRC covers the four big-endian lifetime bytes
+and all packed pixels. An incomplete transfer expires in ten seconds. An active name
+cannot be overwritten. `I CLEAR` clears this display only. Both SHOW and CLEAR wait for
+the full redraw before acknowledging. A reboot always starts with an empty card.
 
 ## Batch 031 · Wi-Fi check
 
@@ -101,6 +115,7 @@ with the badge idle (state 0). It never arms Q&A or requests audio.
 | `src/main.c` | Board bring-up, ST7789 over hardware SPI (`esp_lcd`), QMI8658 over I2C, main loop. |
 | `src/wake.c`, `src/wake.h` | Portable wake policy and button debounce. |
 | `src/card.c`, `src/card.h` | Portable 240x240 RGB565 identity, discovery, prompts and countdown. |
+| `src/name_card.c`, `src/name_card.h` | USB row order, integrity check, expiry and clearing. |
 | `src/journal.c`, `src/journal.h` | Portable power-cut-safe receipt journal, plus a C stdio file backend. |
 | `src/store.c`, `src/store.h` | microSD over SDMMC and FATFS, and the `j` and `t` test commands, on their own task. |
 | `host_test/test_host.c`, `host_test/test_journal.c`, `test.ps1` | Host tests for the portable code. |

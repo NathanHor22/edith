@@ -6,11 +6,12 @@ This is the target architecture. The [field checklist](FIELD.md) separates resul
 from simulations and remaining release tests. Batches identify areas of work. A later batch
 number does not certify the earlier physical trials.
 
-**What runs today.** One [compact badge](../firmware/edith/) runs the offline demo card,
-on-demand BLE discovery and supervised Q&A. A [local pilot](../pilot/) hosts check-in,
+**What runs today.** One [compact badge](../firmware/edith/) displays a temporary name,
+supports on-demand BLE discovery and runs supervised Q&A. A [local pilot](../pilot/) hosts check-in,
 voice admission and moderation. A [separate rehearsal](../integration/) runs the contact
-flow through a local Cloudflare Worker using synthetic guests. Live device provisioning of
-signed identity packages, two-badge exchange, protected persistent audio, hosted delivery
+flow through a local Cloudflare Worker using synthetic guests. A trusted laptop verifies
+the assignment and sends only the rendered name and its lifetime over USB. On-device verification
+of signed identity packages, two-badge exchange, protected persistent audio, hosted delivery
 and fleet adoption remain work for the pilot.
 
 ## What has to be true

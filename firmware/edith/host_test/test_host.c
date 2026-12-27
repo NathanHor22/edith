@@ -1,5 +1,6 @@
 // Host tests for the portable EDITH B02 logic: wake policy, button debounce and the card.
 #include "card.h"
+#include "checksum.h"
 #include "wake.h"
 #include <stdio.h>
 #include <string.h>
@@ -252,19 +253,19 @@ static void test_card(void) {
         for (int mode = 0; mode <= 3; ++mode) {
             int discovery = mode % 2;
             v.live = mode >= 2;
-            card_compact(full, 0, CARD_H, v, discovery != 0);
+            card_compact(full, 0, CARD_H, v, discovery != 0, NULL);
             CHECK(full[0] == paper && full[CARD_W * CARD_H - 1] == ink);
             CHECK(count(30, 40, 180, 28, ink) > 25);
             CHECK(count(30, 72, 180, 62, ink) > 150);
             CHECK(count(0, 194, CARD_W, 46, paper) > 55);
             if (state != EDITH_QUESTION_IDLE) {
-                card_compact(part, 0, CARD_H, v, false);
+                card_compact(part, 0, CARD_H, v, false, NULL);
                 CHECK(memcmp(full, part, sizeof part) == 0);
             }
             for (int h = 7; h <= 24; h += 17) {
                 for (int y = 0; y < CARD_H; y += h) {
                     int rows = y + h <= CARD_H ? h : CARD_H - y;
-                    card_compact(part + y * CARD_W, y, rows, v, discovery != 0);
+                    card_compact(part + y * CARD_W, y, rows, v, discovery != 0, NULL);
                 }
                 CHECK(memcmp(full, part, sizeof part) == 0);
             }
@@ -273,7 +274,7 @@ static void test_card(void) {
     edith_question_view_t v = {EDITH_QUESTION_RECORDING, 0, 0, false};
     for (unsigned t = 0; t <= 20; ++t) {
         v.seconds_left = t;
-        card_compact(full, 0, CARD_H, v, false);
+        card_compact(full, 0, CARD_H, v, false, NULL);
         CHECK(count(70, 69, 100, 65, paper) > 250);
         CHECK(count(0, 0, 240, 175, red) > 75);
         if (t > 0) {
@@ -290,11 +291,95 @@ static void test_card(void) {
         CHECK(full[i] == 0x1234);
 }
 
+static void load_rows(name_card_t *card, uint32_t now, char *show) {
+    CHECK(name_receive(card, "I BEGIN 0000000c", now) == NAME_BEGIN);
+    for (unsigned i = 0; i < NAME_H; ++i) {
+        char row[9 + NAME_STRIDE * 2 + 1];
+        snprintf(row, sizeof row, "I ROW %02x ", i);
+        memset(row + 9, '0', NAME_STRIDE * 2);
+        row[9] = 'f';
+        row[sizeof row - 1] = 0;
+        CHECK(name_receive(card, row, now + i) == NAME_ROW);
+        CHECK(!card->visible);
+    }
+    snprintf(show, 16, "I SHOW %08x", (unsigned)edith_crc32(card->bytes, sizeof card->bytes));
+}
+
+static void test_name(void) {
+    name_card_t card = {0}, empty = {0};
+    char show[16];
+    CHECK(edith_crc32((const uint8_t *)"123456789", 9) == 0xcbf43926u);
+    CHECK(name_receive(&card, "I BEGIN 00000000", 0) == NAME_ERROR);
+    CHECK(name_receive(&card, "I BEGIN 00015181", 0) == NAME_ERROR);
+    CHECK(name_receive(&card, "I BEGIN 0000000c", 0) == NAME_BEGIN);
+    CHECK(name_receive(&card, "I ROW 00 aa", 0) == NAME_ERROR);
+    CHECK(!memcmp(&card, &empty, sizeof card));
+    CHECK(name_receive(&card, "I BEGIN 0000000c", 0) == NAME_BEGIN);
+    CHECK(!name_expire(&card, 10000));
+    CHECK(!memcmp(&card, &empty, sizeof card));
+    char row[9 + NAME_STRIDE * 2 + 1] = "I ROW 01 ";
+    memset(row + 9, '0', NAME_STRIDE * 2);
+    const char *bad[] = {row, "I BEGIN 0000000c", "I SHOW 00000000"};
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK(name_receive(&card, "I BEGIN 0000000c", 0) == NAME_BEGIN);
+        CHECK(name_receive(&card, bad[i], 10) == NAME_ERROR);
+        CHECK(!memcmp(&card, &empty, sizeof card));
+    }
+    row[7] = '0';
+    row[9] = 'F';
+    CHECK(name_receive(&card, "I BEGIN 0000000c", 0) == NAME_BEGIN);
+    CHECK(name_receive(&card, row, 10) == NAME_ERROR);
+    CHECK(!memcmp(&card, &empty, sizeof card));
+    load_rows(&card, 100, show);
+    row[6] = '3';
+    row[7] = '2';
+    row[9] = '0';
+    CHECK(name_receive(&card, row, 200) == NAME_ERROR);
+    CHECK(!memcmp(&card, &empty, sizeof card));
+    load_rows(&card, 100, show);
+    memset(card.bytes + 4, 0, NAME_H * NAME_STRIDE);
+    snprintf(show, sizeof show, "I SHOW %08x", (unsigned)edith_crc32(card.bytes, sizeof card.bytes));
+    CHECK(name_receive(&card, show, 200) == NAME_ERROR);
+    CHECK(!memcmp(&card, &empty, sizeof card));
+    load_rows(&card, 100, show);
+    card.bytes[15] ^= 1;
+    CHECK(name_receive(&card, show, 200) == NAME_ERROR);
+    CHECK(!memcmp(&card, &empty, sizeof card));
+
+    uint32_t start = UINT32_MAX - 5000;
+    load_rows(&card, start, show);
+    CHECK(name_receive(&card, show, start + 100) == NAME_SHOW && card.visible);
+    CHECK(name_receive(&card, "I BEGIN 0000000c", start + 200) == NAME_ERROR && card.visible);
+    edith_question_view_t v = {EDITH_QUESTION_IDLE, 0, 0, false};
+    card_compact(full, 0, CARD_H, v, false, &card);
+    CHECK(count(36, 80, 1, NAME_H, 0x18e3) == NAME_H);
+    CHECK(count(37, 80, 1, NAME_H, 0xf79c) == NAME_H);
+    for (int y = 0; y < CARD_H; y += 24)
+        card_compact(part + y * CARD_W, y, 24, v, false, &card);
+    CHECK(!memcmp(full, part, sizeof part));
+    card_compact(full, 0, CARD_H, v, true, &card);
+    card_compact(part, 0, CARD_H, v, true, NULL);
+    CHECK(!memcmp(full, part, sizeof part));
+    v.state = EDITH_QUESTION_ARMED;
+    card_compact(full, 0, CARD_H, v, false, &card);
+    card_compact(part, 0, CARD_H, v, false, NULL);
+    CHECK(!memcmp(full, part, sizeof part));
+    CHECK(!name_expire(&card, start + 11999));
+    CHECK(name_expire(&card, start + 12000));
+    CHECK(!memcmp(&card, &empty, sizeof card));
+    load_rows(&card, 30000, show);
+    CHECK(name_receive(&card, show, 30100) == NAME_SHOW);
+    CHECK(name_receive(&card, "I CLEAR", 30200) == NAME_CLEAR);
+    CHECK(!memcmp(&card, &empty, sizeof card));
+    CHECK(name_receive(&card, "I CLEAR", 30300) == NAME_CLEAR);
+}
+
 int main(void) {
     test_display();
     test_lift();
     test_button();
     test_card();
+    test_name();
     printf(fails ? "%d FAILED\n" : "all tests passed\n", fails);
     return fails != 0;
 }

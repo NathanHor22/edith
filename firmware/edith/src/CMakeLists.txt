@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS main.c wake.c card.c journal.c store.c power.c ../radio/radio.c
+    SRCS main.c wake.c card.c name_card.c journal.c store.c power.c ../radio/radio.c
          ../audio/edith_audio.c ../audio/audio_policy.c
          ../question/edith_question.c ../question/question_policy.c
          ../venue_link/venue_link.c ../venue_link/venue_protocol.c

@@ -117,10 +117,21 @@ static void action(strip_t s, int cx, char button, const char *text) {
     label(s, body, text, cx, 222, 0, PAPER);
 }
 
-static void identity(strip_t s) {
+static void compact_identity(strip_t s, const name_card_t *card) {
     label(s, mark, "EDITH", 120, 63, 4, INK);
-    label(s, name, "Nathan", 120, 123, -1, INK);
-    label(s, mark, "DEMO / OFFLINE", 120, 157, 1, MUTED);
+    if (card && card->visible) {
+        for (int row = 0; row < NAME_H; row++) {
+            int y = 80 + row;
+            if (y < s.top || y >= s.end) continue;
+            const uint8_t *p = card->bytes + 4 + row * NAME_STRIDE;
+            for (int x = 0; x < NAME_W; x++)
+                pixel(s, (CARD_W - NAME_W) / 2 + x, y, INK,
+                      x % 2 ? p[x / 2] & 15 : p[x / 2] >> 4);
+        }
+    } else {
+        label(s, title, "Ready", 120, 116, -1, INK);
+    }
+    label(s, mark, "OFFLINE", 120, 157, 1, MUTED);
 }
 
 static void counter(strip_t s, int seconds, bool live) {
@@ -152,7 +163,8 @@ static void message(strip_t s, bool discovery, message_t m) {
     action(s, 120, m.button, m.hint);
 }
 
-void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, bool discovery) {
+void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, bool discovery,
+                  const name_card_t *card) {
     strip_t s = {buf, y0, y0 + rows};
     bool recording = view.state == EDITH_QUESTION_RECORDING ||
                      view.state == EDITH_QUESTION_SHOW_RECORDING;
@@ -163,7 +175,7 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, b
     if (recording) {
         counter(s, seconds, view.live);
     } else if (view.state == EDITH_QUESTION_IDLE && !discovery) {
-        identity(s);
+        compact_identity(s, card);
         label(s, body, "Hold", 59, 222, 0, PAPER);
         key(s, 95, true);
         label(s, body, "to discover", 157, 222, 0, PAPER);
@@ -192,5 +204,7 @@ void card_render(uint16_t *buf, int y0, int rows) {
     strip_t s = {buf, y0, y0 + rows};
     rect(s, 0, y0, CARD_W, rows, PAPER);
     dial(s, 30);
-    identity(s);
+    label(s, mark, "EDITH", 120, 63, 4, INK);
+    label(s, name, "Nathan", 120, 123, -1, INK);
+    label(s, mark, "DEMO / OFFLINE", 120, 157, 1, MUTED);
 }
