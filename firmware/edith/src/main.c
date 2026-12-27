@@ -1,0 +1,304 @@
+// EDITH B02: offline demo identity card for the Waveshare ESP32-S3-LCD-1.54 (non-touch).
+// Radio, microphone and speaker stay off. Nothing is written to flash or NVS at runtime.
+// The display wakes on the button, a lift to view or serial 'w', and sleeps 6 s later.
+#include "card.h"
+#include "wake.h"
+#include "driver/gpio.h"
+#include "driver/i2c_master.h"
+#include "driver/spi_master.h"
+#include "esp_app_desc.h"
+#include "esp_check.h"
+#include "esp_heap_caps.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_panel_vendor.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include <fcntl.h>
+#include <unistd.h>
+
+// Waveshare ESP32-S3-LCD-1.54 schematic; LCD pins as used by the B01 bench probe.
+#define PIN_BAT_EN   GPIO_NUM_2 // battery latch, active high: held high while running
+#define PIN_BUTTON   GPIO_NUM_4 // wake button, active low
+#define PIN_POWER    GPIO_NUM_5 // power key, active low: hold 2 s to power down on battery
+#define PIN_PA       GPIO_NUM_7 // speaker amplifier enable, kept low
+#define PIN_LCD_CS   GPIO_NUM_21
+#define PIN_LCD_SCLK GPIO_NUM_38
+#define PIN_LCD_MOSI GPIO_NUM_39
+#define PIN_LCD_RST  GPIO_NUM_40
+#define PIN_LCD_DC   GPIO_NUM_45
+#define PIN_LCD_BL   GPIO_NUM_46 // backlight, active high
+#define PIN_I2C_SCL  GPIO_NUM_41
+#define PIN_I2C_SDA  GPIO_NUM_42
+
+#define STRIP_H        24    // rows per DMA transfer: 11.5 KB, no PSRAM needed
+#define IMU_PERIOD_MS  50    // 20 Hz polling of the 21 Hz low-power output
+#define IMU_RETRY_MS   5000u // probe again this often while the sensor is missing
+#define DIAG_PERIOD_MS 30000u
+
+static const char *TAG = "edith";
+static const char *const reasons[WAKE_REASONS] = {"none", "boot", "button", "lift", "serial"};
+
+static wake_t wake;
+static esp_lcd_panel_handle_t panel;
+static SemaphoreHandle_t flushed;
+static uint16_t *strip;
+static bool lcd_ok, lit;
+
+static i2c_master_bus_handle_t i2c;
+static i2c_master_dev_handle_t imu;
+static bool imu_ok;
+static uint32_t imu_reads, imu_errors, imu_fails;
+static int accel[3];
+
+static uint32_t now_ms(void) {
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
+
+static bool on_flushed(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *e, void *ctx) {
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(flushed, &woken);
+    return woken == pdTRUE;
+}
+
+static esp_err_t lcd_init(void) {
+    flushed = xSemaphoreCreateBinary();
+    strip = heap_caps_malloc(CARD_W * STRIP_H * sizeof *strip, MALLOC_CAP_DMA);
+    if (!flushed || !strip) return ESP_ERR_NO_MEM;
+    spi_bus_config_t bus = {
+        .sclk_io_num = PIN_LCD_SCLK,
+        .mosi_io_num = PIN_LCD_MOSI,
+        .miso_io_num = -1,
+        .quadwp_io_num = -1,
+        .quadhd_io_num = -1,
+        .max_transfer_sz = CARD_W * STRIP_H * sizeof *strip,
+    };
+    ESP_RETURN_ON_ERROR(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO), TAG, "spi bus");
+    esp_lcd_panel_io_handle_t io;
+    esp_lcd_panel_io_spi_config_t io_config = {
+        .cs_gpio_num = PIN_LCD_CS,
+        .dc_gpio_num = PIN_LCD_DC,
+        .spi_mode = 0,
+        .pclk_hz = 40 * 1000 * 1000,
+        .trans_queue_depth = 4,
+        .on_color_trans_done = on_flushed,
+        .lcd_cmd_bits = 8,
+        .lcd_param_bits = 8,
+    };
+    ESP_RETURN_ON_ERROR(
+        esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)SPI2_HOST, &io_config, &io), TAG,
+        "panel io");
+    esp_lcd_panel_dev_config_t panel_config = {
+        .reset_gpio_num = PIN_LCD_RST,
+        .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
+        .bits_per_pixel = 16,
+    };
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_st7789(io, &panel_config, &panel), TAG, "st7789");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(panel), TAG, "reset");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_init(panel), TAG, "init");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_invert_color(panel, true), TAG, "invert"); // as B01
+    return esp_lcd_panel_disp_on_off(panel, true); // backlight is still off
+}
+
+static bool lcd_draw(void) {
+    for (int y = 0; y < CARD_H; y += STRIP_H) {
+        card_render(strip, y, STRIP_H);
+        for (int i = 0; i < CARD_W * STRIP_H; i++) // the panel takes RGB565 high byte first
+            strip[i] = (uint16_t)(strip[i] << 8 | strip[i] >> 8);
+        if (esp_lcd_panel_draw_bitmap(panel, 0, y, CARD_W, y + STRIP_H, strip) != ESP_OK) {
+            ESP_LOGE(TAG, "display transfer failed");
+            return false; // nothing queued, so the buffer is free
+        }
+        if (xSemaphoreTake(flushed, pdMS_TO_TICKS(200)) != pdTRUE) {
+            // DMA may still be reading the strip: never touch it again.
+            ESP_LOGE(TAG, "display transfer timed out: display disabled");
+            lcd_ok = false;
+            return false;
+        }
+    }
+    return true;
+}
+
+// The card is redrawn on each wake only, then the panel and backlight sleep until the next wake.
+// The backlight comes on only after a complete draw.
+static void display(bool on) {
+    lit = on;
+    if (on)
+        ESP_LOGI(TAG, "display on (%s)", reasons[wake.reason]);
+    else
+        ESP_LOGI(TAG, "display off (timeout)");
+    if (!lcd_ok) return;
+    if (on) {
+        if (esp_lcd_panel_disp_sleep(panel, false) != ESP_OK) {
+            ESP_LOGE(TAG, "panel wake failed: backlight left off");
+            return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10)); // ST7789 needs 5 ms after sleep out
+        if (!lcd_draw()) {
+            ESP_LOGE(TAG, "card draw failed: backlight left off");
+            return;
+        }
+        gpio_set_level(PIN_LCD_BL, 1);
+    } else {
+        gpio_set_level(PIN_LCD_BL, 0);
+        if (esp_lcd_panel_disp_sleep(panel, true) != ESP_OK) ESP_LOGW(TAG, "panel sleep failed");
+    }
+}
+
+static esp_err_t imu_write(uint8_t reg, uint8_t value) {
+    uint8_t b[2] = {reg, value};
+    return i2c_master_transmit(imu, b, sizeof b, 50);
+}
+
+static esp_err_t imu_read(uint8_t reg, uint8_t *b, size_t n) {
+    return i2c_master_transmit_receive(imu, &reg, 1, b, n, 50);
+}
+
+// Finds the QMI8658 at 0x6B or 0x6A, checks WHO_AM_I and starts the accelerometer only.
+static bool imu_start(void) {
+    static const uint8_t addrs[] = {0x6b, 0x6a};
+    if (!i2c) return false;
+    if (imu) i2c_master_bus_rm_device(imu);
+    imu = NULL;
+    for (int i = 0; i < 2; i++) {
+        if (i2c_master_probe(i2c, addrs[i], 50) != ESP_OK) continue;
+        i2c_device_config_t dev = {
+            .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+            .device_address = addrs[i],
+            .scl_speed_hz = 100000,
+        };
+        if (i2c_master_bus_add_device(i2c, &dev, &imu) != ESP_OK) continue;
+        uint8_t id = 0, rev = 0;
+        if (imu_read(0x00, &id, 1) == ESP_OK && id == 0x05 && imu_read(0x01, &rev, 1) == ESP_OK &&
+            imu_write(0x60, 0xb0) == ESP_OK) { // soft reset
+            vTaskDelay(pdMS_TO_TICKS(50));
+            // CTRL1 auto-increment; CTRL2 0x2D: +-8 g (4096 counts/g), low-power 21 Hz (ODR 1101,
+            // QMI8658C sheet p27, needs the gyro off); CTRL7 accelerometer on, gyro off.
+            uint8_t ctrl2 = 0;
+            if (imu_write(0x02, 0x40) == ESP_OK && imu_write(0x08, 0x00) == ESP_OK &&
+                imu_write(0x03, 0x2d) == ESP_OK && imu_write(0x08, 0x01) == ESP_OK &&
+                imu_read(0x03, &ctrl2, 1) == ESP_OK && ctrl2 == 0x2d) {
+                ESP_LOGI(TAG, "imu QMI8658 at 0x%02x, revision 0x%02x, accelerometer 21 Hz",
+                         addrs[i], rev);
+                imu_fails = 0;
+                return true;
+            }
+            ESP_LOGW(TAG, "imu at 0x%02x: setup failed, CTRL2 reads 0x%02x", addrs[i], ctrl2);
+        }
+        ESP_LOGW(TAG, "imu at 0x%02x: id 0x%02x, not usable", addrs[i], id);
+        i2c_master_bus_rm_device(imu);
+        imu = NULL;
+    }
+    ESP_LOGW(TAG, "imu not found: button and serial wake only");
+    return false;
+}
+
+static void imu_poll(uint32_t now) {
+    uint8_t b[6];
+    if (imu_read(0x35, b, sizeof b) != ESP_OK) {
+        imu_errors++;
+        if (++imu_fails >= 10) {
+            imu_ok = false;
+            ESP_LOGW(TAG, "imu lost after %u read errors in a row", (unsigned)imu_fails);
+        }
+        return;
+    }
+    imu_fails = 0;
+    imu_reads++;
+    for (int i = 0; i < 3; i++)
+        accel[i] = (int16_t)(b[2 * i] | b[2 * i + 1] << 8) * 1000 / 4096;
+    wake_accel(&wake, now, accel[0], accel[1], accel[2]);
+}
+
+// Releasing the latch cuts battery power. On USB power the badge keeps running.
+static void power_off(void) {
+    ESP_LOGW(TAG, "power key held: powering down");
+    if (lit) display(false);
+    gpio_set_level(PIN_BAT_EN, 0);
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    gpio_set_level(PIN_BAT_EN, 1);
+    ESP_LOGW(TAG, "still powered, probably by USB: battery latch held again");
+}
+
+void app_main(void) {
+    gpio_set_level(PIN_BAT_EN, 1); // set before enabling the output, so it never glitches low
+    gpio_set_level(PIN_PA, 0);
+    gpio_set_level(PIN_LCD_BL, 0);
+    gpio_config_t out = {
+        .pin_bit_mask = BIT64(PIN_BAT_EN) | BIT64(PIN_PA) | BIT64(PIN_LCD_BL),
+        .mode = GPIO_MODE_OUTPUT,
+    };
+    gpio_config(&out);
+    gpio_config_t in = {
+        .pin_bit_mask = BIT64(PIN_BUTTON) | BIT64(PIN_POWER),
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+    };
+    gpio_config(&in);
+
+    const esp_app_desc_t *app = esp_app_get_description();
+    ESP_LOGI(TAG, "EDITH B02 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+             app->time, app->idf_ver, (int)esp_reset_reason());
+    ESP_LOGI(TAG, "demo card, offline: Wi-Fi, Bluetooth, microphone and speaker off");
+
+    lcd_ok = lcd_init() == ESP_OK;
+    if (!lcd_ok) ESP_LOGE(TAG, "display init failed");
+    i2c_master_bus_config_t bus = {
+        .i2c_port = -1,
+        .sda_io_num = PIN_I2C_SDA,
+        .scl_io_num = PIN_I2C_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    if (i2c_new_master_bus(&bus, &i2c) != ESP_OK) {
+        i2c = NULL;
+        ESP_LOGE(TAG, "i2c init failed");
+    }
+    imu_ok = imu_start();
+    // Driverless USB Serial/JTAG reads never wait: in the default blocking mode, read() fetches one
+    // byte from the FIFO or returns at once. O_NONBLOCK would skip that fetch and read nothing.
+    fcntl(STDIN_FILENO, F_SETFL, 0);
+
+    uint32_t now = now_ms(), last_imu = now, last_retry = now, last_diag = now;
+    button_t button, power;
+    button_init(&button, now, gpio_get_level(PIN_BUTTON) == 0);
+    button_init(&power, now, gpio_get_level(PIN_POWER) == 0); // still held from power-on
+    wake_init(&wake, now);
+    for (;;) {
+        now = now_ms();
+        if (button_feed(&button, now, gpio_get_level(PIN_BUTTON) == 0) == BUTTON_PRESS)
+            wake_request(&wake, now, WAKE_BUTTON);
+        if (button_feed(&power, now, gpio_get_level(PIN_POWER) == 0) == BUTTON_LONG) power_off();
+        char c;
+        for (int n = 0; n < 16 && read(STDIN_FILENO, &c, 1) == 1; n++) // bounded per loop pass
+            if (c == 'w') wake_request(&wake, now, WAKE_SERIAL);
+        if (now - last_imu >= IMU_PERIOD_MS) {
+            last_imu = now;
+            if (imu_ok) {
+                imu_poll(now);
+            } else if (now - last_retry >= IMU_RETRY_MS) {
+                last_retry = now;
+                imu_ok = imu_start();
+            }
+        }
+        wake_update(&wake, now);
+        if (wake.on != lit) display(wake.on);
+        if (now - last_diag >= DIAG_PERIOD_MS) {
+            last_diag = now;
+            ESP_LOGI(TAG,
+                     "diag up %us display %s wakes button %u lift %u serial %u imu %s reads %u "
+                     "errors %u accel %d %d %d mg heap %u",
+                     (unsigned)(esp_timer_get_time() / 1000000), lit ? "on" : "off",
+                     (unsigned)wake.count[WAKE_BUTTON], (unsigned)wake.count[WAKE_LIFT],
+                     (unsigned)wake.count[WAKE_SERIAL], imu_ok ? "ok" : "missing",
+                     (unsigned)imu_reads, (unsigned)imu_errors, accel[0], accel[1], accel[2],
+                     (unsigned)esp_get_free_heap_size());
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
