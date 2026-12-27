@@ -165,8 +165,8 @@ def run_pool(store, local, *, hosted=None, workers=1, shard=None, stop=None, wak
             task.result()
 
 
-def model_arguments(parser):
-    parser.add_argument("--model", required=True)
+def model_arguments(parser, *, require_model=True):
+    parser.add_argument("--model", required=require_model)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument("--device-index", type=int, default=0, help="CUDA device assigned to this pool")
     parser.add_argument("--workers", type=int, choices=range(1, 33), default=1)

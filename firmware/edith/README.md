@@ -12,6 +12,13 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 031 · Wi-Fi check
+
+The [physical trial](../../pilot/README.md#physical-trial) can send the badge's
+generated USB test pattern over Wi-Fi before anyone records a question.
+The microphone remains off. The laptop and the badge both verify the transfer.
+The check leaves Q&A closed. Provision a separate live session for speech.
+
 ## Batch 027 · microphone selection and battery measurements
 
 The [audio policy](audio/README.md) now compares each microphone with its own

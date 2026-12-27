@@ -7,7 +7,7 @@ recommendation. They should leave with a private email containing only the conta
 each person agreed to share. A separate, deliberate action lets them ask the speaker a
 question. Networking never records a conversation.
 
-**Current stage — compact firmware 0.27.1 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.31.0 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 runs a demo identity dial, lift and button wake, six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. The physical badge does not yet exchange contacts. The
 two-party and event workflows run with synthetic attendees on a laptop. One spoken
@@ -16,7 +16,8 @@ question reached local moderation from the physical badge over USB.
 **One badge first.** Run the [USB check and local voice trial](firmware/edith/question/README.md#one-badge-voice-check).
 The [HTTPS rehearsal](pilot/README.md#one-badge-https-rehearsal) runs the compiled
 badge receipt client through check-in, upload, local speech recognition and
-three dashboard views on a laptop. A real Wi-Fi run is still pending.
+three dashboard views on a laptop. Before testing speech, run the
+[microphone-off Wi-Fi check](pilot/README.md#physical-trial) on the physical badge.
 Local Whisper goes first. [Agora fallback](voice/AGORA.md) requires event opt-in.
 The [live dashboard](voice/README.md#live-dashboard) separates private moderation from the projector.
 The [rojak trial](voice/bench/ROJAK.md) checks Malay, English and Mandarin switches.

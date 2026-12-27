@@ -25,10 +25,14 @@ def exchange(serial, stage, frame):
     command = frame.encode("ascii") + b"\n"
     if len(command) > MAX_LINE + 1 or serial.write(command) != len(command):
         raise ValueError("USB command could not be written")
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + (42 if stage == "CHECK" else 2)
     received = bytearray()
     overlong = False
-    expected = (frame if stage == "LIVE" else f"V OK {stage}").encode("ascii")
+    reason = "check network reachability, HTTPS and server capacity"
+    if stage == "CHECK":
+        expected = frame.replace("Q CHECK ", "Q CHECKED ", 1).encode("ascii")
+    else:
+        expected = (frame if stage == "LIVE" else f"V OK {stage}").encode("ascii")
     while time.monotonic() < deadline:
         response = serial.read_until(b"\n", size=MAX_LINE + 1)
         if len(received) + len(response) > MAX_LINE + 1:
@@ -36,14 +40,43 @@ def exchange(serial, stage, frame):
         if not overlong:
             received.extend(response)
         if response.endswith(b"\n"):
+            # Don't echo raw Wi-Fi diagnostics. They can contain network identifiers.
+            if stage == "CHECK" and not overlong:
+                ip = re.search(rb"sta ip: (\d{1,3}(?:\.\d{1,3}){3}),", received)
+                if ip:
+                    print(f"Badge address {ip[1].decode('ascii')}", flush=True)
+                if b"esp-tls" in received and b"select() timeout" in received:
+                    reason = "Wi-Fi connected but the laptop did not answer the TCP connection"
+                elif b"mbedtls_ssl_handshake" in received:
+                    reason = "Wi-Fi connected but the TLS handshake failed"
+            if not overlong and stage == "CHECK" and received.startswith(b"Q ERROR check-"):
+                errors = {b"1": reason,
+                          b"2": "server rejected test", b"3": "invalid server receipt",
+                          b"4": "Wi-Fi association or address assignment failed"}
+                raise ValueError(errors.get(bytes(received[14:15]), "badge link check failed"))
+            if not overlong and stage == "CHECK" and received.startswith(b"Q ERROR"):
+                raise ValueError("badge not idle or Wi-Fi check not ready")
             if not overlong and (received in (b"V ERR\n", b"V ERR\r\n")
-                                 or (stage == "LIVE" and received.startswith(b"Q ERROR"))):
+                                 or (stage in ("LIVE", "CHECK") and received.startswith(b"Q ERROR"))):
                 raise ValueError("badge rejected the configuration frame")
             if not overlong and received in (expected + b"\n", expected + b"\r\n"):
                 return
             received.clear()
             overlong = False
-    raise ValueError("badge did not acknowledge the configuration frame")
+    raise ValueError(f"badge did not acknowledge {stage}")
+
+
+def check_link(port, session):
+    try:
+        exchange(port, "CHECK", f"Q CHECK {session}")
+    except (ValueError, OSError) as failure:
+        try:
+            exchange(port, "CLEAR", "V CLEAR")
+        except (ValueError, OSError):
+            detail = str(failure) if isinstance(failure, ValueError) else "USB interrupted"
+            raise ValueError(f"{detail}. Clearing unconfirmed, wait for credential expiry") from None
+        raise
+    exchange(port, "CLEAR", "V CLEAR")
 
 
 def read_fields(args):
@@ -89,13 +122,17 @@ def main():
     provision.add_argument("--host", required=True)
     provision.add_argument("--https-port", type=int, default=443)
     provision.add_argument("--ttl", type=int, default=120)
-    provision.add_argument("--live", action="store_true",
-                           help="open five minutes for one button-started question with automatic Wi-Fi submission")
+    mode = provision.add_mutually_exclusive_group()
+    mode.add_argument("--live", action="store_true",
+                      help="open five minutes for one button-started question with automatic Wi-Fi submission")
+    mode.add_argument("--check", action="store_true", help="upload a fixed test pattern with the microphone off")
     provision.add_argument("--ca-file", type=Path, required=True)
     commands.add_parser("clear")
     args = parser.parse_args()
     if args.command == "provision" and args.live and args.ttl < 360:
         parser.error("use --ttl 360 or longer for live Q&A")
+    if args.command == "provision" and args.check and args.ttl < 60:
+        parser.error("use --ttl 60 or longer for a link check")
     try:
         from serial import Serial, SerialException
     except ImportError:
@@ -109,12 +146,18 @@ def main():
         port.port = args.port
         port.open()
         with port:
+            # Drain a partial diagnostic left in the native USB console on reopen.
+            port.write(b"\n")
+            time.sleep(0.25)
+            port.reset_input_buffer()
             if fields is None:
                 exchange(port, "CLEAR", "V CLEAR")
             else:
                 for stage, frame in frames(fields, args.https_port, int(time.time()), args.ttl, secrets.token_hex(4)):
                     exchange(port, stage, frame)
-                if args.live:
+                if args.check:
+                    check_link(port, args.session)
+                elif args.live:
                     exchange(port, "LIVE", f"Q LIVE {args.session}")
     except UnicodeError:
         parser.exit(1, "Provisioning input must be ASCII.\n")
@@ -122,7 +165,9 @@ def main():
         parser.exit(1, f"{error}\n")
     except (SerialException, OSError):
         parser.exit(1, "Could not access the requested serial port or CA file.\n")
-    if fields is not None and args.live:
+    if fields is not None and args.check:
+        print("Badge verified the test receipt. Provisioning cleared.")
+    elif fields is not None and args.live:
         print("Live Q&A open for five minutes. Press + to record. A pause, another + or the 20-second limit sends. Press - to cancel during recording.")
     else:
         print("Badge provisioning cleared." if fields is None else "Badge provisioned for the selected venue session.")

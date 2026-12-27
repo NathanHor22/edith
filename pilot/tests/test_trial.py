@@ -1,5 +1,7 @@
 import subprocess
 import time
+import io
+import wave
 from pathlib import Path
 
 import pytest
@@ -9,7 +11,7 @@ from edith_venue.config import Settings
 from edith_voice.rojak import RojakWhisper
 from pilot.launcher import create_app
 from pilot.link import Link, LOCAL
-from pilot.trial import arguments, check_in, decode_one, provision
+from pilot.trial import arguments, check_in, decode_one, provision, verify_pattern
 from test_pilot import rig
 
 
@@ -43,6 +45,33 @@ def test_trial_uses_valid_event_assignment_and_private_test_session(rig):
     assert session["event"] == device["event_id"]
 
 
+def test_check_is_separate_from_live_voice(monkeypatch, rig):
+    monkeypatch.setenv("EDITH_WIFI_SSID", "synthetic")
+    monkeypatch.setenv("EDITH_WIFI_PASSPHRASE", "synthetic")
+    cmd = ["--check-usb", "COM1", "--badge-ip", "192.168.1.2"]
+    args = arguments(cmd)
+    assert args.check_usb and not args.live_usb and not args.model
+    with pytest.raises(SystemExit):
+        arguments(cmd + ["--live-usb", "COM1"])
+    with pytest.raises(SystemExit):
+        arguments(["--check-usb", "COM1", "--badge-ip", LOCAL])
+    client, admin, _ = rig
+    _, device, session = check_in(client, admin["Authorization"].removeprefix("Bearer "))
+    store = client.app.state.voice_store
+    pattern = io.BytesIO()
+    with wave.open(pattern, "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", ""))
+        wav.writeframes(bytes(range(256)) * 2500)
+    with store.transaction(write=True) as db:
+        db.execute("""INSERT INTO questions(session,device,id,digest,audio,received,shard)
+                      VALUES (?,?,'link-check','test',?,1,0)""", (session["id"], device["device"], pattern.getvalue()))
+    verify_pattern(store, session, device)
+    with store.transaction(write=True) as db:
+        db.execute("UPDATE questions SET audio=?", (bytes(640044),))
+    with pytest.raises(RuntimeError, match="pattern"):
+        verify_pattern(store, session, device)
+
+
 def test_rehearsal_never_needs_a_password_or_access_to_the_lan(monkeypatch):
     monkeypatch.delenv("EDITH_WIFI_SSID", raising=False)
     monkeypatch.delenv("EDITH_WIFI_PASSPHRASE", raising=False)
@@ -74,3 +103,6 @@ def test_provision_forwards_only_the_public_certificate_and_verifies_time(tmp_pa
     assert "--opt-in" in cmd and "--live" in cmd
     assert kwargs["env"]["EDITH_VOICE_TOKEN"] == credential["token"]
     assert (tmp_path / "badge-ca.pem").read_bytes() == b"test CA"
+    provision(link, tmp_path, credential, session, "COM1", check=True)
+    (cmd,), _ = calls[1]
+    assert "--check" in cmd and "--live" not in cmd

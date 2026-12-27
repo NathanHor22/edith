@@ -208,7 +208,7 @@ static void usb_input(int c, uint32_t now) {
     if (c == 'p') power_report();
     if (c == 'i') power_interval();
     if (c == 'w') wake_request(&wake, now, WAKE_SERIAL);
-    if (c == 'b' && edith_question_view().state == EDITH_QUESTION_IDLE) radio_find(now);
+    if (c == 'b' && edith_question_view().state == EDITH_QUESTION_IDLE && !edith_question_checking()) radio_find(now);
     if ((c == 'j' || c == 't') && !store_request(c)) ESP_LOGW(TAG, "storage busy");
 }
 
@@ -304,7 +304,7 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B27 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B31 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "demo card, offline. Bluetooth on demand only. Audio off");
 
@@ -351,7 +351,7 @@ void app_main(void) {
             wake_request(&wake, now, WAKE_BUTTON);
         }
         if (button_feed(&minus_button, now, minus) == BUTTON_PRESS) ++minus_count;
-        if (action == BUTTON_LONG && view.state == EDITH_QUESTION_IDLE) radio_find(now);
+        if (action == BUTTON_LONG && view.state == EDITH_QUESTION_IDLE && !edith_question_checking()) radio_find(now);
         if (button_feed(&power, now, gpio_get_level(PIN_POWER) == 0) == BUTTON_LONG) power_off();
         unsigned char c;
         usb_input(EOF, now);

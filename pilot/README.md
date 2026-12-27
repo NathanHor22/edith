@@ -121,7 +121,23 @@ to verify network reachability, badge clock and TLS certificate acceptance.
 Supply `EDITH_WIFI_SSID` and `EDITH_WIFI_PASSPHRASE` in the operator's private
 environment. Never place them in command arguments or commit them.
 
-Using the same reader settings, substitute the actual IP and port names.
+First confirm the badge can reach the laptop over 2.4 GHz Wi-Fi. The
+laptop can use another band on the same LAN. Use the laptop's reachable
+private IPv4 address and substitute the actual USB port in both commands.
+
+```powershell
+uv --project pilot run --locked --extra trial python -m pilot.trial --badge-ip 192.168.1.20 --badge-port 9443 --check-usb COM_NUMBER
+```
+
+The check uses a fresh session, a fixed pattern the size of a 20-second
+question and no microphone or speech model. A pass requires a matching
+receipt on the badge and the full pattern on the laptop. The badge
+clears its test settings and the trial discards the in-memory database.
+An assigned Wi-Fi address alone is insufficient. For TCP timeouts, check
+the laptop address, client isolation and inbound access to the selected
+port. For a TLS error, check the operator clock and trust configuration.
+
+After the check passes, use the same reader settings as the local rehearsal.
 
 ```powershell
 uv --project pilot run --locked --extra trial python -m pilot.trial @reader --badge-ip 192.168.1.20 --badge-port 9443 --live-usb COM_NUMBER

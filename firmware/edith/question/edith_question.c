@@ -31,6 +31,7 @@ static struct {
     export_mode_t export_requested;
     size_t request_offset, sent_through;
     bool exporting, exported;
+    char checking[SESSION_LEN + 1];
 } bench;
 
 static uint64_t now_ms(void)
@@ -147,7 +148,7 @@ static bool same_export(uint32_t generation)
            bench.policy.generation == generation && bench.clip;
 }
 
-// Idle-only USB diagnostic. No microphone, stored clip, receipt or venue access.
+// Deterministic 20-second test pattern. Never reads the mic or a saved clip.
 static void probe_bytes(uint8_t *raw, size_t offset, size_t count)
 {
     static const uint8_t header[] = {
@@ -158,6 +159,42 @@ static void probe_bytes(uint8_t *raw, size_t offset, size_t count)
     };
     for (size_t i = 0; i < count; ++i, ++offset)
         raw[i] = offset < sizeof header ? header[offset] : (uint8_t)(offset - sizeof header);
+}
+
+static void check_complete(venue_result_t result, void *pattern)
+{
+    free(pattern);
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    if (result == VENUE_DELIVERED)
+        fprintf(bench.usb, "Q CHECKED %s\n", bench.checking);
+    else
+        fprintf(bench.usb, "Q ERROR check-%d %s\n", (int)result, bench.checking);
+    fflush(bench.usb);
+    bench.checking[0] = 0;
+    xSemaphoreGive(bench.lock);
+}
+
+static bool start_check(const char *session)
+{
+    if (!venue_live_ready(session, 45000)) return false;
+    uint8_t *pattern = heap_caps_malloc(EDITH_AUDIO_WAV_CAPACITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!pattern) return false;
+    probe_bytes(pattern, 0, EDITH_AUDIO_WAV_CAPACITY);
+    if (!venue_live_send(session, "link-check", 0, pattern, EDITH_AUDIO_WAV_CAPACITY, check_complete, pattern)) {
+        free(pattern);
+        return false;
+    }
+    strcpy(bench.checking, session); // bench.lock also gates the completion callback
+    return true;
+}
+
+bool edith_question_checking(void)
+{
+    if (!bench.lock) return false;
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    bool active = bench.checking[0] != 0;
+    xSemaphoreGive(bench.lock);
+    return active;
 }
 
 static bool export_valid(uint32_t generation, export_mode_t mode)
@@ -366,12 +403,15 @@ bool edith_question_usb_line(const char *line)
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     sync_policy();
     bool matches = strcmp(bench.session, session) == 0;
-    bool free_to_send = !bench.export_requested && !bench.exporting;
+    bool free_to_send = !bench.export_requested && !bench.exporting && !bench.checking[0];
     bool probe = fields == 3 && strcmp(command, "PROBE") == 0 && strcmp(session, "probe") == 0 &&
                  bench.policy.state == EDITH_QUESTION_IDLE;
     bool read_page = !bench.policy.live && fields == 3 && matches && strcmp(command, "READ") == 0 &&
                      bench.policy.state == EDITH_QUESTION_WAITING;
-    if (fields == 2 && strcmp(command, "LIVE") == 0 && free_to_send &&
+    if (fields == 2 && strcmp(command, "CHECK") == 0 && free_to_send &&
+        bench.policy.state == EDITH_QUESTION_IDLE) {
+        response = start_check(session) ? NULL : "ERROR venue";
+    } else if (fields == 2 && strcmp(command, "LIVE") == 0 && free_to_send &&
         venue_live_ready(session, 350000) && question_policy_live(&bench.policy, now_ms())) {
         strcpy(bench.session, session);
         response = "LIVE";

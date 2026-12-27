@@ -1,6 +1,6 @@
 import unittest
 
-from provision import MAX_LINE, exchange, frames
+from provision import MAX_LINE, check_link, exchange, frames
 
 
 class MockSerial:
@@ -49,6 +49,29 @@ class ProvisionTests(unittest.TestCase):
         self.assertEqual(serial.command, b"Q LIVE demo\n")
         with self.assertRaisesRegex(ValueError, "rejected"):
             exchange(MockSerial([b"Q ERROR state demo\n"]), "LIVE", "Q LIVE demo")
+
+    def test_link_check_rejects_echo_and_wrong_session(self):
+        serial = MockSerial([b"Q CHECK demo\n", b"Q CHECKED other\n", b"Q CHECKED demo\n"])
+        exchange(serial, "CHECK", "Q CHECK demo")
+        self.assertEqual(serial.command, b"Q CHECK demo\n")
+        self.assertEqual(list(serial.fragments), [])
+        with self.assertRaisesRegex(ValueError, "association"):
+            exchange(MockSerial([b"Q ERROR check-4 demo\n"]), "CHECK", "Q CHECK demo")
+
+    def test_check_failure_preserves_diagnosis_if_clear_also_fails(self):
+        serial = MockSerial([b"Q ERROR state demo\n", b"V ERR\n"])
+        with self.assertRaisesRegex(ValueError, "not idle.*Clearing unconfirmed"):
+            check_link(serial, "demo")
+        self.assertEqual(serial.command, b"V CLEAR\n")
+
+    def test_distinguishes_tcp_timeout_from_tls_without_echoing_console(self):
+        for line, expected in [(b"esp-tls: [sock=4] select() timeout", "TCP connection"),
+                               (b"esp-tls-mbedtls: mbedtls_ssl_handshake failed", "TLS handshake")]:
+            serial = MockSerial([line + b" private\n", b"Q ERROR check-1 demo\n", b"V OK CLEAR\n"])
+            with self.assertRaisesRegex(ValueError, expected) as failure:
+                check_link(serial, "demo")
+            self.assertNotIn("private", str(failure.exception))
+            self.assertEqual(serial.command, b"V CLEAR\n")
 
 
 if __name__ == "__main__":

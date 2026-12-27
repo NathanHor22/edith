@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import secrets
 import subprocess
@@ -52,7 +53,7 @@ def check_in(desk, admin):
     return staff, credential, session
 
 
-def provision(link, directory, credential, session, port):
+def provision(link, directory, credential, session, port, *, check=False):
     """Only the physical mode may use USB or the Wi-Fi credentials."""
     if link.host == LOCAL or not port or session["deadline"] - time.time() < 360:
         raise ValueError("live mode needs a reachable address, a serial port and a fresh session")
@@ -62,8 +63,19 @@ def provision(link, directory, credential, session, port):
     subprocess.run([
         sys.executable, "-B", str(PROVISION), "--port", port, "provision", "--opt-in",
         "--session", session["id"], "--device", credential["device"], "--host", link.host,
-        "--https-port", str(link.port), "--ca-file", str(certificate), "--ttl", "360", "--live",
-    ], env=env, check=True, timeout=45)
+        "--https-port", str(link.port), "--ca-file", str(certificate), "--ttl", "120" if check else "360",
+        "--check" if check else "--live",
+    ], env=env, check=True, timeout=60)
+
+
+def verify_pattern(store, session, credential):
+    with store.transaction() as db:
+        rows = db.execute("SELECT session,device,id,audio,attempts FROM questions").fetchall()
+    expected = "5ac1fe3b20ad4da34f8c303b8d120300be488abbfe30f51eede65d3a859e963f"
+    if (len(rows) != 1 or rows[0]["session"] != session["id"] or rows[0]["device"] != credential["device"]
+            or rows[0]["id"] != "link-check" or rows[0]["attempts"] != 0
+            or hashlib.sha256(rows[0]["audio"]).hexdigest() != expected):
+        raise RuntimeError("Expected exactly one complete badge test pattern")
 
 
 @contextmanager
@@ -168,8 +180,8 @@ def check_screens(pages, store, *, synthetic, began):
 
 def run(args):
     physical = args.live_usb is not None
-    audio = None if physical else sample(args.synthetic_wav)
-    model = load_model(args)
+    audio = sample(args.synthetic_wav) if args.synthetic_wav else None
+    model = None if args.check_usb else load_model(args)
     with (closing(model) if hasattr(model, "close") else nullcontext(),
           tempfile.TemporaryDirectory(prefix="edith-trial-") as temp):
         directory = Path(temp)
@@ -181,6 +193,12 @@ def run(args):
               httpx.Client(base_url=link.desk, trust_env=False) as desk):
             staff, credential, session = check_in(desk, settings.admin_token)
             store = app.state.voice_store
+            if args.check_usb:
+                began = time.monotonic()
+                provision(link, directory, credential, session, args.check_usb, check=True)
+                verify_pattern(store, session, credential)
+                print(f"Verified 640044 bytes over HTTPS in {time.monotonic()-began:.2f}s including USB setup.")
+                return
             with panels(link.desk, session["id"], staff, screen, physical=physical) as pages:
                 began = time.time()
                 if physical:
@@ -193,18 +211,21 @@ def run(args):
 
 def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    model_arguments(parser)
+    model_arguments(parser, require_model=False)
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check-usb", help="test the real Wi-Fi path with a generated WAV and the microphone off")
     mode.add_argument("--synthetic-wav", type=Path, help="run on loopback with a local synthetic fixture")
     mode.add_argument("--live-usb", help="provision and arm a consenting live badge on this serial port")
     parser.add_argument("--protocol", type=Path, help="trusted host build of venue_protocol for synthetic mode")
     parser.add_argument("--badge-ip", help="laptop private IPv4 address, only for live mode")
     parser.add_argument("--badge-port", type=int, default=0, help="0 selects a temporary HTTPS port")
     args = parser.parse_args(argv)
+    if args.check_usb is None and not args.model:
+        parser.error("a local model is required for speech")
     if not 0 <= args.badge_port <= 65535:
         parser.error("invalid HTTPS port")
-    if args.live_usb is not None:
-        if not args.live_usb or not args.badge_ip or args.badge_ip == LOCAL or args.protocol:
+    if args.live_usb is not None or args.check_usb is not None:
+        if not (args.live_usb or args.check_usb) or not args.badge_ip or args.badge_ip == LOCAL or args.protocol:
             parser.error("physical trial needs a USB port and --badge-ip, without --protocol")
         try:
             check_address(args.badge_ip)
@@ -218,4 +239,10 @@ def arguments(argv=None):
 
 
 if __name__ == "__main__":
-    run(arguments())
+    try:
+        run(arguments())
+    except subprocess.CalledProcessError as error:
+        # The child already printed a redacted explanation. Its command includes device IDs.
+        raise SystemExit(error.returncode) from None
+    except subprocess.TimeoutExpired:
+        raise SystemExit("USB setup timed out. Check the badge and wait for provisioning to expire.") from None

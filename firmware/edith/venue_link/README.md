@@ -38,6 +38,15 @@ The compact badge supports an optional [five-minute live pilot](../question/READ
 Pass `--ttl 360 --live` only when the wearer intends to submit a question
 on completion. Standard provisioning leaves automatic submission off.
 
+The [one-badge link check](../../../pilot/README.md#physical-trial) uses
+`--check` instead of `--live` on an idle badge. It sends `Q CHECK <session>`
+after provisioning and waits for the badge to validate the receipt. The
+transfer uses a fixed 640,044-byte WAV generated in PSRAM, with the
+microphone off. Run it only against the disposable trial. It uses a real
+permit and creates a real record under the question ID `link-check`.
+The USB tool sends `V CLEAR` after the check. A failed clear requires
+waiting for the credential lifetime to expire before reusing the badge.
+
 Call `venue_live_init()` before accepting commands. Call
 `venue_live_usb_line(line, length, out)` only with a complete physical USB
 line. Strip CR/LF, drop an overlong frame through the next newline, and

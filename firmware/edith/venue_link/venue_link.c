@@ -284,6 +284,7 @@ bool venue_link_start(const venue_provision_t *p, const venue_question_t *q,
         memcpy(transfer->wifi.sta.password, p->passphrase, pass);
         transfer->wifi.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
         transfer->wifi.sta.pmf_cfg.capable = true;
+        transfer->wifi.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
         strcpy(transfer->host, p->hostname);
         strcpy(transfer->device, p->device_id);
         snprintf(transfer->auth, sizeof(transfer->auth), "Bearer %s", p->device_token);
