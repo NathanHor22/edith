@@ -18,6 +18,7 @@ PAGE_BYTES = 6144
 SESSION = re.compile(r"[A-Za-z0-9_-]{1,90}\Z")
 QUESTION = re.compile(r"[0-9a-f]{32}\Z")
 HASH = re.compile(r"[0-9a-f]{64}\Z")
+STOP = re.compile(rb"question: stop (pause|plus|limit|quiet) frames (\d{1,4}) below (\d{1,4})\b")
 KEYS = re.compile(rb"edith: keys plus (\d+) minus (\d+) down ([01]) ([01]) state (\d+)\b")
 
 
@@ -146,7 +147,7 @@ class BenchBridge:
             if frame[:2] == ["Q", "ERROR"]:
                 raise BenchError("Badge refused bench command")
 
-    def key_status(self):
+    def key_status(self, *, report=None):
         self._command("k")
         line = bytearray()
         until = self.monotonic() + 2
@@ -159,6 +160,11 @@ class BenchBridge:
                 match = KEYS.search(line)
                 if match:
                     return tuple(map(int, match.groups()))
+                stop = STOP.search(line) if report else None
+                if stop:
+                    reason, frames, below = stop.groups()
+                    report(f"Capture ended by {reason.decode('ascii')}. "
+                           f"Sampled {int(frames) * 20} ms. Final low-level interval {int(below) * 20} ms.")
                 line.clear()
         raise BenchError("No badge key status received")
 
@@ -183,7 +189,7 @@ class BenchBridge:
         end = self.monotonic() + timeout
         previous = None
         while self.monotonic() < end:
-            state = self.key_status()[4]
+            state = self.key_status(report=report)[4]
             if state == 5:  # EDITH_QUESTION_WAITING
                 return
             if state == 0:

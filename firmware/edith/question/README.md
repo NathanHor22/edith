@@ -34,7 +34,7 @@ Commands are case-sensitive and use ASCII. A session ID is supplied by the local
 
 | Command | Result |
 | --- | --- |
-| `Q ARM <session>` | `Q ARMED <session>` begins a fresh 60-second window. On 0.24.2 the badge advertises `Q PAGES <session>` first. An active window cannot be extended by rearming. |
+| `Q ARM <session>` | `Q ARMED <session>` begins a fresh 60-second window. From 0.24.2 the badge advertises `Q PAGES <session>` first. An active window cannot be extended by rearming. |
 | `Q READ <session> <offset>` | Fetch up to 6,144 bytes of the waiting clip at an aligned offset. Each block has a `Q BLOCK` header, offset-tagged `Q DATA` lines and a `Q DONE` marker with the offset and CRC-32. |
 | `Q PROBE probe <offset>` | While idle, send a block of deterministic test data with a `Q TEST` header. The probe cannot start capture, submit audio or issue a receipt. |
 | `Q EXPORT <session>` | `Q EXPORTING <session>`, `Q BEGIN <session> <question> <started-ms> <size> <sha256>`, offset-tagged `Q DATA <offset> <base64>` lines, and `Q END <question>`. The frame stream can end with `Q ABORT <question>`. |
@@ -79,6 +79,12 @@ retry during the same window. The tool
 automatically transfers one ready clip, verifies the receipt and matches the
 moderation result to the same question. It closes the test window and removes
 the temporary database on normal exit.
+
+From 0.24.3 the bench reports the reason for ending capture when it receives
+the badge diagnostic. The reason is a pause, a second PLUS press, the time
+limit or no speech onset. The sample duration excludes codec setup and
+settling. The final low-level interval may include speech. Neither value
+establishes what the speaker said.
 
 Omit `--show-transcript` to print only status, time and word count. With that
 flag, the words remain visible in terminal history. Keep transcripts and test

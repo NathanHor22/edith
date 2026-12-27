@@ -50,7 +50,7 @@ int main(void)
     assert(policy.max_power[0] == 400 * 400 && policy.max_power[1] == 1900 * 1900);
     unsigned lead = EDITH_AUDIO_PREROLL - 3;
     assert(result.wav_bytes == EDITH_AUDIO_WAV_HEADER +
-           (lead + 12 + EDITH_AUDIO_KEEP_SILENCE) * EDITH_AUDIO_FRAME * 2);
+           (lead + 12 + EDITH_AUDIO_END_SILENCE) * EDITH_AUDIO_FRAME * 2);
     assert(memcmp(wav, "RIFF", 4) == 0 && memcmp(wav + 8, "WAVEfmt ", 8) == 0);
     assert(memcmp(wav + 36, "data", 4) == 0);
     assert(read_le(4) == result.wav_bytes - 8 && read_le(16) == 16);
@@ -92,6 +92,20 @@ int main(void)
     assert(!result.weak && policy.voiced == 17);
     assert((read_le(44 + 8 * 640) & 0xffff) == 95); // quiet leading syllable
     assert((read_le(44 + (8 + 6 + 8 + 45) * 640) & 0xffff) == 260);
+
+    // A 400 ms word after a 460 ms gap can stay below the release threshold.
+    // Preserve every sample through the stop without counting it as loud speech.
+    edith_audio_policy_init(&policy, wav);
+    assert(!feed(20, 15, 8));
+    assert(!feed(2100, 850, 12));
+    assert(!feed(0, 0, 23));
+    assert(!feed(95, 45, 20));
+    assert(feed(0, 0, EDITH_AUDIO_END_SILENCE - 43));
+    result = edith_audio_policy_finish(&policy);
+    assert(!result.weak && policy.voiced == 12);
+    assert(read_le(40) == (8 + 12 + EDITH_AUDIO_END_SILENCE) * 640);
+    assert((read_le(44 + (8 + 12 + 23) * 640) & 0xffff) == 95);
+    assert((read_le(44 + (8 + 12 + 23 + 19) * 640) & 0xffff) == 95);
 
     // A noisy channel prevents lowering the threshold. A new capture must
     // forget the quiet-room decision from the previous question.

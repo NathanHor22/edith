@@ -7,7 +7,7 @@ recommendation. They should leave with a private email containing only the conta
 each person agreed to share. A separate, deliberate action lets them ask the speaker a
 question. Networking never records a conversation.
 
-**Current stage — compact firmware 0.24.2 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.24.3 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 runs a demo identity card, lift and button wake, six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. The physical badge does not yet exchange contacts. The
 two-party and event workflows run with synthetic attendees on a laptop. One spoken

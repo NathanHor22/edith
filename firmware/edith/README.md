@@ -33,6 +33,12 @@ in RAM. Wi-Fi is off at boot. The physical board accepted and cleared synthetic
 provisioning frames and rejected an idle upload. Venue association and an
 upload over a real TLS endpoint remain field tests.
 
+**0.24.3 bench result.** The compact badge booted and verified a generated
+640,044-byte clip both normally and with a deliberately lost chunk. The
+second transfer retried one block. The read-only SD probe timed out.
+The [audio policy](audio/README.md) now keeps the full final pause.
+The new capture policy still needs a spoken trial on the badge.
+
 **0.24.2 bench result.** The [USB probe](question/README.md#one-badge-voice-check)
 passed on the compact board with a full-size synthetic WAV. The first transfer
 took 10.44 seconds with zero retries. The second took 10.62 seconds with one

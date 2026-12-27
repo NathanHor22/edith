@@ -5,7 +5,9 @@
 #include "driver/i2c_master.h"
 #include "esp_err.h"
 
-typedef enum { EDITH_AUDIO_CONTINUE, EDITH_AUDIO_FINISH, EDITH_AUDIO_CANCEL } edith_audio_action_t;
+typedef enum {
+    EDITH_AUDIO_CONTINUE, EDITH_AUDIO_FINISH, EDITH_AUDIO_CANCEL, EDITH_AUDIO_LIMIT
+} edith_audio_action_t;
 typedef edith_audio_action_t (*edith_audio_control_fn)(void *context);
 
 /* Call at boot to hold GPIO7 low. Does not configure the codec or I2S. */

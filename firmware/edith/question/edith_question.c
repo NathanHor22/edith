@@ -94,7 +94,9 @@ static edith_audio_action_t capture_control(void *context)
     edith_audio_action_t action = EDITH_AUDIO_CONTINUE;
     if (bench.policy.state != EDITH_QUESTION_RECORDING || bench.policy.generation != generation)
         action = EDITH_AUDIO_CANCEL;
-    else if (bench.policy.finish_requested || now_ms() >= bench.policy.recording_until)
+    else if (now_ms() >= bench.policy.recording_until)
+        action = EDITH_AUDIO_LIMIT;
+    else if (bench.policy.finish_requested)
         action = EDITH_AUDIO_FINISH;
     xSemaphoreGive(bench.lock);
     return action;

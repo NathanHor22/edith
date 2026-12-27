@@ -108,19 +108,26 @@ static void erase_buffer(void *data, size_t size)
 }
 
 static esp_err_t read_clip(i2s_chan_handle_t rx, edith_audio_policy_t *policy,
-                           edith_audio_control_fn control, void *context)
+                           edith_audio_control_fn control, void *context, bool *deadline_hit)
 {
     int16_t stereo[EDITH_AUDIO_FRAME * 2];
     unsigned settling = SETTLE_FRAMES;
     int64_t deadline = esp_timer_get_time() + 20000000;
     esp_err_t status = ESP_OK;
+    const char *stop = NULL;
     while (!policy->done) {
         edith_audio_action_t action = control ? control(context) : EDITH_AUDIO_CONTINUE;
         if (action == EDITH_AUDIO_CANCEL) {
             status = ESP_ERR_NOT_FINISHED;
             break;
         }
-        if (action == EDITH_AUDIO_FINISH || esp_timer_get_time() >= deadline) {
+        if (action == EDITH_AUDIO_LIMIT || esp_timer_get_time() >= deadline) {
+            *deadline_hit = true;
+            stop = "limit";
+            break;
+        }
+        if (action == EDITH_AUDIO_FINISH) {
+            stop = "plus";
             break;
         }
         size_t bytes = 0;
@@ -140,6 +147,13 @@ static esp_err_t read_clip(i2s_chan_handle_t rx, edith_audio_policy_t *policy,
         }
     }
     erase_buffer(stereo, sizeof stereo);
+    if (status == ESP_OK) {
+        if (!stop) {
+            if (policy->elapsed >= EDITH_AUDIO_MAX_FRAMES) stop = "limit";
+            else stop = policy->active ? "pause" : "quiet";
+        }
+        ESP_LOGI("question", "stop %s frames %u below %u", stop, policy->elapsed, policy->silence);
+    }
     return status;
 }
 
@@ -162,6 +176,7 @@ esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t 
     const audio_codec_ctrl_if_t *ctrl = NULL;
     const audio_codec_if_t *adc = NULL;
     bool running = false;
+    bool deadline_hit = false;
     esp_err_t err = ESP_ERR_NOT_FINISHED;
     if (control && control(context) == EDITH_AUDIO_CANCEL) {
         goto cleanup;
@@ -193,7 +208,7 @@ esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t 
         goto cleanup;
     }
     running = true;
-    err = read_clip(rx, policy, control, context);
+    err = read_clip(rx, policy, control, context, &deadline_hit);
 
 cleanup:
     if (adc) {
@@ -226,6 +241,7 @@ cleanup:
     }
     if (err == ESP_OK) {
         *result = edith_audio_policy_finish(policy);
+        result->time_limit |= deadline_hit;
         ESP_LOGI("question", "max frame power %u/%u voiced %u of %u",
                  (unsigned)policy->max_power[0], (unsigned)policy->max_power[1],
                  policy->voiced, policy->elapsed);

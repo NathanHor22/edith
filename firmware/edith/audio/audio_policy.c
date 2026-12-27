@@ -133,10 +133,8 @@ bool edith_audio_policy_push(edith_audio_policy_t *policy, const int16_t *stereo
         policy->silence = voice ? 0 : policy->silence + 1;
         policy->clipping |= level.clips >= CLIP_SAMPLES;
         append(policy, stereo);
-        if (policy->silence >= EDITH_AUDIO_END_SILENCE) {
-            policy->written -= EDITH_AUDIO_END_SILENCE - EDITH_AUDIO_KEEP_SILENCE;
-            policy->done = true;
-        }
+        // A pause ends capture. Quiet frames can still contain a final word.
+        policy->done = policy->silence >= EDITH_AUDIO_END_SILENCE;
     }
     policy->done |= policy->elapsed >= EDITH_AUDIO_MAX_FRAMES;
     return policy->done;

@@ -41,7 +41,10 @@ flowchart TB
     C <--> A[Python · match ranking · OpenAI]
     C <-->|Signed event snapshot and deduplicated changes| V
     V[Venue laptop · FastAPI · SQLite journal] --> S[Redis Streams · transcription workers]
-    S --> M[Local speaker and moderation view]
+    S -.->|Planned online speech path| G[Agora RTC and Real-Time STT]
+    S --> F[Local Faster-Whisper]
+    G -.-> M[Local speaker and moderation view]
+    F --> M
     V <-->|Local Wi-Fi for sessions and sync| B[Badge A]
     V <-->|Local Wi-Fi for sessions and sync| P[Badge B]
     B <-->|Authenticated BLE, no Wi-Fi needed| P
@@ -202,11 +205,40 @@ The following describes the event target.
    records the audio and receipt together in SQLite. Workers claim work from five logical
    shards keyed by submission ID. Optionally mirror job references to Redis Streams.
    SQLite can rebuild the mirror. Throttle transcription separately from upload admission.
-6. With permission, use OpenAI file transcription. Install and warm Faster-Whisper locally before
-   doors open. Preserve originals for moderators, group related questions with embeddings, show
-   a representative question and an exact count, and update the speaker view progressively.
-   Evaluate Agora AI Noise Suppression and Speaker Lock separately on identical noisy-room samples.
-   Verify recorded-file compatibility, wrong-speaker rate, latency and cost before adopting them.
+6. Use Agora Real-Time STT as the planned primary online recognizer for opted-in events.
+   Keep Faster-Whisper warm at the venue for local-only sessions and service outages.
+   Preserve originals for moderators, group related questions with embeddings, show a
+   representative question and an exact count, and update the speaker view progressively.
+   Use OpenAI for approved language tasks such as matching and summaries. Enabling a
+   language task must never authorize sending audio.
+
+### One-badge Agora trial
+
+**Implementation status.** The USB check runs locally. The worker has a local
+Faster-Whisper path and an opt-in OpenAI file transcription experiment. The Agora
+publisher and transcript receiver are pending. The OpenAI experiment stays off
+for this trial.
+
+1. Keep one validated WAV and one question ID at the venue. Start with a synthetic
+   question. A live test needs permission to send that new recording to Agora.
+2. A venue worker joins an isolated RTC channel with temporary credentials. Start
+   an [Agora transcription agent](https://docs.agora.io/en/api-reference/api-ref/speech-to-text/join)
+   subscribed to that publisher only. Wait for a running agent before playing the
+   first frame. Publish the clip at its recorded rate from the venue computer.
+   The badge has no Agora keys and sends no live audio stream.
+3. Bind final transcript segments to the channel, publisher, attempt and question
+   ID. Wait for the last result before teardown. Bound the wait, stop the agent and
+   leave the channel on success, timeout or cancellation. See the
+   [agent lifecycle](https://docs.agora.io/en/realtime-media/speech-to-text/get-started/quickstart).
+4. Compare the identical clip with local Whisper. Test final words, pauses, names,
+   numbers, competing speech, cost and end-to-end time including replay. Drop the
+   internet mid-test and verify the local fallback completes the same question
+   once. A late online callback must never duplicate or overwrite the result.
+5. Measure the plain STT path first. Evaluate AI Noise Suppression and Speaker Lock
+   separately if the selected SDK and replay route support them. Verify the
+   intended speaker is retained before enabling either feature.
+
+### Capacity targets
 
 At the limit, 500 × 20 seconds is 10,000 seconds of speech. Budget approximately 640 KB of PCM
 or 50 KB of compressed audio per badge, plus headers. A full burst is about 25 MB compressed.

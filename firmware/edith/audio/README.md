@@ -10,7 +10,7 @@ Only use the first `result.wav_bytes` on `ESP_OK`. Request a permit at `POST /v1
 | --- | --- |
 | `weak` | “I couldn’t hear enough speech. Move closer and try again.” No WAV is available. |
 | `clipping` | “The mic overloaded. Speak more softly or move back.” A WAV is available if `wav_bytes` is nonzero. |
-| `time_limit` | The capture reached its 20-second sample budget. |
+| `time_limit` | The capture reached its wall-clock deadline or its 20-second sample budget. |
 
 The policy measures DC-removed RMS in 20 ms frames after a 100 ms startup discard.
 It waits up to four seconds for three consecutive above-threshold frames and
@@ -21,11 +21,26 @@ inputs fall below 55 for three consecutive frames before speech, the thresholds
 drop to 160 and 110 for this question only. The mic stays off until the physical
 press and visible recording prompt.
 
-After 1.2 seconds of quiet, the policy ends the clip and keeps 320 ms of trailing
-silence. PLUS can finish earlier. Fewer than 120 ms of voiced frames yields the
+After 1.2 seconds below the release threshold, the policy ends the clip. The
+WAV keeps the complete interval because it can contain quiet final syllables.
+This adds at most 28,160 bytes compared with the old 320 ms tail, within the
+same buffer and time limit. PLUS finishes immediately. MINUS discards the
+recording. Fewer than 120 ms of voiced frames yields the
 weak prompt. The badge's 20-second budget starts when the recording prompt
 becomes visible. Startup and the wait for speech count toward it. These
 thresholds still need testing with real background speech.
+
+### Quiet endings on the host
+
+The 0.24.3 regression test feeds a loud phrase, a 460 ms gap and 400 ms of
+signal below the release threshold. It checks for the first and last quiet
+frames in the WAV. A separate host comparison used three synthetic voices,
+two different endings and gaps of 180, 460 and 660 ms. Peak 20 ms RMS fell
+from 2,100 to 95 counts for the final word. The previous 320 ms tail cut
+into or removed all 18 endings. Keeping the entire interval preserved all
+18 in this test. This only measures sample retention. Local recognition
+still missed some quiet words. Keep the source audio unchanged when
+comparing recognizers.
 
 ## ESP-IDF 5.5.3 integration
 
