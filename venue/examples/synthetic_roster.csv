@@ -1,0 +1,6 @@
+external_id,name,delivery_email,company,role,contact_email,phone,linkedin,share_email,share_phone,share_linkedin,networking_opt_in,status,industry,needs,offers,event_goal
+syn-a,Guest Alpha,alpha.inbox@example.test,Alpha Labs,Founder,alpha@example.test,+44 20 7946 0001,https://www.linkedin.com/in/synthetic-guest-alpha,true,true,true,true,active,Robotics,Seed investors,Hardware advice,Meet investors
+syn-b,Guest Bravo,bravo.inbox@example.test,Bravo Ventures,Partner,bravo@example.test,+44 20 7946 0002,,true,false,false,true,active,Venture,Deal flow,Funding,Find founders
+syn-c,Guest Charlie,charlie.inbox@example.test,,Engineer,charlie@example.test,,https://www.linkedin.com/in/synthetic-guest-charlie,false,false,true,true,active,Software,A cofounder,Backend skills,Find a cofounder
+syn-d,Guest Delta,delta.inbox@example.test,=Delta Co,Designer,delta@example.test,+44 20 7946 0004,,true,true,false,true,active,Design,Clients,Brand design,Find clients
+syn-e,Guest Echo,echo.inbox@example.test,Echo Ltd,Analyst,,,,false,false,false,false,active,Finance,,,Listen
