@@ -26,6 +26,7 @@ try {
     foreach ($folder in @('fleet', 'matches', 'ticketing')) {
         Invoke-EdithCheck $python @('-B', '-m', 'unittest', 'discover', '-s', $folder)
     }
+    Invoke-EdithCheck $python @('-B', '-m', 'ticketing.rehearse')
     foreach ($target in @('edith', 'touch', 'edith/audio', 'edith/pair', 'edith/meeting', 'edith/question')) {
         Write-Host "Checking firmware/$target"
         & "./firmware/$target/test.ps1"

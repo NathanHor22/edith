@@ -19,6 +19,13 @@ Set-Location ticketing
 py -3 -m unittest -v
 ```
 
+From the repository root, with the venue's Python environment already installed, run
+`.enue\.venv\Scripts\python.exe -B -m ticketing.rehearse` for the synthetic
+Luma-to-venue rehearsal. It compares the saved desk state against an independent
+CSV import after duplicate pages and import replay, a late registrant, a
+cancellation, a verified simulated return, and a venue restart. It uses fixture
+responses in memory and a temporary SQLite database.
+
 ## Stage and apply a roster
 
 Use a calendar-scoped Luma API key in the `LUMA_API_KEY` environment variable. Luma API access
