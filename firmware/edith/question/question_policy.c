@@ -19,7 +19,8 @@ void question_policy_tick(question_policy_t *policy, uint64_t now)
         bool started = policy->state == EDITH_QUESTION_RECORDING ||
                        policy->state == EDITH_QUESTION_PREPARING ||
                        policy->state == EDITH_QUESTION_WAITING || policy->state == EDITH_QUESTION_SENDING;
-        if (policy->state == EDITH_QUESTION_SAVED ? now >= policy->armed_until :
+        bool notice = policy->state == EDITH_QUESTION_SAVED || policy->state == EDITH_QUESTION_EXPIRED;
+        if (notice ? now >= policy->armed_until :
             started ? now >= policy->upload_until :
             now >= policy->armed_until || now >= policy->control_until)
             question_policy_disarm(policy);
@@ -67,11 +68,33 @@ bool question_policy_open(question_policy_t *policy, uint64_t now, uint64_t dead
         policy->wireless = policy->live = true;
         policy->armed_until = deadline;
         policy->upload_until = finish;
-    } else if (!policy->wireless || policy->state == EDITH_QUESTION_SAVED) {
+    } else if (!policy->wireless || policy->state == EDITH_QUESTION_SAVED ||
+               policy->state == EDITH_QUESTION_EXPIRED) {
         return false;
     }
     policy->control_until = now + 15000;
     return true;
+}
+
+// A recovered clip can only wait for upload. There is no open microphone
+// window, even when recovery happens during the original submission window.
+bool question_policy_resume(question_policy_t *policy, uint64_t now, uint64_t finish)
+{
+    if (policy->state != EDITH_QUESTION_IDLE || finish <= now || finish - now > 3720000)
+        return false;
+    policy->wireless = policy->live = true;
+    policy->armed_at = policy->armed_until = now;
+    policy->upload_until = finish;
+    set_state(policy, EDITH_QUESTION_WAITING);
+    return true;
+}
+
+void question_policy_notice(question_policy_t *policy, uint64_t now, bool saved)
+{
+    if (policy->state != EDITH_QUESTION_IDLE) return;
+    policy->wireless = policy->live = true;
+    policy->armed_until = now + 3000;
+    set_state(policy, saved ? EDITH_QUESTION_SAVED : EDITH_QUESTION_EXPIRED);
 }
 
 void question_policy_disarm(question_policy_t *policy)

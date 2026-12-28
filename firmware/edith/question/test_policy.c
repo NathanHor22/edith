@@ -10,6 +10,35 @@ static void press(question_policy_t *policy, uint64_t time)
 
 int main(void)
 {
+    question_policy_t recovered = {0};
+    assert(!question_policy_resume(&recovered, 500, 500));
+    assert(!question_policy_resume(&recovered, 500, 3720501));
+    assert(question_policy_resume(&recovered, 500, 5200));
+    assert(!question_policy_resume(&recovered, 600, 6000));
+    assert(recovered.wireless && recovered.live && recovered.state == EDITH_QUESTION_WAITING);
+    press(&recovered, 710);
+    assert(recovered.state == EDITH_QUESTION_WAITING && !recovered.recording_at);
+    assert(question_policy_open(&recovered, 800, 20000, 41000));
+    assert(recovered.upload_until == 5200 && recovered.state == EDITH_QUESTION_WAITING);
+    assert(question_policy_send(&recovered));
+    question_policy_tick(&recovered, 5200);
+    assert(recovered.state == EDITH_QUESTION_IDLE);
+    assert(question_policy_resume(&recovered, 7000, 9000));
+    question_policy_buttons(&recovered, 7010, false, true);
+    question_policy_buttons(&recovered, 7050, false, true);
+    assert(recovered.state == EDITH_QUESTION_CANCELLED);
+    question_policy_tick(&recovered, 7051);
+    assert(recovered.state == EDITH_QUESTION_IDLE);
+    question_policy_notice(&recovered, 8000, false);
+    assert(!question_policy_open(&recovered, 8100, 14000, 35000));
+    press(&recovered, 8200);
+    assert(recovered.state == EDITH_QUESTION_EXPIRED);
+    question_policy_tick(&recovered, 11000);
+    question_policy_notice(&recovered, 11100, true);
+    assert(recovered.state == EDITH_QUESTION_SAVED);
+    question_policy_tick(&recovered, 14100);
+    assert(recovered.state == EDITH_QUESTION_IDLE);
+
     question_policy_t wifi = {0};
     assert(question_policy_open(&wifi, 100, 60100, 105100));
     press(&wifi, 200);  // No rendered prompt, including a wake from sleep.

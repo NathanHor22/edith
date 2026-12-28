@@ -22,7 +22,9 @@ PORT = 39342
 FRAME = 192
 MAX_WAV = 640044
 SESSION = re.compile(r"[A-Za-z0-9_-]{24}")
-CLIP = re.compile(r"CLIP ([A-Za-z0-9_-]{24}) ([0-9a-f]{32}) ([0-9a-f]{64}) ([0-9]{2,6}) ([0-9]{1,7})")
+DETAILS = r" ([A-Za-z0-9_-]{24}) ([0-9a-f]{32}) ([0-9a-f]{64}) ([0-9]{2,6}) ([0-9]{1,7})"
+CLIP = re.compile("CLIP" + DETAILS)
+PENDING = re.compile("PENDING" + DETAILS)
 RETRY = (OSError, asyncio.IncompleteReadError, ValueError, InvalidTag, httpx.HTTPError, WebSocketException)
 
 
@@ -70,6 +72,40 @@ def offer(window):
     return f"OPEN {sid} {remaining} {grace}" if remaining > 0 else "POLL"
 
 
+async def acknowledge(radio, sid, qid, digest, receipt):
+    if (receipt.get("session"), receipt.get("id"), receipt.get("sha256")) != (sid, qid, digest):
+        raise ValueError("Receipt mismatch")
+    if await radio.request(f"ACK {sid} {qid} {digest}") != b"SAVED":
+        raise ValueError("Unconfirmed receipt")
+    return "saved"
+
+
+async def recover(http, radio, voice, room, window, match):
+    sid, qid, digest, length, remaining = match.groups()
+    if not 46 <= int(length) <= MAX_WAV or not 0 < int(remaining) <= 3600000:
+        raise ValueError("Invalid recovery metadata")
+    result = await http.get(f"/voice/v1/sessions/{sid}/recovery/{qid}", headers=voice)
+    record = result.raise_for_status().json()
+    if record["receipt"] is not None:
+        return await acknowledge(radio, sid, qid, digest, record["receipt"])
+    if record["expired"] is True:
+        if await radio.request(f"EXPIRE {sid} {qid}") != b"IDLE":
+            raise ValueError("Unconfirmed expiry")
+        return "expired"
+    if record["room"] != room or window is None or window["id"] != sid:
+        return "waiting for original room"
+    started = window["deadline"] - int(remaining) / 1000
+    if not window["opens"] <= started < window["deadline"]:
+        raise ValueError("Invalid capture time")
+
+    def resume():
+        # Calculate after the new radio challenge. Never start a new window.
+        left = int((window["finish"] - time.time()) * 1000)
+        return f"RESUME {sid} {qid} {left}" if 0 < left <= 3720000 else "POLL"
+
+    return state(await radio.request(resume))
+
+
 async def collect(http, radio, voice, window, match, slots):
     sid, qid, digest, length, remaining = match.groups()
     # The local API, including its credential recheck at commit, remains the
@@ -104,11 +140,7 @@ async def collect(http, radio, voice, window, match, slots):
                        "X-SHA256": digest, "Content-Type": media}
             uploaded = await http.put(f"/voice/v1/questions/{qid}/audio", headers=headers, content=audio)
             receipt = uploaded.raise_for_status().json()
-        if (receipt.get("session"), receipt.get("id"), receipt.get("sha256")) != (sid, qid, digest):
-            raise ValueError("Receipt mismatch")
-        if await radio.request(f"ACK {sid} {qid} {digest}") != b"SAVED":
-            raise ValueError("Unconfirmed receipt")
-        return "saved"
+        return await acknowledge(radio, sid, qid, digest, receipt)
 
 
 def state(reply):
@@ -121,6 +153,10 @@ def state(reply):
                 "7": "cancelled", "8": "capture error"}.get(match[1], "waiting")
     if CLIP.fullmatch(text):
         return "queued"
+    if PENDING.fullmatch(text) or re.fullmatch("READING" + DETAILS, text):
+        return "recovering"
+    if re.fullmatch("MISSING" + DETAILS, text):
+        return "check original card"
     raise ValueError("Invalid badge status")
 
 
@@ -145,7 +181,10 @@ async def watch_badge(http, radio, voice, event, room, slots, report):
                         reply = await radio.request(lambda: offer(window))
                     status = state(reply)
                     clip = CLIP.fullmatch(reply.decode("ascii"))
-                    if clip:
+                    pending = PENDING.fullmatch(reply.decode("ascii"))
+                    if pending:
+                        status = await recover(http, radio, voice, room, window, pending)
+                    elif clip:
                         status = await collect(http, radio, voice, window, clip, slots)
                     report(status)
                     if window and window["deadline"] > time.time():

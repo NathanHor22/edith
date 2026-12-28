@@ -3,6 +3,7 @@
 #include "fleet_wifi.h"
 #include "update.h"
 #include "outbox.h"
+#include "recovery.h"
 #include "power.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
@@ -24,6 +25,7 @@
 #include <string.h>
 
 #ifndef EDITH_ENROLLED
+const char *assignment_voice(void) { return NULL; }
 void assignment_init(void) {}
 void assignment_health(const char *challenge, uint32_t now) {
     (void)challenge; (void)now;
@@ -43,7 +45,7 @@ static bool ready;
 static bool enrolled;
 static char owner[33];
 const char *assignment_voice(void) {
-    return ready && owner[0] && outbox_healthy() ? owner : NULL;
+    return ready && owner[0] && outbox_healthy() && recovery_healthy() ? owner : NULL;
 }
 static approval_t candidate;
 static struct {
@@ -96,7 +98,7 @@ void assignment_init(void) {
     bootloader_random_disable();
     enrolled = true;
     fleet_init(unit_key, boot.seed);
-    ready = outbox_open(owner, unit_key, seed);
+    ready = outbox_open(owner, unit_key, seed) && recovery_open(owner, unit_key, seed);
     venue_erase(seed, sizeof seed);
 }
 
@@ -113,7 +115,7 @@ bool assignment_report(const char *challenge, uint32_t now, char output[256]) {
                      challenge, esp_app_get_description()->version,
                      (uint32_t)(esp_timer_get_time() / 1000000), mv, charging,
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-                     (int)(ready && outbox_healthy()));
+                     (int)(ready && outbox_healthy() && recovery_healthy()));
     bool ok = n > 0 && (size_t)n < sizeof record && mac(record, tag);
     if (ok) snprintf(output, 256, "A HEALTH %s %s", record, tag);
     venue_erase(tag, sizeof tag);
@@ -127,7 +129,8 @@ void assignment_health(const char *challenge, uint32_t now) {
 }
 
 bool assignment_has_records(void) {
-    return !ready || !outbox_healthy() || outbox_count() != 0;
+    return !ready || !outbox_healthy() || outbox_count() != 0 ||
+           !recovery_healthy() || recovery_pending();
 }
 
 static void close_challenge(name_card_t *card) {
@@ -140,7 +143,7 @@ void assignment_tick(name_card_t *card) {
 }
 
 bool assignment_allows(const char *line) {
-    return ready && outbox_healthy() && (!owner[0] || !strcmp(owner, pending.id)) &&
+    return ready && outbox_healthy() && recovery_healthy() && (!owner[0] || !strcmp(owner, pending.id)) &&
            pending.until > esp_timer_get_time() &&
            (!strncmp(line, "I BEGIN ", 8) || !strncmp(line, "I ROW ", 6));
 }
@@ -311,7 +314,8 @@ static bool wipe(const char *args, name_card_t *card, bool (*redraw)(void)) {
         if (!inventory(digest)) return false;
         snprintf(message + used, sizeof message - used, "\n%s", digest);
     }
-    if (!authorized(message, op + 40) || !clear_idle() || !outbox_clear()) return false;
+    if (!authorized(message, op + 40) || !clear_idle() || !edith_question_return() ||
+        !outbox_clear()) return false;
     name_clear(card);
     venue_erase(owner, sizeof owner);
     if (!redraw()) {
@@ -331,7 +335,7 @@ static bool wipe(const char *args, name_card_t *card, bool (*redraw)(void)) {
 
 void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void)) {
     bool ok = false;
-    if (!ready || !outbox_healthy()) {
+    if (!ready || !outbox_healthy() || !recovery_healthy()) {
         puts("A LOCKED");
         return;
     }

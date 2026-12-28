@@ -1,4 +1,7 @@
+#ifdef ESP_PLATFORM
 #include "edith_question.h"
+#include "assignment.h"
+#include "recovery.h"
 
 #include <inttypes.h>
 #include <stdlib.h>
@@ -18,6 +21,7 @@
 #include "freertos/idf_additions.h"
 #include "mbedtls/base64.h"
 #include "mbedtls/sha256.h"
+#endif
 
 enum { SESSION_LEN = 90, ID_LEN = 32, HASH_LEN = 64, CHUNK = 192, PAGE_BYTES = 32 * CHUNK };
 typedef enum { NONE, STREAM, PAGE, PROBE, CODEC_PROBE } export_mode_t;
@@ -30,7 +34,10 @@ static struct {
     char session[SESSION_LEN + 1], id[ID_LEN + 1], hash[HASH_LEN + 1];
     uint8_t *clip;
     size_t clip_bytes;
-    unsigned started_ms;
+    unsigned started_ms, remaining_ms;
+    recovery_t retired;
+    uint64_t restore_until, retry_at;
+    bool reading;
     export_mode_t export_requested;
     size_t request_offset, sent_through;
     bool exporting, exported, capturing;
@@ -63,17 +70,41 @@ static void discard_clip(void)
     erase_clip(bench.clip, bench.clip_bytes);
     bench.clip = NULL;
     bench.clip_bytes = 0;
+    bench.remaining_ms = 0;
     bench.export_requested = NONE;
     bench.sent_through = 0;
     bench.exported = false;
 }
 
+// Invalidate the internal reference before reporting success. File removal
+// is best effort and runs on the worker, never on the display task.
+static bool retire(void)
+{
+    if (recovery_pending()) {
+        bench.retired = *recovery_pending();
+        if (!recovery_forget()) {
+            secure_clear(&bench.retired, sizeof bench.retired);
+            return false;
+        }
+    }
+    bench.restore_until = bench.retry_at = 0;
+    return true;
+}
+
 static void sync_policy(void)
 {
-    question_policy_tick(&bench.policy, now_ms());
+    uint64_t now = now_ms();
+    bool cancelled = bench.policy.state == EDITH_QUESTION_CANCELLED;
+    question_policy_tick(&bench.policy, now);
+    if (!bench.clip && bench.restore_until && now >= bench.restore_until && retire())
+        question_policy_notice(&bench.policy, now, false);
     if (bench.policy.state != EDITH_QUESTION_WAITING &&
-        bench.policy.state != EDITH_QUESTION_SENDING && bench.clip)
+        bench.policy.state != EDITH_QUESTION_SENDING && bench.clip) {
+        bool timed_out = !cancelled && bench.policy.state == EDITH_QUESTION_IDLE && bench.remaining_ms;
+        if (!retire()) question_policy_disarm(&bench.policy);
+        else if (timed_out) question_policy_notice(&bench.policy, now, false);
         discard_clip();
+    }
     if (bench.policy.state == EDITH_QUESTION_IDLE) {
         bench.session[0] = 0;
         bench.id[0] = 0;
@@ -91,6 +122,7 @@ static void hex_encode(const uint8_t *bytes, size_t len, char *out)
     out[2 * len] = 0;
 }
 
+#ifdef ESP_PLATFORM
 static edith_audio_action_t capture_control(void *context)
 {
     uint32_t generation = *(const uint32_t *)context;
@@ -178,6 +210,8 @@ static uint8_t *pack_wireless(const uint8_t *wav, size_t *bytes, uint32_t genera
     return NULL;
 }
 
+#endif
+
 static void capture(uint32_t generation)
 {
     uint8_t *clip = heap_caps_malloc(EDITH_AUDIO_WAV_CAPACITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -212,19 +246,43 @@ static void capture(uint32_t generation)
         usable = mbedtls_sha256(clip, bytes, sha, 0) == 0;
     }
 
+    recovery_t staged = {0};
+    bool written = false;
+    if (usable) {
+        uint8_t nonce[16];
+        esp_fill_random(nonce, sizeof nonce);
+        hex_encode(nonce, sizeof nonce, staged.id);
+        hex_encode(sha, sizeof sha, staged.hash);
+        if (expected == EDITH_QUESTION_PREPARING) {
+            xSemaphoreTake(bench.lock, portMAX_DELAY);
+            sync_policy();
+            const char *owner = assignment_voice();
+            if (owner && bench.policy.state == expected && bench.policy.generation == generation) {
+                strcpy(staged.owner, owner);
+                strcpy(staged.session, bench.session);
+                staged.bytes = bytes;
+                staged.remaining_ms = (unsigned)(bench.policy.armed_until - bench.policy.recording_at);
+            }
+            xSemaphoreGive(bench.lock);
+            if (staged.bytes) written = recovery_stage(&staged, clip);
+        }
+    }
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     sync_policy();
     edith_question_state_t outcome = EDITH_QUESTION_ERROR;
+    // A minus press or deadline during encoding or card I/O wins. The
+    // uncommitted file cannot be discovered by a subsequent boot.
+    bool eligible = bench.policy.state == expected && bench.policy.generation == generation;
+    if (written && eligible && !recovery_commit(&staged)) usable = false;
     if (usable)
         outcome = EDITH_QUESTION_WAITING;
     else if (err == ESP_OK && result.weak)
         outcome = EDITH_QUESTION_WEAK;
-    if (bench.policy.state == expected && bench.policy.generation == generation) {
+    if (eligible) {
         if (usable) {
-            uint8_t nonce[16];
-            esp_fill_random(nonce, sizeof(nonce));
-            hex_encode(nonce, sizeof(nonce), bench.id);
-            hex_encode(sha, sizeof(sha), bench.hash);
+            strcpy(bench.id, staged.id);
+            strcpy(bench.hash, staged.hash);
+            bench.remaining_ms = staged.remaining_ms;
             bench.clip = clip;
             bench.clip_bytes = bytes;
             bench.started_ms = (unsigned)(bench.policy.recording_at - bench.policy.armed_at);
@@ -234,9 +292,12 @@ static void capture(uint32_t generation)
         sync_policy();
     }
     xSemaphoreGive(bench.lock);
+    if (written && !eligible) recovery_remove(&staged);
+    secure_clear(&staged, sizeof staged);
     erase_clip(clip, capacity);
 }
 
+#ifdef ESP_PLATFORM
 static bool same_export(uint32_t generation)
 {
     return bench.policy.state == EDITH_QUESTION_WAITING &&
@@ -402,12 +463,53 @@ static bool start_transfer(void)
     return false;
 }
 
+#endif
+
+static void restore(const recovery_t *record)
+{
+    uint8_t *audio = recovery_read(record);
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    sync_policy();
+    const recovery_t *r = recovery_pending();
+    if (r && !strcmp(record->id, r->id) && bench.restore_until) {
+        if (audio && question_policy_resume(&bench.policy, now_ms(), bench.restore_until)) {
+            strcpy(bench.session, r->session);
+            strcpy(bench.id, r->id);
+            strcpy(bench.hash, r->hash);
+            bench.remaining_ms = r->remaining_ms;
+            bench.clip_bytes = r->bytes;
+            bench.clip = audio;
+            audio = NULL;
+            bench.restore_until = bench.retry_at = 0;
+        } else {
+            bench.retry_at = now_ms() + 5000;
+        }
+    }
+    bench.reading = false;
+    xSemaphoreGive(bench.lock);
+    erase_clip(audio, record->bytes);
+}
+
+#ifdef ESP_PLATFORM
 static void worker(void *arg)
 {
     (void)arg;
     for (;;) {
         xSemaphoreTake(bench.lock, portMAX_DELAY);
         sync_policy();
+        if (bench.reading || bench.retired.bytes) {
+            bool read = bench.reading && recovery_pending();
+            recovery_t record = read ? *recovery_pending() : bench.retired;
+            if (!read) {
+                bench.reading = false;
+                secure_clear(&bench.retired, sizeof bench.retired);
+            }
+            xSemaphoreGive(bench.lock);
+            if (read) restore(&record);
+            else if (record.bytes) recovery_remove(&record);
+            secure_clear(&record, sizeof record);
+            continue;
+        }
         if (bench.policy.live && bench.policy.send_requested)
             start_transfer();
         edith_question_state_t state = bench.policy.state;
@@ -436,12 +538,14 @@ static void worker(void *arg)
     }
 }
 
+#endif
+
 bool edith_question_clear_idle(void)
 {
     if (!bench.lock) return true;
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     bool idle = bench.policy.state == EDITH_QUESTION_IDLE && !bench.clip && !bench.capturing &&
-                !bench.exporting && !bench.export_requested && !bench.checking[0];
+                !bench.exporting && !bench.export_requested && !bench.checking[0] && !bench.reading;
     if (idle) {
         secure_clear(bench.session, sizeof bench.session);
         secure_clear(bench.hash, sizeof bench.hash);
@@ -456,6 +560,17 @@ bool edith_question_clear_idle(void)
     return idle;
 }
 
+bool edith_question_return(void)
+{
+    if (!bench.lock) return recovery_forget();
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    bool ok = bench.policy.state == EDITH_QUESTION_IDLE && !bench.capturing &&
+              !bench.reading && retire();
+    xSemaphoreGive(bench.lock);
+    return ok;
+}
+
+#ifdef ESP_PLATFORM
 esp_err_t edith_question_init(i2c_master_bus_handle_t bus, FILE *usb_out)
 {
     if (!bus || !usb_out)
@@ -467,13 +582,15 @@ esp_err_t edith_question_init(i2c_master_bus_handle_t bus, FILE *usb_out)
     bench.lock = xSemaphoreCreateMutex();
     if (!bench.lock)
         return ESP_ERR_NO_MEM;
-    if (xTaskCreate(worker, "edith_question", 6144, NULL, 4, NULL) != pdPASS) {
+    if (xTaskCreate(worker, "edith_question", 9216, NULL, 4, NULL) != pdPASS) {
         vSemaphoreDelete(bench.lock);
         bench.lock = NULL;
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
 }
+
+#endif
 
 void edith_question_buttons(bool plus_down, bool minus_down)
 {
@@ -492,6 +609,7 @@ edith_question_view_t edith_question_view(void)
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     sync_policy();
     edith_question_view_t view = question_policy_view(&bench.policy, now_ms());
+    view.backed = recovery_pending() != NULL;
     xSemaphoreGive(bench.lock);
     return view;
 }
@@ -522,6 +640,37 @@ static bool identifier(const char *text)
     return *text && text[strspn(text, alphabet)] == 0;
 }
 
+// Only the authenticated staff link reaches this branch. After reset the
+// clock has no relationship to the original room or its upload deadline.
+static size_t pending_locked(const recovery_t *r, const char *command, uint64_t now,
+                             uint64_t challenge_ms, uint64_t expires_ms, char *reply, size_t capacity)
+{
+    const char *owner = assignment_voice();
+    if (!owner || strcmp(owner, r->owner)) return 0;
+    char sid[25], id[33], hash[65], extra;
+    unsigned remaining;
+    if (sscanf(command, "RESUME %24s %32s %u %c", sid, id, &remaining, &extra) == 3) {
+        uint64_t until = challenge_ms + remaining;
+        if (strcmp(sid, r->session) || strcmp(id, r->id) || remaining > 3720000 ||
+            until <= now || until > expires_ms) return 0;
+        if (!bench.restore_until || until < bench.restore_until) bench.restore_until = until;
+        if (now >= bench.retry_at) bench.reading = true;
+    } else if (sscanf(command, "ACK %24s %32s %64s %c", sid, id, hash, &extra) == 3) {
+        if (strcmp(sid, r->session) || strcmp(id, r->id) || strcmp(hash, r->hash) || !retire())
+            return 0;
+        strcpy(bench.delivered, sid);
+        question_policy_notice(&bench.policy, now, true);
+        return snprintf(reply, capacity, "SAVED");
+    } else if (sscanf(command, "EXPIRE %24s %32s %c", sid, id, &extra) == 2) {
+        if (strcmp(sid, r->session) || strcmp(id, r->id) || !retire()) return 0;
+        question_policy_notice(&bench.policy, now, false);
+        return snprintf(reply, capacity, "IDLE");
+    } else if (strcmp(command, "POLL") && strncmp(command, "OPEN ", 5)) return 0;
+    const char *status = bench.reading ? "READING" : now < bench.retry_at ? "MISSING" : "PENDING";
+    return snprintf(reply, capacity, "%s %s %s %s %u %u", status, r->session, r->id,
+                    r->hash, (unsigned)r->bytes, (unsigned)r->remaining_ms);
+}
+
 static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t expires_ms,
                             uint8_t *reply, size_t capacity)
 {
@@ -529,6 +678,9 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
     uint64_t now = now_ms();
     if (capacity < 192 || now >= expires_ms || bench.export_requested || bench.exporting ||
         bench.checking[0] || (!p->wireless && p->state != EDITH_QUESTION_IDLE)) return 0;
+    if (!bench.clip && recovery_pending())
+        return pending_locked(recovery_pending(), command, now, challenge_ms, expires_ms,
+                              (char *)reply, capacity);
     if (!strcmp(command, "PROBE") && p->state == EDITH_QUESTION_IDLE && !bench.capturing &&
         capacity >= EDITH_AUDIO_WAV_CAPACITY) {
         probe_bytes(reply, 0, EDITH_AUDIO_WAV_CAPACITY);
@@ -537,6 +689,10 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
 
     char sid[25], id[33], hash[65], extra;
     unsigned duration, grace;
+    if (p->state == EDITH_QUESTION_EXPIRED || p->state == EDITH_QUESTION_SAVED) {
+        if (strcmp(command, "POLL") && strncmp(command, "OPEN ", 5)) return 0;
+        return snprintf((char *)reply, capacity, "%s", p->state == EDITH_QUESTION_SAVED ? "SAVED" : "IDLE");
+    }
     if (sscanf(command, "OPEN %24s %u %u %c", sid, &duration, &grace, &extra) == 3 &&
         strlen(sid) == 24 && identifier(sid) && duration <= 3600000 && grace >= 20000 && grace <= 120000) {
         uint64_t deadline = challenge_ms + duration;
@@ -556,18 +712,20 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
         memcpy(reply, bench.clip, bench.clip_bytes);
         return bench.clip_bytes;
     } else if (sscanf(command, "ACK %24s %32s %64s %c", sid, id, hash, &extra) == 3) {
-        if (!p->wireless || p->state != EDITH_QUESTION_SENDING || strcmp(sid, bench.session) ||
-            strcmp(id, bench.id) || strcmp(hash, bench.hash)) return 0;
+        if (!p->wireless || (p->state != EDITH_QUESTION_SENDING && p->state != EDITH_QUESTION_WAITING) ||
+            !bench.clip || strcmp(sid, bench.session) || strcmp(id, bench.id) ||
+            strcmp(hash, bench.hash) || !retire()) return 0;
         strcpy(bench.delivered, sid);
+        if (p->state == EDITH_QUESTION_WAITING) question_policy_send(p);
         question_policy_complete(p, now, true);
         discard_clip();
+        return snprintf((char *)reply, capacity, "SAVED");
     } else if (strcmp(command, "POLL")) return 0;
 
     if (p->state == EDITH_QUESTION_IDLE) return snprintf((char *)reply, capacity, "IDLE");
-    if (p->state == EDITH_QUESTION_SAVED) return snprintf((char *)reply, capacity, "SAVED");
     if (bench.clip && (p->state == EDITH_QUESTION_WAITING || p->state == EDITH_QUESTION_SENDING))
         return snprintf((char *)reply, capacity, "CLIP %s %s %s %u %u", bench.session, bench.id, bench.hash,
-                        (unsigned)bench.clip_bytes, (unsigned)(p->armed_until - p->recording_at));
+                        (unsigned)bench.clip_bytes, bench.remaining_ms);
     // A 0.42 bridge already understands waiting without a downloadable clip.
     unsigned status = p->state == EDITH_QUESTION_PREPARING ? EDITH_QUESTION_WAITING : p->state;
     return snprintf((char *)reply, capacity, "OPEN %s %u", bench.session, status);
@@ -596,6 +754,7 @@ size_t edith_question_remote(const char *command, uint64_t challenge_ms, uint64_
     return n <= capacity ? n : 0;
 }
 
+#ifdef ESP_PLATFORM
 static void wifi_complete(venue_result_t result, void *context)
 {
     (void)context;
@@ -623,7 +782,7 @@ bool edith_question_usb_line(const char *line)
     const char *response = "ERROR state";
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     sync_policy();
-    if (bench.policy.wireless) {
+    if (bench.policy.wireless || recovery_pending()) {
         xSemaphoreGive(bench.lock);
         fputs("Q ERROR busy\n", bench.usb);
         fflush(bench.usb);
@@ -690,3 +849,4 @@ bool edith_question_usb_line(const char *line)
     }
     return true;
 }
+#endif

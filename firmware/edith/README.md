@@ -7,10 +7,42 @@ ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch. The badge st
 and panel sleep six seconds after the last wake.
 
 Wi-Fi, Bluetooth, the microphone and the speaker start off. A two-second PLUS press or USB
-command `b` starts one 45-second Bluetooth discovery window. The microSD card is read only
-when you send `j`, and written only when you send `t`, and
-only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
-works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
+command `b` starts one 45-second Bluetooth discovery window. The identity card works
+without PSRAM. On the test badge, the Q&A image detected 8 MiB.
+
+## Batch 044 · Pending wireless question
+
+An enrolled badge has one recovery slot. After capture and encoding, the question
+worker writes only AES-256-GCM ciphertext into a new `EDITH044/*.BIN` file.
+It verifies the full length, authentication tag and original SHA-256 after
+sync, close and reopen. The card mounts only during an operation. The same
+lock serializes the separate [test journal](#test-journal) commands in
+`EDITH003`. Neither path formats a card.
+
+While holding the question lock, the worker rechecks the capture generation and
+deadline. Only then does it commit an encrypted reference in the badge's NVS.
+That reference contains the per-clip key, assignment, session, question ID,
+digest, size and time left when recording started. Its wrapping key derives
+from the enrollment secret with a separate purpose label. The badge displays
+**On card** only after verifying this commit. **RAM only** means the live upload
+can proceed but a reboot loses the recording. Uncertain NVS writes block
+further handoff until reconciliation on boot.
+
+On restart the reference pins the owner even if the meeting outbox is empty.
+The badge never searches a card for questions. The [desk recovery procedure](../../pilot/README.md#recovering-a-question)
+checks the original session before requesting a read. Restoring never arms the
+microphone. USB recording and export stay blocked while a wireless clip is pending.
+
+Confirmation, cancellation, expiry or signed return removes the internal
+reference before best-effort cleanup of the authenticated file. An interrupted
+write, removed card or failed cleanup can leave an encrypted file behind.
+This is logical removal. Flash remanence, extraction of the enrollment secret
+and restoring old flash snapshots remain outside this pilot's protections.
+Keep cards and badges under staff control and use synthetic data for testing.
+
+Run `question/test.ps1` with MSVC after building the firmware. The host tests
+use the PlatformIO mbedTLS sources, real temporary files and simulated NVS.
+Set `PLATFORMIO_CORE_DIR` for a non-default PlatformIO installation.
 
 ## Batch 043 · Smaller wireless questions
 
@@ -37,8 +69,8 @@ start capture. A quiet input can be retried while the room is open.
 The badge listens on TCP 39342 while eligible. Each request is bound to the
 assignment, Wi-Fi session and a fresh challenge. The encrypted reply carries
 status, a requested clip or a generated test pattern. The microphone has no
-remote start command. Recording lasts at most 20 seconds. Until a matching
-receipt or expiry, the clip lives only in PSRAM. Start with a short supervised
+remote start command. Recording lasts at most 20 seconds. In 0.42 and 0.43
+the clip lived only in PSRAM. Start with a short supervised
 trial. Check [field results](../../docs/FIELD.md) before scaling up.
 
 ## Batch 040 · Supervised Wi-Fi updates
@@ -267,7 +299,7 @@ A held key when the session opens cannot consent to recording. Discovery stays s
 
 The [dual-channel input](audio/README.md) selects one channel and holds one mono WAV in PSRAM.
 No question is saved to the SD test journal. Power loss or expiry can discard an unacknowledged
-clip in this build. The operator transfers the clip locally over USB and the badge accepts a
+USB bench clip. The operator transfers the clip locally over USB and the badge accepts a
 receipt only for the matching session, ID and digest. The voice service also accepts Ogg Opus.
 The 500-clip compression benchmark used a host encoder.
 

@@ -1,5 +1,4 @@
-// microSD over SDMMC 4-bit and FATFS, mounted only for the length of one command. The card is
-// never formatted, and nothing outside the EDITH003 folder is created, opened or changed.
+// microSD over SDMMC 4-bit and FATFS. Never format a card on mount failure.
 #include "store.h"
 #include "journal.h"
 #include "driver/sdmmc_host.h"
@@ -8,6 +7,7 @@
 #include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "sdmmc_cmd.h"
 #include <errno.h>
@@ -27,6 +27,7 @@
 
 static const char *TAG = "store";
 static QueueHandle_t commands;
+static SemaphoreHandle_t card_lock;
 static journal_t journal;
 static j_files_t files;
 
@@ -78,7 +79,7 @@ static void test_receipt(void) {
         ESP_LOGE(TAG, "t: synthetic receipt MISSING or different after replay");
 }
 
-static void run(char cmd) {
+static bool mounted(char cmd, bool (*action)(void *), void *context) {
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
     slot.width = 4;
@@ -94,15 +95,32 @@ static void run(char cmd) {
     if (err == ESP_FAIL) {
         ESP_LOGW(TAG, "%c: card DAMAGED or not FAT: no filesystem mounted, card left untouched",
                  cmd);
-        return;
+        return false;
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "%c: NO CARD or no response (%s)", cmd, esp_err_to_name(err));
-        return;
+        return false;
     }
     ESP_LOGI(TAG, "%c: card %s, %u MB", cmd, card->cid.name,
              (unsigned)((uint64_t)card->csd.capacity * card->csd.sector_size >> 20));
 
+    bool ok = action(context);
+    if (esp_vfs_fat_sdcard_unmount(MOUNT, card) != ESP_OK) {
+        ESP_LOGW(TAG, "unmount failed");
+        return false;
+    }
+    return ok;
+}
+
+bool store_card(char cmd, bool (*action)(void *), void *context) {
+    if (!card_lock || !xSemaphoreTake(card_lock, pdMS_TO_TICKS(1000))) return false;
+    bool ok = mounted(cmd, action, context);
+    xSemaphoreGive(card_lock);
+    return ok;
+}
+
+static bool diagnostic(void *arg) {
+    char cmd = *(char *)arg;
     struct stat st;
     errno = 0;
     bool exists = stat(STORE, &st) == 0;
@@ -121,19 +139,20 @@ static void run(char cmd) {
         else if (cmd == 't')
             ESP_LOGW(TAG, "t: store not writable: nothing written");
     }
-    if (esp_vfs_fat_sdcard_unmount(MOUNT, card) != ESP_OK) ESP_LOGW(TAG, "unmount failed");
+    return true;
 }
 
 static void store_task(void *arg) {
     char cmd;
     (void)arg;
     for (;;)
-        if (xQueueReceive(commands, &cmd, portMAX_DELAY) == pdTRUE) run(cmd);
+        if (xQueueReceive(commands, &cmd, portMAX_DELAY) == pdTRUE) store_card(cmd, diagnostic, &cmd);
 }
 
 void store_start(void) {
+    card_lock = xSemaphoreCreateMutex();
     commands = xQueueCreate(1, sizeof(char));
-    if (!commands || xTaskCreate(store_task, "store", 6144, NULL, 1, NULL) != pdPASS) {
+    if (!card_lock || !commands || xTaskCreate(store_task, "store", 6144, NULL, 1, NULL) != pdPASS) {
         commands = NULL;
         ESP_LOGE(TAG, "store task not started: j and t unavailable");
     }

@@ -155,6 +155,20 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                        (sid, event, body.room, now, deadline, deadline + body.upload_grace_seconds, body.operation))
             return dict(get_session(db, sid))
 
+    @app.get("/v1/sessions/{sid}/recovery/{question}")
+    def recovery(sid: Identifier, question: Identifier, response: Response, authorization: str = Header(""),
+                 x_device: str = Header("")):
+        # Reconcile a reboot without reserving upload capacity or reading audio.
+        # An absent room in a control snapshot is never an expiry decision.
+        with store.transaction() as db:
+            session = get_session(db, sid)
+            authenticate_device(db, session["event"], x_device, authorization)
+            response.headers["Cache-Control"] = "no-store"
+            row = db.execute("SELECT session,id,digest,received,shard FROM questions "
+                             "WHERE session=? AND device=? AND id=?", (sid, x_device, question)).fetchone()
+            return {"room": session["room"], "expired": session["finish"] <= store.clock(),
+                    "receipt": receipt(row) if row else None}
+
     @app.post("/v1/sessions/{sid}/permits")
     async def permit(sid: Identifier, body: PermitRequest, authorization: str = Header(""),
                      x_device: str = Header("")):

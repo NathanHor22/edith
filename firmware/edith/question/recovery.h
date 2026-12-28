@@ -1,0 +1,24 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+// One wireless question. Only the ciphertext goes on removable media.
+// The badge's authenticated NVS record is the sole publication point.
+typedef struct {
+    uint32_t bytes, remaining_ms;
+    char owner[33], session[25], id[33], hash[65];
+    uint8_t key[32], iv[12], tag[16];
+} recovery_t;
+
+bool recovery_open(char owner[33], const uint8_t secret[32], const uint8_t seed[16]);
+bool recovery_healthy(void);
+const recovery_t *recovery_pending(void);
+bool recovery_commit(const recovery_t *record);
+bool recovery_forget(void);
+
+// Blocking card operations. Call on the question worker without the UI lock.
+// Commit a staged write only if the same capture is still eligible.
+bool recovery_stage(recovery_t *record, const uint8_t *audio);
+uint8_t *recovery_read(const recovery_t *record);
+void recovery_remove(const recovery_t *record);

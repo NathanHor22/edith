@@ -7,3 +7,6 @@ void store_start(void);
 // 'j' probes the card and replays the store read-only. 't' creates the store if needed, then
 // writes the synthetic receipt once and replays it. Returns false if a command is still running.
 bool store_request(char command);
+
+// Serializes short-lived mounts across diagnostics and the question worker.
+bool store_card(char operation, bool (*action)(void *), void *context);

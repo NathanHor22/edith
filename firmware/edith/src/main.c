@@ -357,7 +357,7 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B43 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B44 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "offline. Bluetooth on demand only. Audio off");
 
@@ -378,7 +378,7 @@ void app_main(void) {
         ESP_LOGE(TAG, "i2c init failed");
     }
     imu_ok = imu_start();
-    store_start(); // the card is not touched until 'j' or 't'
+    store_start(); // no mount at boot
     bool venue_ok = venue_live_init();
     if (!venue_ok) ESP_LOGW(TAG, "Wi-Fi handoff unavailable");
     size_t psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
@@ -457,7 +457,8 @@ void app_main(void) {
             meeting_shown = released = false;
             ESP_LOGI(TAG, "meeting state %d", (int)prompt.state);
         }
-        bool changed = next.generation != view.generation || discovering != radio_active() ||
+        bool changed = next.generation != view.generation || next.backed != view.backed ||
+            discovering != radio_active() ||
             verified != peer_verified || transition || meeting.seconds != prompt.seconds ||
             (next.state == EDITH_QUESTION_RECORDING && next.seconds_left != view.seconds_left);
         if (next.generation != view.generation)

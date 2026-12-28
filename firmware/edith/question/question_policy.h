@@ -8,14 +8,14 @@ typedef enum {
     EDITH_QUESTION_IDLE, EDITH_QUESTION_ARMED, EDITH_QUESTION_SHOW_RECORDING,
     EDITH_QUESTION_RECORDING, EDITH_QUESTION_WEAK, EDITH_QUESTION_WAITING,
     EDITH_QUESTION_SAVED, EDITH_QUESTION_CANCELLED, EDITH_QUESTION_ERROR,
-    EDITH_QUESTION_SENDING, EDITH_QUESTION_PREPARING,
+    EDITH_QUESTION_SENDING, EDITH_QUESTION_PREPARING, EDITH_QUESTION_EXPIRED,
 } edith_question_state_t;
 
 typedef struct {
     edith_question_state_t state;
     uint32_t generation;
     unsigned seconds_left;
-    bool live, wireless;
+    bool live, wireless, backed;
 } edith_question_view_t;
 
 typedef struct {
@@ -32,6 +32,8 @@ void question_policy_tick(question_policy_t *policy, uint64_t now);
 bool question_policy_arm(question_policy_t *policy, uint64_t now);
 bool question_policy_live(question_policy_t *policy, uint64_t now);
 bool question_policy_open(question_policy_t *policy, uint64_t now, uint64_t deadline, uint64_t finish);
+bool question_policy_resume(question_policy_t *policy, uint64_t now, uint64_t finish);
+void question_policy_notice(question_policy_t *policy, uint64_t now, bool saved);
 void question_policy_disarm(question_policy_t *policy);
 void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus, bool minus);
 void question_policy_visible(question_policy_t *policy, uint64_t now, uint32_t generation);

@@ -226,6 +226,10 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
         counter(s, seconds, view.live);
     } else if (view.state == EDITH_QUESTION_IDLE && !discovery) {
         compact_identity(s, card);
+        if (view.backed) {
+            label(s, body, "Question pending", 120, 222, 0, PAPER);
+            return;
+        }
         label(s, body, "Hold", 59, 222, 0, PAPER);
         key(s, 95, true);
         label(s, body, "to discover", 157, 222, 0, PAPER);
@@ -240,6 +244,7 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
             [EDITH_QUESTION_ERROR]     = {"Try again", "Capture failed", "Retry", '+'},
             [EDITH_QUESTION_SENDING]   = {"Sending", "Wi-Fi", "Please wait", 0},
             [EDITH_QUESTION_PREPARING] = {"Preparing", "Mic off", "Discard", '-'},
+            [EDITH_QUESTION_EXPIRED]   = {"Closed", "No receipt", "Check at desk", 0},
         };
         message_t msg = messages[view.state];
         if (view.state == EDITH_QUESTION_IDLE && discovery == CARD_VERIFIED)
@@ -249,7 +254,7 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
         if (view.live && view.state == EDITH_QUESTION_WAITING)
             msg = (message_t){"Unsent", "- to discard", "Retry", '+'};
         if (view.wireless && view.state == EDITH_QUESTION_WAITING)
-            msg = (message_t){"Queued", "Waiting for Wi-Fi", "Discard", '-'};
+            msg = (message_t){"Queued", view.backed ? "On card" : "RAM only", "Discard", '-'};
         message(s, view.state == EDITH_QUESTION_IDLE, msg);
     }
 }

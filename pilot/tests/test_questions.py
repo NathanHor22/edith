@@ -227,7 +227,8 @@ def test_permit_before_bytes_receipt_recovery_and_room_binding(rig, media):
         asyncio.run(run())
 
 
-def test_desk_reconnects_after_close_and_collects_during_grace(rig, monkeypatch):
+@pytest.mark.parametrize("rebooted", [False, True])
+def test_desk_reconnects_after_close_and_collects_during_grace(rig, monkeypatch, rebooted):
     client, admin, clock = rig
     operator, badge = new_event(client, admin, "conference", "offline-badge")
     voice = provision(client, operator, badge)
@@ -242,9 +243,16 @@ def test_desk_reconnects_after_close_and_collects_during_grace(rig, monkeypatch)
             command = operation() if callable(operation) else operation
             attempts.append(command.split()[0])
             if len(attempts) == 1:
-                # A question is in RAM. The first unicast fails just before close.
+                # The first unicast fails just before close.
                 clock[0] += 3
                 raise TimeoutError()
+            if rebooted and command == "POLL" and "RESUME" not in attempts:
+                return f"PENDING {sid} {qid} {digest} {len(wav)} 4000".encode()
+            if command.startswith("RESUME "):
+                assert command == f"RESUME {sid} {qid} 18000"
+                with client.app.state.voice_store.transaction() as db:
+                    assert db.execute("SELECT count(*) FROM leases").fetchone()[0] == 0
+                return f"READING {sid} {qid} {digest} {len(wav)} 4000".encode()
             if command == "POLL":
                 return f"CLIP {sid} {qid} {digest} {len(wav)} 4000".encode()
             if command == f"GET {sid} {qid}":
@@ -260,8 +268,10 @@ def test_desk_reconnects_after_close_and_collects_during_grace(rig, monkeypatch)
                                                        asyncio.Semaphore(1), states.put_nowait))
             try:
                 assert await asyncio.wait_for(states.get(), 5) == "unavailable"
+                if rebooted:
+                    assert await asyncio.wait_for(states.get(), 8) == "recovering"
                 assert await asyncio.wait_for(states.get(), 8) == "saved"
-                assert attempts == ["POLL", "POLL", "GET", "ACK"]
+                assert attempts == ["POLL", "POLL"] + (["RESUME", "POLL"] if rebooted else []) + ["GET", "ACK"]
             finally:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -273,6 +283,73 @@ def test_desk_reconnects_after_close_and_collects_during_grace(rig, monkeypatch)
     config = uvicorn.Config(client.app, lifespan="off", proxy_headers=False, access_log=False, log_level="error")
     with listener(config, "127.0.0.1", 0) as port:
         asyncio.run(run(port))
+
+
+def test_reboot_reconciles_receipt_after_expiry_without_card_or_second_upload(rig):
+    client, admin, clock = rig
+    operator, badge = new_event(client, admin, "conference", "rebooted-badge")
+    voice = provision(client, operator, badge)
+    sid = session(client, "conference", operator)
+    data, qid = clip(), secrets.token_hex(16)
+    digest = hashlib.sha256(data).hexdigest()
+    metadata = f"{sid} {qid} {digest} {len(data)} 5000"
+    calls = []
+    window = dict(id=sid, opens=clock[0], deadline=clock[0]+60, finish=clock[0]+80)
+
+    class Badge:
+        async def request(self, cmd, size=None):
+            calls.append(cmd)
+            if cmd == f"GET {sid} {qid}":
+                assert size == len(data)
+                return data
+            if cmd == f"ACK {sid} {qid} {digest}":
+                if len(calls) == 2:
+                    raise TimeoutError("Power loss before ACK")
+                return b"SAVED"
+            assert cmd == f"EXPIRE {sid} {'c'*32}"
+            return b"IDLE"
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=client.app), base_url="http://pilot") as http:
+            radio = Badge()
+
+            async def recover(details=metadata, selected=window, room="main", credentials=voice):
+                return await q.recover(http, radio, credentials, room, selected,
+                                       q.PENDING.fullmatch(f"PENDING {details}"))
+
+            assert await recover(room="overflow") == "waiting for original room"
+            assert await recover(selected=None) == "waiting for original room"
+            assert await recover(selected=dict(window, id="new")) == "waiting for original room"
+            with pytest.raises(httpx.HTTPStatusError):
+                await recover(credentials={**voice, "X-Device": "wrong"})
+            with pytest.raises(httpx.HTTPStatusError):
+                await recover(metadata.replace(sid, "x"*24))
+            with pytest.raises(ValueError):
+                await recover(metadata.rsplit(" ", 1)[0] + " 60001")
+            assert not calls
+            with pytest.raises(TimeoutError):
+                await q.collect(http, radio, voice, window, q.CLIP.fullmatch("CLIP "+metadata),
+                                asyncio.Semaphore(1))
+            clock[0] += 81
+            with pytest.raises(ValueError):
+                await recover(metadata.replace(digest, "e"*64), None)
+            assert len(calls) == 2
+            assert await recover(selected=None) == "saved"
+            assert calls[-1] == calls[1]
+            assert await recover(metadata.replace(qid, "c"*32), None) == "expired"
+            assert len(calls) == 4
+            with client.app.state.voice_store.transaction() as db:
+                assert db.execute("SELECT count(*) FROM questions").fetchone()[0] == 1
+            result = await http.get(f"/voice/v1/sessions/{sid}/recovery/{qid}", headers=voice)
+            assert result.headers["cache-control"] == "no-store"
+            assert result.json()["expired"] is True
+            assert result.json()["receipt"]["sha256"] == digest
+            assert q.state(f"MISSING {metadata}".encode()) == "check original card"
+
+    from unittest.mock import patch
+    with patch.object(q, "time") as timer:
+        timer.time.side_effect = lambda: clock[0]
+        asyncio.run(run())
 
 
 def test_no_ack_for_mismatch_or_overload():

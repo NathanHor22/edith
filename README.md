@@ -7,7 +7,7 @@ recommendation. They should leave with a private email containing only the conta
 each person agreed to share. A separate, deliberate action lets them ask the speaker a
 question. Networking never records a conversation.
 
-**Current stage — compact firmware 0.43.0 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.44.0 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 supports [verified check-in and return](pilot/README.md#enrolled-badges), lift and button wake,
 six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. Two physical badges authenticated in both directions.
@@ -25,6 +25,9 @@ one at a time over Wi-Fi, with USB supervision and automatic rollback during the
 After check-in and Wi-Fi setup, a moderator can open [wireless Q&A](pilot/README.md#wireless-qa)
 from the dashboard. Only the wearer can start the microphone. The laptop retrieves
 each question with a permit and sends it to the private moderation queue.
+An enrolled badge can keep one [encrypted question on microSD](pilot/README.md#recovering-a-question)
+through a restart. Staff must restore the same assignment and Wi-Fi link.
+Recovery has passed host tests. The physical card trial is pending.
 The [0.43.0 encoder](firmware/edith/audio/README.md#wireless-compression)
 reduced a 20-second test clip from 640,044 to 51,714 bytes on the host.
 Badge timing and speech quality in a crowded room still need measurement.
