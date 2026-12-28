@@ -85,6 +85,26 @@ The optional [load meter](bench/LATENCY.md#processor-load-and-energy)
 reports system CPU use, GPU use, temperature and estimated card energy
 for a simulated Windows venue with an NVIDIA card.
 
+To pause new work when a card heats up, add `--gpu-cooling 0 66 62`
+to the local CUDA worker command. These are deliberately low trial
+settings. The arguments are the physical `nvidia-smi` index, pause
+temperature and lower resume temperature in °C. Check that the physical
+index matches the CUDA device if devices have been remapped. This option
+is off by default. It changes neither GPU power nor fan settings.
+
+Once per second at most, when work is waiting, the worker checks the
+temperature before taking a job. Active jobs finish, so the card can
+exceed the trigger. While paused, new questions stay in the journal.
+The worker checks again each second. If the card cannot cool to the
+resume temperature, the queue will wait. If the sensor fails, the worker
+exits and leaves unclaimed questions for a replacement worker. Check
+the driver and index before restarting. The [trial](bench/LATENCY.md#cooling-trial)
+measured the cost in waiting time and energy.
+
+In progressive mode a recording whose decoded samples are all exactly
+zero is marked failed on the first attempt. Its receipt and audio follow
+the normal retention policy. Quiet recordings still receive speech detection.
+
 The browser reads a streaming HTTP response using the Authorization header.
 Disable proxy response buffering and caching for the live endpoint. The server
 checks its local journal about every 80 ms while a view is connected. It sends

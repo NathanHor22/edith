@@ -7,6 +7,8 @@ from pathlib import Path
 from threading import Event
 
 from .store import SHARDS, VoiceStore
+from .cooling import add_cooling_argument, cooling_from_args
+from .speech import SilentClip
 from .rojak import Drafts, RojakWhisper
 from .dispatch import mirror_pending as mirror_pending  # keep the original operator import
 
@@ -89,7 +91,7 @@ def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, ma
     return True
 
 
-def _claim(store, shard, *, work_timeout=180, max_attempts=3):
+def _claim(store, shard, before_claim=None, *, work_timeout=180, max_attempts=3):
     if shard is not None and shard not in range(SHARDS):
         raise ValueError("shard must be between 0 and 4")
     # Never take the venue's single SQLite writer lock just to poll an
@@ -100,6 +102,10 @@ def _claim(store, shard, *, work_timeout=180, max_attempts=3):
                               LIMIT 1""", (shard, shard, store.clock())).fetchone()
         if ready is None:
             return None
+    # A cooling pause must hold neither a database lock nor a question lease.
+    # Re-select the oldest eligible job afterwards, including any intervening purge.
+    if before_claim is not None and not before_claim():
+        return None
     with store.transaction(write=True) as db:
         now = store.clock()
         db.execute("""UPDATE questions SET state='failed',work_token=NULL,work_until=NULL,preview=NULL
@@ -154,6 +160,9 @@ def _finish(store, job, transcribe, hosted):
             raise ValueError("no words returned")
         transcript = text.strip()[:4000]
         state = "review"
+    except SilentClip:
+        transcript = alternative = None
+        state = "failed"
     except Exception:
         transcript = alternative = None
         state = "failed" if item["attempts"] + 1 >= max_attempts else "queued"
@@ -163,11 +172,15 @@ def _finish(store, job, transcribe, hosted):
                    (state, transcript, alternative, *key, token))
 
 
-def run_pool(store, local, *, hosted=None, workers=1, shard=None, stop=None, wake=None):
+def run_pool(store, local, *, hosted=None, workers=1, shard=None, stop=None, wake=None, cooling=None):
     """One queue reader keeps a bounded set of independent decodes in flight."""
     stop = stop or Event()
     wake = wake or Event()
     pending = set()
+
+    def can_claim():
+        return cooling.ready(stop) if cooling is not None else not stop.is_set()
+
     with ThreadPoolExecutor(max_workers=workers) as pool:
         try:
             while not stop.is_set():
@@ -179,8 +192,10 @@ def run_pool(store, local, *, hosted=None, workers=1, shard=None, stop=None, wak
                         task.result()
                     if len(pending) == workers or stop.is_set():
                         continue
-                job = _claim(store, shard)
+                job = _claim(store, shard, can_claim)
                 if job is None:
+                    if stop.is_set():
+                        break
                     # A single timed poll covers both quiet rooms and lost Redis notifications.
                     wake.wait(0.05)
                     wake.clear()
@@ -220,6 +235,7 @@ def run_worker():
 
     parser = argparse.ArgumentParser(description="Run a venue voice worker pool")
     model_arguments(parser)
+    add_cooling_argument(parser)
     parser.add_argument("--shard", type=int, choices=range(SHARDS), help="limit this pool to one shard")
     parser.add_argument("--redis", action="store_true", help="listen for work via EDITH_REDIS_URL")
     online = parser.add_mutually_exclusive_group()
@@ -228,6 +244,7 @@ def run_worker():
                         help="allow Agora fallback if Whisper fails for this event")
     parser.add_argument("--hosted-model", default="whisper-1")
     args = parser.parse_args()
+    cooling = cooling_from_args(parser, args)
     if (args.rojak_model or args.transducer) and args.hosted_event:
         parser.error("hosted-first transcription bypasses the local rojak models")
     if args.progressive and args.agora_event:
@@ -252,7 +269,8 @@ def run_worker():
         listener.start()
     store = VoiceStore(os.environ["EDITH_VOICE_DB"])
     try:
-        run_pool(store, local, hosted=hosted, workers=args.workers, shard=args.shard, stop=stop, wake=wake)
+        run_pool(store, local, hosted=hosted, workers=args.workers, shard=args.shard, stop=stop, wake=wake,
+                 cooling=cooling)
     finally:
         stop.set()
         if args.redis:

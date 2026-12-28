@@ -9,6 +9,10 @@ if TYPE_CHECKING:
     import numpy as np
 
 
+class SilentClip(ValueError):
+    """Every decoded PCM sample is zero. Replaying the same file cannot recover speech."""
+
+
 @dataclass(frozen=True)
 class Speech:
     audio: bytes
@@ -52,7 +56,9 @@ def pcm(audio):
 
 
 def prepare(audio):
+    samples = pcm(audio)
+    if not samples.any():
+        raise SilentClip("no usable local transcription")
     from faster_whisper.vad import get_speech_timestamps
 
-    samples = pcm(audio)
     return Speech(audio, samples, get_speech_timestamps(samples))

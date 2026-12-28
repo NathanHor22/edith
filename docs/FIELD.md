@@ -50,6 +50,11 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
 
+**Batch 051.** The [optional cooling trial](../voice/bench/LATENCY.md#cooling-trial)
+paused twice and resumed with 24 of 24 simulated questions accounted for.
+The card ran cooler but used more measured energy. Leave the option off
+by default. The [batch roadmap](ROADMAP.md) lists the next trials.
+
 **Batch 050.** In the [processor load trial](../voice/bench/LATENCY.md#processor-load-and-energy),
 one queue reader reduced idle database checks from 720 to 81 over five
 seconds with 30 worker slots. With 500 simultaneous simulated submissions,

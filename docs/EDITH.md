@@ -343,6 +343,9 @@ messages only after the main recovery path works. No extra relay badges are requ
 
 ## 7. Build and release sequence
 
+Use the [current roadmap](ROADMAP.md) for Batch 051 onward. The phase
+table below records the earlier breakdown and its acceptance criteria.
+
 Each batch has a testable outcome. Keep the last working image and its flash layout. Build fresh,
 run host tests, verify the target and image hash, then test one unit. Record evidence and known gaps
 before promoting the same build. A Git push never triggers a fleet update.

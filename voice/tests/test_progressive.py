@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import io
+from pathlib import Path
 from threading import Event
 import time
 import wave
@@ -154,8 +155,44 @@ def test_shared_pcm_matches_existing_decoder():
     assert np.array_equal(speech.pcm(clip), audio.decode_audio(io.BytesIO(clip)))
 
 
+def test_digital_silence_is_not_retried_or_published(tmp_path, monkeypatch):
+    pytest.importorskip("av")
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "bench"))
+    from burst import encode
+
+    path = tmp_path / "silent.wav"
+    with wave.open(str(path), "wb") as out:
+        out.setparams((1, 2, 16000, 0, "NONE", ""))
+        out.writeframes(bytes(32000))
+    opus, _ = encode(path)
+
+    def unexpected(_):
+        pytest.fail("silent recording reached the recognizer")
+
+    with closing(VoiceStore(tmp_path / "silent.db")) as store, \
+            closing(RojakWhisper(unexpected, unexpected, progressive=True)) as pair:
+        with store.transaction(write=True) as db:
+            db.execute("INSERT INTO sessions VALUES ('s','test','room',0,60,80,'op')")
+            for device, clip in enumerate([path.read_bytes(), opus]):
+                db.execute("""INSERT INTO questions(session,device,id,digest,audio,received,shard)
+                              VALUES ('s',?,'q','test',?,5,0)""", (device, clip))
+        assert work_one(store, pair) and work_one(store, pair)
+        assert not work_one(store, pair)
+        with store.transaction() as db:
+            rows = db.execute("SELECT state,attempts,transcript,preview,audio IS NOT NULL FROM questions")
+            assert [tuple(row) for row in rows] == [("failed", 1, None, None, 1)] * 2
+
+
+def test_single_nonzero_sample_still_reaches_speech_detection(monkeypatch):
+    np = pytest.importorskip("numpy")
+    vad = pytest.importorskip("faster_whisper.vad")
+    samples = np.array([0, -1 / 32768, 0], dtype=np.float32)
+    monkeypatch.setattr(speech, "pcm", lambda _: samples)
+    monkeypatch.setattr(vad, "get_speech_timestamps", lambda _: [{"start": 1, "end": 2}])
+    assert speech.prepare(b"clip").regions == [{"start": 1, "end": 2}]
+
+
 def test_badge_opus_at_full_length_matches_original_reader(tmp_path, monkeypatch):
-    from pathlib import Path
     pytest.importorskip("av")
     audio = pytest.importorskip("faster_whisper.audio")
     import numpy as np

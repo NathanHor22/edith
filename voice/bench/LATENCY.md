@@ -274,3 +274,41 @@ in throughput attributable to the queue change.
 Use the meter to compare repeated trials on the same machine. Check for
 thermal slowdown and allow the machine to return to its starting condition
 between runs. Use a wall meter to measure the full computer.
+
+## Cooling trial
+
+Batch 051 compares two short runs with 24 simulated badges, the same
+20-second Opus fixtures, eight worker slots, GPU batches up to eight
+and three CPU readers. The first used a deliberately low trigger to
+exercise pause and resume without another sustained load. We chose these
+temperatures solely to trigger the test.
+
+From the root, set the local model paths as for [early drafts](#early-private-drafts).
+Run the commands separately and allow the card to cool between runs.
+
+```powershell
+$trial = @('--model', 'C:/models/malaysian', '--transducer', 'C:/models/scicom-v6',
+           '--device', 'cuda', '--workers', '8', '--batch-size', '8', '--cpu-slots', '3',
+           '--progressive', '--simultaneous', '--private', '--count', '24',
+           '--clips', 'C:/fixtures/long', '--measure-gpu', '0')
+uv --directory voice run --locked --all-extras python bench/burst.py @trial --gpu-cooling 0 66 62
+uv --directory voice run --locked --all-extras python bench/burst.py @trial
+```
+
+| Setting | First completed | All completed | Sampled GPU peak | Mean GPU power | Energy over sampled interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pause at 66°C, resume at 62°C | 1.387 s | 14.178 s | 71°C | 92.96 W | 0.365 Wh in 14.12 s |
+| No pause | 1.379 s | 9.905 s | 74°C | 107.41 W | 0.270 Wh in 9.06 s |
+
+Both runs verified every private draft and receipt, 24 online clients
+and a clear projector. The two pauses took 6.30 seconds combined, partly
+overlapping unfinished jobs. Lower average watts did not translate to
+lower measured energy. The one-second sampling interval omits part of
+each run. These are single observations on a shared machine. They do
+not predict savings or temperatures during a 500-question burst.
+
+Separate checks of the two local models at this batch size matched the
+previous edit counts on synthetic speech (23/126 and 25/179). They missed
+the same six of 20 required phrases. The exact-silence shortcut was tested
+separately on PCM and Opus, including a check that one nonzero sample
+still reaches speech detection.

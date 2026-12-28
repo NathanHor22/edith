@@ -73,6 +73,10 @@ needed. The [pilot](pilot/README.md) mounts venue and voice in one loopback proc
 
 ## Where to start
 
+The [batch roadmap](docs/ROADMAP.md) lists the remaining work through
+the first 500-badge venue rehearsal. See [field results](docs/FIELD.md)
+for the difference between tested features and proposed trials.
+
 | Area | Code and tests |
 | --- | --- |
 | Wearable | [Compact firmware](firmware/edith/), [touchscreen comparison](firmware/touch/), [motion experiment](firmware/b01/) |

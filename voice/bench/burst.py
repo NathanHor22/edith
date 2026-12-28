@@ -24,6 +24,7 @@ import uvicorn
 
 from edith_voice import VoiceStore, create_app
 from edith_voice.api import opus_pool
+from edith_voice.cooling import add_cooling_argument, cooling_from_args
 from edith_voice.dispatch import keys, mirror_pending, pending, redis_client
 from edith_voice.store import SHARDS
 from edith_voice.worker import load_model, model_arguments, run_pool
@@ -223,9 +224,10 @@ def check_redis(store):
             print("Temporary Redis keys removed.", flush=True)
 
 
-def drain(store, model, count, workers, cancel=None):
+def drain(store, model, count, workers, cancel=None, cooling=None):
     stop = Event()
-    pool = Thread(target=run_pool, args=(store, model), kwargs={"workers": workers, "stop": stop})
+    pool = Thread(target=run_pool, args=(store, model),
+                  kwargs={"workers": workers, "stop": stop, "cooling": cooling})
     started = time.time()
     pool.start()
     done, last = {}, -1
@@ -251,6 +253,8 @@ def drain(store, model, count, workers, cancel=None):
         stop.set()
         pool.join()
     assert len(done) == count
+    if cooling is not None:
+        print(f"Cooling pauses {cooling.pauses}, waited {cooling.wait_seconds:.2f}s", flush=True)
     latencies = sorted(done.values())
     print(f"Whisper {count} in {now-started:.2f}s. Receipt to review "
           f"p50 {latencies[math.ceil(count*.50)-1]:.2f}s, p95 {latencies[math.ceil(count*.95)-1]:.2f}s, "
@@ -322,7 +326,7 @@ def fleet(*args):
 
 
 def live_test(url, staff, badges, clips, store, model, workers, at_close, last_second, screen=None, spread=None,
-              private=False, measure_gpu=None):
+              private=False, measure_gpu=None, cooling=None):
     ctx = multiprocessing.get_context("spawn")
     start, completed = ctx.Event(), ctx.Event()
     process = ctx.Process(target=fleet, args=(url, staff, badges, clips, store.lease_limit, start, completed,
@@ -333,7 +337,7 @@ def live_test(url, staff, badges, clips, store, model, workers, at_close, last_s
             raise TimeoutError("fleet did not connect")
         from load_meter import measure
         with measure(measure_gpu) if measure_gpu is not None else nullcontext():
-            drain(store, model, len(clips), workers, cancel=lambda: not process.is_alive())
+            drain(store, model, len(clips), workers, cancel=lambda: not process.is_alive(), cooling=cooling)
     finally:
         completed.set()
         process.join(45)
@@ -345,6 +349,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clips", type=Path, required=True)
     model_arguments(parser)
+    add_cooling_argument(parser)
     parser.add_argument("--count", type=int, default=500)
     parser.add_argument("--online", type=int, help="total connected badges, including silent listeners")
     parser.add_argument("--measure-gpu", type=int, metavar="INDEX",
@@ -361,6 +366,9 @@ def main():
     timing.add_argument("--at-close", action="store_true", help="submit all at window close, 45s grace")
     timing.add_argument("--last-second", action="store_true", help="start 20s clips 0.1s before close, 45s grace")
     args = parser.parse_args()
+    cooling = cooling_from_args(parser, args)
+    if cooling is not None and args.measure_gpu is not None and args.measure_gpu != cooling.index:
+        parser.error("measure and cool the same physical GPU")
     if args.measure_gpu is not None and (not args.simultaneous or args.measure_gpu < 0):
         parser.error("--measure-gpu needs --simultaneous and a nonnegative nvidia-smi index")
     if args.spread is not None and (not args.dashboard or not 0 <= args.spread <= 480):
@@ -395,7 +403,7 @@ def main():
                     with closing(VoiceStore(path)) as worker:
                         live_test(url, staff, badges, clips, worker, model, args.workers,
                                   args.at_close or args.last_second, args.last_second, screen, args.spread,
-                                  private=args.private, measure_gpu=args.measure_gpu)
+                                  private=args.private, measure_gpu=args.measure_gpu, cooling=cooling)
                     return
                 asyncio.run(upload(url, staff, badges, clips, store.lease_limit))
         # Deliberately restart the service before draining the persisted backlog.
@@ -411,7 +419,7 @@ def main():
                     # Keep credentials out of diagnostic output.
                     print("Redis check failed:", type(error).__name__, flush=True)
                     redis_failure = True
-            drain(store, model, args.count, args.workers)
+            drain(store, model, args.count, args.workers, cooling=cooling)
             if redis_failure:
                 raise SystemExit("Redis check incomplete")
 
