@@ -167,6 +167,30 @@ void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting) {
     action(s, 120, 0, meeting.state == MEET_SAVED ? "Sync at desk" : "No details shared");
 }
 
+void card_introduction(uint16_t *buf, int y0, int rows, const intro_t *intro) {
+    static const char *const symbols[] = {"Circle", "Triangle", "Square", "Diamond", "Star"};
+    static const char *const reasons[] = {"They offer what you need", "Shared approach",
+        "Matches your buying plans", "They have a skill you need", "Shared interest", "Shared goal"};
+    static const char *const questions[] = {"How do you approach it?", "What would you test first?",
+        "What do you offer?", "What do you check first?", "What have you learned?", "How do you track progress?"};
+    static const char *const topics[] = {"Customer interviews", "Pricing experiments", "Pilot design",
+        "Partner outreach", "Sales handoffs", "Retention metrics", "Prototype testing", "Accessibility reviews",
+        "Supply planning", "Customer onboarding", "Measurement plans", "Procurement"};
+    strip_t s = {buf, y0, y0 + rows};
+    rect(s, 0, y0, CARD_W, rows, PAPER);
+    rect(s, 0, 194, CARD_W, 46, INK);
+    label(s, mark, "INTRODUCTION", 120, 33, 2, INK);
+    char code[] = "0000";
+    unsigned value = intro->code;
+    for (int i = 3; i >= 0; --i, value /= 10) code[i] = (char)('0' + value % 10);
+    label(s, title, code, 120, 82, 0, INK);
+    label(s, body, symbols[intro->symbol], 120, 106, 0, INK);
+    label(s, body, reasons[intro->reason], 120, 134, 0, MUTED);
+    label(s, body, topics[intro->topic], 120, 158, 0, INK);
+    label(s, body, questions[intro->reason], 120, 180, 0, INK);
+    action(s, 120, '-', "Dismiss");
+}
+
 static void compact_identity(strip_t s, const name_card_t *card) {
     label(s, mark, "EDITH", 120, 63, 4, INK);
     if (card && card->visible) {

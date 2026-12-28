@@ -12,6 +12,7 @@ from ..deps import Principal, get_conn, get_ctx, require_operator
 from ..errors import ApiError
 from ..idempotency import run_idempotent
 from ..receipts import process_batch
+from ..recommendations import ShortlistRequest, authorize_shortlist
 from ..schemas import AssignIn, BadgeChallenge, LinkTrial, ReturnIn, RevokeIn
 
 router = APIRouter(prefix="/v1/events/{event_id}")
@@ -79,6 +80,19 @@ def authorize_link(
 ) -> JSONResponse:
     with transaction(conn):
         result = svc.link_trial(conn, ctx, principal.event_id, body)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/assignments/{assignment_id}/shortlist")
+def authorize_badge_shortlist(
+    body: ShortlistRequest,
+    assignment_id: str = AssignmentId,
+    principal: Principal = Depends(require_operator),
+    conn: sqlite3.Connection = Depends(get_conn),
+    ctx: AppContext = Depends(get_ctx),
+) -> JSONResponse:
+    with transaction(conn):
+        result = authorize_shortlist(conn, ctx, principal.event_id, assignment_id, body)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 

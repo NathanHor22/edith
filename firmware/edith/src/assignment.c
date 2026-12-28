@@ -33,6 +33,10 @@ void assignment_health(const char *challenge, uint32_t now) {
 }
 bool assignment_has_records(void) { return false; }
 void assignment_tick(name_card_t *card) { (void)card; }
+const intro_t *assignment_introduction(const name_card_t *card, uint32_t now, bool next, bool close) {
+    (void)card; (void)now; (void)next; (void)close;
+    return NULL;
+}
 bool assignment_allows(const char *line) { (void)line; return true; }
 void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void)) {
     (void)line; (void)card; (void)redraw;
@@ -48,6 +52,8 @@ const char *assignment_voice(void) {
     return ready && owner[0] && outbox_healthy() && recovery_healthy() ? owner : NULL;
 }
 static approval_t candidate;
+static shortlist_t shortlist;
+static intro_t *selected_intro;
 static struct {
     uint8_t seed[16];
     uint64_t counter;
@@ -142,6 +148,34 @@ void assignment_tick(name_card_t *card) {
     if (pending.until && esp_timer_get_time() >= pending.until) close_challenge(card);
 }
 
+static bool met_peer(const char *peer) {
+    for (unsigned i = 0; i < outbox_count(); ++i) {
+        const approval_t *record = outbox_get(i);
+        if (record && !strcmp(record->peer, peer)) return true;
+    }
+    return false;
+}
+
+const intro_t *assignment_introduction(const name_card_t *card, uint32_t now, bool next, bool close) {
+    if (!card->visible || now - card->started_ms >= card->lifetime_ms || !outbox_healthy() || close)
+        selected_intro = NULL;
+    else if (next) {
+        if (selected_intro) {
+            selected_intro->dismissed = true;
+            selected_intro->dismissed_at = now;
+        }
+        selected_intro = NULL;
+        for (unsigned i = 0; i < shortlist.count; ++i) {
+            intro_t *entry = &shortlist.entries[i];
+            if (shortlist_available(entry, now) && !met_peer(entry->peer)) {
+                selected_intro = entry;
+                break;
+            }
+        }
+    }
+    return selected_intro;
+}
+
 bool assignment_allows(const char *line) {
     return ready && outbox_healthy() && recovery_healthy() && (!owner[0] || !strcmp(owner, pending.id)) &&
            pending.until > esp_timer_get_time() &&
@@ -169,7 +203,25 @@ static bool identify(const char *args, name_card_t *card) {
 static bool clear_idle(void) {
     fleet_clear();
     venue_erase(&candidate, sizeof candidate);
+    venue_erase(&shortlist, sizeof shortlist);
+    selected_intro = NULL;
     return radio_clear_idle() && edith_question_clear_idle() && venue_live_clear_idle();
+}
+
+static bool load_shortlist(const char *args, const name_card_t *card) {
+    if (!card->visible || !owner[0] || strcmp(owner, pending.id)) return false;
+    size_t len = strcspn(args, " ");
+    if (!len || len > INTRO_CAP * INTRO_ROW || args[len] != ' ') return false;
+    char payload[INTRO_CAP * INTRO_ROW + 1], message[288];
+    memcpy(payload, args, len);
+    payload[len] = 0;
+    int wrote = snprintf(message, sizeof message, "edith-shortlist-v1\n%s\n%s\n%s",
+                         pending.nonce, owner, payload);
+    if (wrote <= 0 || (size_t)wrote >= sizeof message || !authorized(message, args + len + 1) ||
+        !shortlist_decode(&shortlist, payload, owner)) return false;
+    selected_intro = NULL;
+    puts("A SHORTLIST OK");
+    return true;
 }
 
 static bool issue(const char *grant, name_card_t *card, bool (*redraw)(void)) {
@@ -360,6 +412,7 @@ void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void
         else if (!strncmp(line, "A LINK ", 7)) ok = arm_link(line + 7, card, false, false);
         else if (!strncmp(line, "A MEET ", 7)) ok = arm_link(line + 7, card, true, false);
         else if (!strncmp(line, "A SAVE ", 7)) ok = arm_link(line + 7, card, true, true);
+        else if (!strncmp(line, "A SHORTLIST ", 12)) ok = load_shortlist(line + 12, card);
         else if (!strncmp(line, "A READ ", 7)) ok = read_row(line + 7);
         else if (!strncmp(line, "A WIPE ", 7)) ok = wipe(line + 7, card, redraw);
     }

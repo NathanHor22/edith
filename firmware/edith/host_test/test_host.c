@@ -618,7 +618,30 @@ static void test_fleet_power(void) {
     CHECK(!qa_recovery_operation("A UPDATE") && !qa_recovery_operation("GETX"));
 }
 
+static void test_shortlist(void) {
+    const char *owner = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const char *row = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb042040b";
+    shortlist_t list = {0};
+    CHECK(shortlist_decode(&list, row, owner));
+    CHECK(list.count == 1 && list.entries[0].code == 420 &&
+          list.entries[0].symbol == 4 && list.entries[0].topic == 11);
+    CHECK(!shortlist_decode(&list, row, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+    CHECK(!shortlist_decode(&list, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb000040b", owner));
+    CHECK(list.count == 1 && !strcmp(list.entries[0].peer, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+    intro_t *intro = &list.entries[0];
+    intro->dismissed = true;
+    intro->dismissed_at = UINT32_MAX - 120;
+    CHECK(!shortlist_available(intro, intro->dismissed_at + INTRO_COOLDOWN_MS - 1));
+    CHECK(shortlist_available(intro, intro->dismissed_at + INTRO_COOLDOWN_MS));
+    card_introduction(full, 0, CARD_H, intro);
+    for (int y = 0; y < CARD_H; y += 24)
+        card_introduction(part + y * CARD_W, y, 24, intro);
+    CHECK(!memcmp(full, part, sizeof part));
+    CHECK(shortlist_decode(&list, "-", owner) && list.count == 0);
+}
+
 int main(void) {
+    test_shortlist();
     test_fleet_power();
     test_meeting();
     test_link();

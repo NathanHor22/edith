@@ -20,9 +20,10 @@ Use the [example roster](example.json) as a template. The root has `event_id`,
 event-scoped identifiers allocated independently of personal data with the form
 shown in the example. Identifier prefixes are `e-`, `a-`, and `s-`, followed by
 one of `a` through `f` and five lowercase hexadecimal digits.
-Event and attendee IDs also accept exactly 32 lowercase hexadecimal digits,
-including venue assignment IDs. Both attendee formats can appear in the same
-roster. IDs are preserved exactly. Speaker IDs use the catalog example format.
+Event IDs also accept the venue's lowercase event slugs. Attendee IDs also
+accept exactly 32 lowercase hexadecimal digits, including venue assignment IDs.
+Both attendee formats can appear in the same roster. IDs are preserved exactly.
+Speaker IDs use the catalog example format.
 
 The [catalog](compiler.py) defines the role, slot and topic vocabulary. Optional
 signal fields are `offers`, `wants`, `strategy`, `sells`, `buys`, `skills`,
@@ -72,6 +73,28 @@ part of existing badge provisioning. Each package contains `attendee_id`,
 `peers` (up to ten), and `speakers` (up to two). Opted-out attendees have
 empty lists and never appear as peers. The example gives the founder a starter
 about customer interviews and the researcher one about pricing experiments.
+
+### Load a compact badge
+
+Use the current event ID and the venue's 32-digit assignment IDs in the roster.
+Use the same roster file for each badge in the event. Select only profiles with
+permission to receive introductions. After issuing the badge's name card, run
+the following from the repository root with the local pilot and operator token.
+
+```powershell
+uv --project pilot run --locked --extra card python -m matches.handoff --event EVENT --assignment ASSIGNMENT --port COMPORT --roster ROSTER.json
+```
+
+In the idle screen, press minus to browse. Each card shows a shared symbol and
+code, a short reason and a conversation prompt. Press minus to dismiss it for
+15 minutes and move to the next card. Peers with a saved local receipt are
+skipped. The badge keeps up to five reciprocal cards in RAM until the current
+assignment ends or the badge restarts. To remove a shortlist at the desk, use
+`--clear` in place of `--roster ROSTER.json`.
+
+The shared symbol and code help wearers compare recommendations. Bluetooth
+meeting approval uses its own channel and code. The shortlist can be browsed
+without Bluetooth or a model call. It does not trigger nearby alerts.
 
 ## Optional structured profile adapter
 

@@ -68,6 +68,8 @@ def public_id(value, prefix):
     pattern = prefix + r"-[a-f][0-9a-f]{5}"
     if prefix in ("a", "e"):
         pattern += r"|[0-9a-f]{32}"
+    if prefix == "e":
+        pattern += r"|[a-z0-9][a-z0-9-]{2,63}"
     if type(value) is not str or not re.fullmatch(pattern, value):
         raise InputError("Invalid opaque ID")
     return value
@@ -153,7 +155,9 @@ def introduction(other, score, evidence):
     }
 
 
-def compile_event(event, *, profile_transport=None):
+def compile_event(event, *, profile_transport=None, peer_limit=10):
+    if type(peer_limit) is not int or not 1 <= peer_limit <= 10:
+        raise InputError("Invalid peer limit")
     required = {"event_id", "attendees", "speakers"}
     keys(event, required, required)
     event_id = public_id(event["event_id"], "e")
@@ -183,7 +187,7 @@ def compile_event(event, *, profile_transport=None):
     degree = Counter()
     selected = []
     remaining = edges
-    for _ in range(10):
+    for _ in range(peer_limit):
         remaining.sort(key=lambda edge: (degree[edge[2]] + degree[edge[3]], edge))
         used = set()
         deferred = []
@@ -192,7 +196,7 @@ def compile_event(event, *, profile_transport=None):
             if left_id in used or right_id in used:
                 deferred.append(edge)
                 continue
-            if degree[left_id] == 10 or degree[right_id] == 10:
+            if degree[left_id] == peer_limit or degree[right_id] == peer_limit:
                 continue
             selected.append((left_id, right_id))
             used.update((left_id, right_id))

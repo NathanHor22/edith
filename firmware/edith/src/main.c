@@ -120,6 +120,7 @@ static esp_err_t lcd_init(void) {
 static edith_question_view_t view;
 static bool discovering, peer_verified;
 static meet_view_t meeting;
+static const intro_t *introduction;
 static name_card_t name_card;
 static unsigned plus_count, minus_count;
 
@@ -129,6 +130,10 @@ static void draw_rows(int y) {
         return;
     }
     card_discovery_t state = peer_verified ? CARD_VERIFIED : discovering ? CARD_DISCOVERY : CARD_IDLE;
+    if (introduction && name_card.visible && state == CARD_IDLE && view.state == EDITH_QUESTION_IDLE) {
+        card_introduction(strip, y, STRIP_H, introduction);
+        return;
+    }
     card_compact(strip, y, STRIP_H, view, state, &name_card);
 }
 
@@ -443,6 +448,12 @@ void app_main(void) {
         }
         wake_update(&wake, now);
         edith_question_view_t next = edith_question_view();
+        bool show_intro = next.state == EDITH_QUESTION_IDLE && !edith_question_checking() &&
+                          !radio_active() && !update_locked();
+        bool browse_intro = show_intro && minus_action == BUTTON_PRESS && !plus;
+        const intro_t *new_intro = assignment_introduction(&name_card, now, browse_intro,
+                                                            !show_intro || (!browse_intro && !wake.on));
+        if (browse_intro && new_intro) wake_request(&wake, now, WAKE_BUTTON);
         uint32_t elapsed = now - name_card.started_ms;
         uint32_t remaining = lcd_ok && name_card.visible && elapsed < name_card.lifetime_ms ?
                              name_card.lifetime_ms - elapsed : 0;
@@ -463,6 +474,7 @@ void app_main(void) {
         bool changed = next.generation != view.generation || next.backed != view.backed ||
             discovering != radio_active() ||
             verified != peer_verified || transition || meeting.seconds != prompt.seconds ||
+            introduction != new_intro ||
             (next.state == EDITH_QUESTION_RECORDING && next.seconds_left != view.seconds_left);
         if (next.generation != view.generation)
             ESP_LOGI(TAG, "question state %d", (int)next.state);
@@ -473,6 +485,7 @@ void app_main(void) {
         peer_verified = verified;
         meeting = prompt;
         discovering = radio_active();
+        introduction = new_intro;
         bool live_wait = view.live && view.state == EDITH_QUESTION_ARMED;
         bool should_light = wake.on || meeting.state != MEET_IDLE || (view.state != EDITH_QUESTION_IDLE && !live_wait);
         bool drew = false;

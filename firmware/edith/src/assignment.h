@@ -1,5 +1,6 @@
 #pragma once
 #include "name_card.h"
+#include "shortlist.h"
 
 void assignment_init(void);
 bool assignment_has_records(void);
@@ -9,5 +10,6 @@ const char *assignment_voice(void);
 bool assignment_report(const char *challenge, uint32_t now, char output[256]);
 #endif
 void assignment_tick(name_card_t *card);
+const intro_t *assignment_introduction(const name_card_t *card, uint32_t now, bool next, bool close);
 bool assignment_allows(const char *line);
 void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void));
