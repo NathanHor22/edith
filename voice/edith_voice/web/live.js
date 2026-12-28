@@ -179,6 +179,10 @@ function showQuestions(groups, privateFeed = false) {
     text.textContent = group.text;
     const count = document.createElement("b");
     count.textContent = privateFeed ? (group.approved ? "Published" : "Draft") : "×" + group.count;
+    if (privateFeed && group.preview) {
+      row.classList.add("preview");
+      count.textContent = "Checking";
+    }
     row.append(text, count);
     fragment.append(row);
   }
@@ -263,6 +267,9 @@ async function follow(session) {
       cancel();
     }
     if (session !== current) return;
+    if (session.view === "speaker") {
+      for (const row of $("groups").querySelectorAll(".preview")) row.remove();
+    }
     statusLine("Reconnecting", "stale");
     await new Promise(resolve => setTimeout(resolve, delay));
     delay = Math.min(5000, delay * 2);

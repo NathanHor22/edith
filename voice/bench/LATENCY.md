@@ -151,3 +151,73 @@ radio contention, recording, human moderation and physical display refresh.
 It cannot establish recognition quality, room acoustics or venue capacity.
 The [two-badge USB check](../../pilot/README.md#two-badges-over-usb) covers
 a separate transfer path.
+
+## Early private drafts
+
+Batch 049 tests two changes together. A local worker can show the first
+usable reading of a finished question to the speaker, tagged **Checking**.
+It finishes both local readers before releasing an editable **Draft**.
+It also prepares the 16 kHz samples and speech boundaries once per job.
+Two preparation slots keep a burst of Opus decoders from competing with
+the readers. Each clip keeps its own CPU recognition stream and GPU
+feature array. Neither model, beam settings nor language selection changed.
+
+Run the [worker configuration](../README.md#early-private-drafts) with
+the same long fixtures as [Batch 048](#concurrent-private-questions).
+Set `$reader` from that example and stop the event worker before this
+separate test. Run from the repository root.
+
+```powershell
+foreach ($count in 25, 100, 500) {
+    uv --directory voice run --locked --all-extras python bench/burst.py @reader --clips C:/fixtures/long --simultaneous --private --count $count
+    if ($LASTEXITCODE) { throw "Failed rehearsal with $count clients" }
+}
+uv --directory voice run --locked --all-extras python bench/score.py @reader --clips C:/fixtures/mixed --references bench/rojak-references.txt
+uv --directory voice run --locked --all-extras python bench/score.py @reader --clips C:/fixtures/phrases --references bench/phrase-checks.tsv
+```
+
+The benchmark counts first visible rows and completed rows separately.
+A provisional reading can change before review. The moderator
+cannot edit or approve it while it is still being transcribed. The
+dashboard drops previews on disconnect, expiry or replacement. Timing
+starts when all clients request upload permission. The measurements
+include neither microphone time nor venue Wi-Fi.
+
+| Questions | First visible | Median visible | First draft | Draft p95 | All drafts | Visible under 60 s | Drafts under 60 s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 25 | 1.441 s | 6.021 s | 1.716 s | 10.332 s | 10.332 s | 25 | 25 |
+| 100 | 1.231 s | 20.063 s | 1.780 s | 36.605 s | 37.560 s | 100 | 100 |
+| 500 | 1.990 s | 94.102 s | 2.441 s | 214.632 s | 226.886 s | 160 | 149 |
+
+In the 500-client run, all receipts arrived by 12.078 s. The server
+accepted at most 25 simultaneous uploads. All 500 clients were online
+at the final check. The private speaker screen matched all 500 completed
+drafts, the moderator had the expected 20 oldest editors and the projector
+stayed clear. The median completed draft took 102.680 s, down from
+136.222 s in Batch 048. Finishing all 500 took 34.664 s less (13.3%).
+The one-minute target for all 500 remains open.
+
+In a separate 100-client trial, sharing audio preparation and showing
+previews with the original 16 workers and batches of 12 took 55.82 s
+for all completed drafts. The settings above used 30 workers, GPU batches
+of up to 24 and three CPU slots. The runs are individual observations on
+a shared laptop. Scheduling, GPU load and background activity vary.
+The comparison cannot isolate the contribution of each change.
+
+On 12 mixed-language examples, the first readings needed 40 edits over
+126 reference units. The completed drafts needed 23. On 20 phrase checks,
+the counts were 29 and 25 edits over 179 units. The first readings changed
+on 10 of the 32 clips after normalizing case and punctuation. These figures
+compare model outputs. A fast replacement can happen before a browser
+shows the first reading.
+
+The completed results matched the 16-worker baseline on both sets for
+edit counts, exact matches (6/12 and 10/20) and required phrases (14/20).
+The six missed phrases were the same. Scoring counts each Han character
+separately and uses words and numbers for the other units. This small
+check cannot establish accuracy for live speakers.
+
+All runs used synthetic speech and local inference. No Redis or hosted
+transcription was needed. The default worker still waits for the
+completed reading. Keep the new option off for any event where a speaker
+could mistake provisional words for an approved question.

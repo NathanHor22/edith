@@ -57,6 +57,7 @@ h2 {margin:0; padding:1.55rem 0 .9rem; justify-content:space-between; border-bot
 .question:first-child {font-size:clamp(30px, 4.3vw, 82px); font-weight:600}
 .question span {overflow-wrap:anywhere; white-space:pre-wrap}
 .question b {color:var(--accent); font-size:.8em; letter-spacing:-.045em}
+.question.preview b {color:var(--muted)}
 .private .question, .private .empty {font-size:clamp(20px, 1.7vw, 32px)}
 .private .meters strong {font-size:clamp(38px, 7vw, 82px)}
 .draft {padding:1.1rem 0; border-bottom:1px solid var(--rule)}

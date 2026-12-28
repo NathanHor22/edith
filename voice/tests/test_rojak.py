@@ -89,5 +89,5 @@ def test_upgrade_preserves_existing_receipts(tmp_path):
                       VALUES ('s','badge','q1','saved','already there')""")
     for _ in range(2):
         with closing(VoiceStore(path)) as store, store.transaction() as db:
-            assert tuple(db.execute("SELECT digest,transcript,alternative FROM questions").fetchone()) == (
-                "saved", "already there", None)
+            assert tuple(db.execute("SELECT digest,transcript,alternative,preview FROM questions").fetchone()) == (
+                "saved", "already there", None, None)

@@ -1,6 +1,7 @@
 import io
 import os
 import secrets
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -35,7 +36,9 @@ class LocalWhisper:
 
 
 def local_model(path, *, device, workers, batch_size, rojak_path=None, device_index=0,
-                transducer_path=None, cpu_slots=3):
+                transducer_path=None, cpu_slots=3, progressive=False):
+    if progressive and (not transducer_path or batch_size == 1):
+        raise ValueError("progressive transcription needs batched Whisper and a local transducer")
     if device_index < 0 or (device != "cuda" and device_index):
         raise ValueError("choose a nonnegative CUDA device index")
     if transducer_path:
@@ -49,7 +52,7 @@ def local_model(path, *, device, workers, batch_size, rojak_path=None, device_in
             if hasattr(primary, "close"):
                 primary.close()
             raise ValueError("use a multilingual Whisper model with the Malaysian transducer")
-        return RojakWhisper(primary, alternate, parallel_slots=cpu_slots)
+        return RojakWhisper(primary, alternate, parallel_slots=cpu_slots, progressive=progressive)
     if rojak_path:
         if Path(path).resolve() == Path(rojak_path).resolve():
             raise ValueError("use two distinct multilingual models for rojak")
@@ -91,7 +94,7 @@ def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, ma
             return False
     with store.transaction(write=True) as db:
         now = store.clock()
-        db.execute("""UPDATE questions SET state='failed',work_token=NULL,work_until=NULL
+        db.execute("""UPDATE questions SET state='failed',work_token=NULL,work_until=NULL,preview=NULL
                       WHERE (? IS NULL OR shard=?) AND state='working' AND work_until<=? AND attempts>=?""",
                    (shard, shard, now, max_attempts))
         item = db.execute("""
@@ -107,14 +110,28 @@ def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, ma
         audio = db.execute("SELECT audio FROM questions WHERE rowid=?", (item["job"],)).fetchone()[0]
         key = (item["session"], item["device"], item["id"])
         token = secrets.token_urlsafe(18)
-        db.execute("""UPDATE questions SET state='working',work_token=?,work_until=?,
+        db.execute("""UPDATE questions SET state='working',work_token=?,work_until=?,preview=NULL,
                       attempts=attempts+1 WHERE session=? AND device=? AND id=?""",
                    (token, now + work_timeout, *key))
+
+    def preview(text):
+        try:
+            with store.transaction(write=True) as db:
+                db.execute("""UPDATE questions SET preview=?
+                              WHERE session=? AND device=? AND id=? AND state='working'
+                                AND work_token=? AND work_until>? AND audio IS NOT NULL""",
+                           (text[:4000], *key, token, store.clock()))
+        except sqlite3.Error:
+            # A transient preview failure must not cost a transcription attempt.
+            pass
+
     alternative = None
     try:
         event = item["event"]
         if hosted is not None and hosted.allows(event):
             text = hosted(event, audio)
+        elif isinstance(transcribe, RojakWhisper) and transcribe.progressive:
+            text = transcribe(audio, preview=preview)
         else:
             text = transcribe(audio)
         if isinstance(text, Drafts):
@@ -128,7 +145,7 @@ def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, ma
         transcript = alternative = None
         state = "failed" if item["attempts"] + 1 >= max_attempts else "queued"
     with store.transaction(write=True) as db:
-        db.execute("""UPDATE questions SET state=?,transcript=?,alternative=?,work_token=NULL,work_until=NULL
+        db.execute("""UPDATE questions SET state=?,transcript=?,alternative=?,work_token=NULL,work_until=NULL,preview=NULL
                       WHERE session=? AND device=? AND id=? AND work_token=?""",
                    (state, transcript, alternative, *key, token))
     return True
@@ -175,12 +192,14 @@ def model_arguments(parser, *, require_model=True):
     alternative.add_argument("--rojak-model", help="second local multilingual Whisper model")
     alternative.add_argument("--transducer", help="local Malaysian transducer directory for parallel CPU review")
     parser.add_argument("--cpu-slots", type=int, choices=range(1, 9), default=3)
+    parser.add_argument("--progressive", action="store_true",
+                        help="share local audio preparation and preview the first reader on the private speaker feed")
 
 
 def load_model(args):
     return local_model(args.model, device=args.device, workers=args.workers, batch_size=args.batch_size,
                        rojak_path=args.rojak_model, transducer_path=args.transducer, cpu_slots=args.cpu_slots,
-                       device_index=args.device_index)
+                       device_index=args.device_index, progressive=args.progressive)
 
 
 def run_worker():
@@ -198,6 +217,8 @@ def run_worker():
     args = parser.parse_args()
     if (args.rojak_model or args.transducer) and args.hosted_event:
         parser.error("hosted-first transcription bypasses the local rojak models")
+    if args.progressive and args.agora_event:
+        parser.error("progressive previews require local-only transcription")
     try:
         local = load_model(args)
     except ValueError as error:

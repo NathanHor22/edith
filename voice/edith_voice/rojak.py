@@ -3,6 +3,7 @@ import re
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from threading import BoundedSemaphore, Lock
 
 
 @dataclass(frozen=True)
@@ -36,15 +37,37 @@ def key(text):
 class RojakWhisper:
     """Both decoders receive the same bytes. Only private moderation sees disagreement."""
 
-    def __init__(self, primary, alternate, *, parallel_slots=0):
+    def __init__(self, primary, alternate, *, parallel_slots=0, progressive=False):
         self.primary = primary
         self.alternate = alternate
+        self.progressive = progressive
+        # Avoid dozens of Opus decoders competing before the first pair
+        # of clips can reach the readers. No slot is held during inference.
+        self.preparing = BoundedSemaphore(2) if progressive else None
         self.pool = ThreadPoolExecutor(max_workers=parallel_slots) if parallel_slots else None
 
-    def __call__(self, audio):
-        pending = self.pool.submit(candidate, self.alternate, audio) if self.pool else None
-        first = candidate(self.primary, audio)
-        second = pending.result() if pending else candidate(self.alternate, audio)
+    def __call__(self, audio, *, preview=None):
+        if self.preparing is not None:
+            from .speech import prepare
+            with self.preparing:
+                audio = prepare(audio)
+        # Only the first usable reading can preview. Always wait for both
+        # before choosing the editable draft, regardless of completion order.
+        lock = Lock()
+
+        def read(model):
+            nonlocal preview
+            text = candidate(model, audio)
+            if preview and re.search(r"\w", text):
+                with lock:
+                    notify, preview = preview, None
+                if notify:
+                    notify(text)
+            return text
+
+        pending = self.pool.submit(read, self.alternate) if self.pool else None
+        first = read(self.primary)
+        second = pending.result() if pending else read(self.alternate)
         if not re.search(r"\w", first):
             if re.search(r"\w", second):
                 return Drafts(second, None, missing="primary")

@@ -53,7 +53,7 @@ class VoiceStore:
                     digest TEXT NOT NULL, audio BLOB, received REAL NOT NULL,
                     shard INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'queued',
                     work_token TEXT, work_until REAL, attempts INTEGER NOT NULL DEFAULT 0,
-                    transcript TEXT, approved_text TEXT, group_id TEXT, alternative TEXT,
+                    transcript TEXT, approved_text TEXT, group_id TEXT, alternative TEXT, preview TEXT,
                     PRIMARY KEY(session, device, id)
                 );
                 CREATE INDEX IF NOT EXISTS queue ON questions(shard, state, received);
@@ -63,8 +63,11 @@ class VoiceStore:
                 );
             """)
         with self.transaction(write=True) as db:
-            if not any(row["name"] == "alternative" for row in db.execute("PRAGMA table_info(questions)")):
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(questions)")}
+            if "alternative" not in columns:
                 db.execute("ALTER TABLE questions ADD COLUMN alternative TEXT")
+            if "preview" not in columns:
+                db.execute("ALTER TABLE questions ADD COLUMN preview TEXT")
 
     @contextmanager
     def transaction(self, *, write=False):
@@ -99,7 +102,7 @@ class VoiceStore:
             now = self.clock()
             db.execute("DELETE FROM leases WHERE expires<=?", (now,))
             db.execute("DELETE FROM questions WHERE received<=?", (now - record_ttl,))
-            db.execute("""UPDATE questions SET audio=NULL, work_token=NULL, work_until=NULL,
+            db.execute("""UPDATE questions SET audio=NULL, preview=NULL, work_token=NULL, work_until=NULL,
                           state=CASE WHEN state IN ('queued','working') THEN 'expired' ELSE state END
                           WHERE audio IS NOT NULL AND received<=?""", (now - audio_ttl,))
             db.execute("""DELETE FROM sessions WHERE finish<=?

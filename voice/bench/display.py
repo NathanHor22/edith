@@ -87,7 +87,7 @@ async def report_all(pages, receipts, finishes):
 # Count arrivals without adding identifiers to the speaker's feed. No clicks.
 OBSERVE_PRIVATE = """
 role => {
-    const state = window.measure = {times: [], leaked: false};
+    const state = window.measure = {times: [], complete: [], leaked: false};
     const el = id => document.getElementById(id);
     const check = records => {
         if (role === "stage") {
@@ -100,6 +100,10 @@ role => {
         const count = role === "speaker" ? el("groups").childElementCount : Number(el("pending").textContent);
         const now = Date.now();
         while (state.times.length < count) state.times.push(now);
+        if (role === "speaker") {
+            const complete = count - el("groups").querySelectorAll(".preview").length;
+            while (state.complete.length < complete) state.complete.push(now);
+        }
     };
     new MutationObserver(check).observe(el("display"), {childList:true, subtree:true});
     check([]);
@@ -128,11 +132,13 @@ def check_private(rows, sid, receipts, feed, editors):
 async def report_private(pages, path, sid, receipts, start):
     moderator, stage, speaker = pages
     count = len(receipts)
-    for page in (speaker, moderator):
-        await page.wait_for_function("n => measure.times.length >= n", arg=count, timeout=15000)
+    await moderator.wait_for_function("n => measure.times.length >= n", arg=count, timeout=15000)
+    await speaker.wait_for_function("n => measure.complete.length >= n", arg=count, timeout=15000)
     for page in pages:
         if not await page.locator('#status[data-state="live"]').count():
             raise RuntimeError("A dashboard disconnected")
+    if await speaker.locator(".question.preview").count():
+        raise RuntimeError("Unfinished preview on the speaker screen")
     if await stage.evaluate("measure.leaked"):
         raise RuntimeError("An unapproved question appeared on the projector")
     feed = await speaker.locator("#groups .question span").all_text_contents()
@@ -148,7 +154,8 @@ async def report_private(pages, path, sid, receipts, start):
     check_private(rows, sid, receipts, feed, editors)
     print(f"Verified {count} private drafts, {len(editors)} editors, projector clear.", flush=True)
     for name, stamps in [("Receipt", [r["received"] * 1000 for r in receipts]),
-                         ("Speaker", await speaker.evaluate("measure.times")),
+                         ("First visible", await speaker.evaluate("measure.times")),
+                         ("Speaker", await speaker.evaluate("measure.complete")),
                          ("Moderator pending count", await moderator.evaluate("measure.times"))]:
         delays = sorted((t - start) / 1000 for t in stamps)
         if len(delays) != count or delays[0] < -0.002:

@@ -50,12 +50,22 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
 
+**Batch 049.** In the [local transcription trial](../voice/bench/LATENCY.md#early-private-drafts)
+the speaker saw the first provisional question after 1.99 seconds in a
+500-client burst. Within a minute 160 were visible, including 149 completed
+drafts. All 500 were ready for review after 226.89 seconds. All 500 clients
+were online at the final check and the projector stayed clear. The trials
+used generated audio on one laptop. Before enabling previews at an event,
+check how speakers handle corrections and repeat the timing over venue Wi-Fi.
+
 **Batch 048.** Two compact badges concurrently transferred one generated
 640,044-byte test WAV each over USB with no retried blocks. Their checks
 overlapped for 4.20 seconds. In a [two-badge voice trial](../pilot/README.md#two-badges-over-usb),
 two successive questions in the same window produced separate confirmed
 receipts. Both private views agreed with the journal and the projector
 stayed clear. The first pair showed zero measured capture overlap.
+A subsequent USB test confirmed that both badges could capture the same
+person speaking at the same time. Independent competing voices remain untested.
 
 In the [simulated private bursts](../voice/bench/LATENCY.md#concurrent-private-questions),
 all 25 and all 100 long questions appeared on the speaker screen within

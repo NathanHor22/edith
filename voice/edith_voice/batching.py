@@ -1,9 +1,10 @@
 """Optional batched GPU decoding of independent 20-second questions."""
-import io
 import time
 from concurrent.futures import Future
 from queue import Empty, Queue
 from threading import Lock, Thread
+
+from .speech import for_reader
 
 
 class BatchDecoder:
@@ -97,22 +98,19 @@ class BatchedWhisper:
                 for row in rows]
 
     def __call__(self, audio):
-        from faster_whisper.audio import decode_audio, pad_or_trim
-        from faster_whisper.vad import get_speech_timestamps, collect_chunks
+        from faster_whisper.audio import pad_or_trim
+        from faster_whisper.vad import collect_chunks
 
-        samples = decode_audio(io.BytesIO(audio), sampling_rate=16000)
-        if len(samples) > 320000:
-            raise ValueError("clip exceeds 20 seconds")
-        speech = get_speech_timestamps(samples)
-        if not speech:
+        clip = for_reader(audio)
+        if not clip.regions:
             return ""
-        chunks, _ = collect_chunks(samples, speech)
+        chunks, _ = collect_chunks(clip.samples, clip.regions)
         if len(chunks) != 1:
-            return self.local(audio)
+            return self.local(clip.audio)
         features = self.local.model.feature_extractor(chunks[0])[..., :-1]
         try:
             text = self.decoder(pad_or_trim(features))
         except Exception:
             # A collective decode failure must not trigger a batch of cloud uploads.
             text = None
-        return text or self.local(audio)
+        return text or self.local(clip.audio)

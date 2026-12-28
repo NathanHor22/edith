@@ -1,7 +1,8 @@
 """Offline Malaysian transducer as a bounded CPU companion to GPU Whisper."""
-import io
 from pathlib import Path
 from queue import SimpleQueue
+
+from .speech import for_reader
 
 
 class MalaysianTransducer:
@@ -25,13 +26,8 @@ class MalaysianTransducer:
                 **paths, num_threads=1, feature_dim=80, sample_rate=16000))
 
     def __call__(self, audio):
-        from faster_whisper.audio import decode_audio
-        from faster_whisper.vad import get_speech_timestamps
-
-        samples = decode_audio(io.BytesIO(audio), sampling_rate=16000)
-        if len(samples) > 320000:
-            raise ValueError("clip exceeds 20 seconds")
-        speech = get_speech_timestamps(samples)
+        clip = for_reader(audio)
+        samples, speech = clip.samples, clip.regions
         if not speech:
             return ""
         # Keep pauses and language switches intact. Add 200 ms at both ends.

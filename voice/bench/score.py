@@ -84,10 +84,16 @@ def main():
     from burst import encode
 
     model = load_model(args)
+    previews = [""] * len(lines)
 
     def transcribe(i):
+        def first(text):
+            previews[i] = text
+
         data, _ = encode(args.clips / f"{i}.wav", raw=args.wav)
         try:
+            if args.progressive:
+                return model(data, preview=first)
             return model(data)
         except ValueError as error:
             if str(error) == "no usable local transcription":
@@ -95,7 +101,18 @@ def main():
             raise
 
     with closing(model) if hasattr(model, "close") else nullcontext(), ThreadPoolExecutor(args.workers) as pool:
-        print(evaluate(lines, pool.map(transcribe, range(len(lines)))))
+        results = pool.map(transcribe, range(len(lines)))
+        if args.progressive:
+            completed = [result.text if isinstance(result, Drafts) else result for result in results]
+            final = evaluate(lines, completed)
+            final["changed_since_preview"] = sum(
+                1 for first, last in zip(previews, completed, strict=True)
+                if first and units(first) != units(last)
+            )
+            print("First reading", evaluate(lines, previews))
+            print("Completed draft", final)
+        else:
+            print(evaluate(lines, results))
 
 
 if __name__ == "__main__":

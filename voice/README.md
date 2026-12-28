@@ -50,6 +50,35 @@ sign-ins. Do not project the moderator view.
    including pending drafts, even while the review queue is busy.
    Keep it off the audience screen.
 
+### Early private drafts
+
+The optional `--progressive` worker setting lets the speaker see the
+first usable reading of a **completed** recording while the second local
+model finishes. **Checking** means the words could change. Wait for
+**Draft** before relying on them. Only the completed result enters the
+moderator queue. Publishing still requires a separate staff decision.
+The badge microphone, upload and receipt behaviour are unchanged.
+
+Use matching versions of the venue and worker. Start the venue first
+to migrate the local journal. Set the two local model paths and the same
+`EDITH_VOICE_DB` as the venue. This example uses one CUDA GPU.
+
+```powershell
+$env:OMP_NUM_THREADS = '1'
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:HF_HUB_OFFLINE = '1'
+$reader = @('--model', 'C:/models/malaysian', '--transducer', 'C:/models/scicom-v6',
+            '--device', 'cuda', '--workers', '30', '--batch-size', '24',
+            '--cpu-slots', '3', '--progressive')
+uv --directory voice run --locked --extra local --extra malaysian python -m edith_voice.worker @reader
+```
+
+These are [measured trial settings](bench/LATENCY.md#early-private-drafts).
+Omit the flag to keep the existing behaviour. The journal holds provisional
+wording only for the current job. A worker clears it on completion, failure
+or reclaim. A stalled worker's preview disappears at lease expiry and the
+next claim or purge clears the stored field. The projector never receives it.
+
 The browser reads a streaming HTTP response using the Authorization header.
 Disable proxy response buffering and caching for the live endpoint. The server
 checks its local journal about every 80 ms while a view is connected. It sends

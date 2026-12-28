@@ -63,6 +63,29 @@ def test_invalid_phrase_rejected_before_model_load(bench_scripts, monkeypatch, t
     assert "invalid required phrase at clip 0" in capsys.readouterr().err
 
 
+def test_score_keeps_first_reading_separate_from_completed_draft(bench_scripts, tmp_path, monkeypatch, capsys):
+    import score
+
+    refs = tmp_path / "references.tsv"
+    refs.write_text("Private words\twords", encoding="utf-8")
+    (tmp_path / "0.wav").touch()
+    monkeypatch.setattr(sys, "argv", ["score", "--references", str(refs), "--clips", str(tmp_path),
+                                     "--model", "stub", "--progressive"])
+    monkeypatch.setitem(sys.modules, "burst", SimpleNamespace(encode=lambda *a, **kw: (b"audio", 1)))
+
+    def model(data, *, preview):
+        preview("Private")
+        return Drafts("Private words", None)
+
+    monkeypatch.setattr(score, "load_model", lambda args: model)
+    score.main()
+    first, final = capsys.readouterr().out.splitlines()
+    assert "Private" not in first + final
+    assert first.startswith("First reading") and "'missed_clips': [0]" in first
+    assert final.startswith("Completed draft") and "'missed_clips': []" in final
+    assert "'changed_since_preview': 1" in final
+
+
 def test_glossary_returns_sourced_hints_only_for_one_session(bench_scripts):
     from glossary import Term, retrieve
 

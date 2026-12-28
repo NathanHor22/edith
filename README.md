@@ -46,6 +46,9 @@ one question from microphone shutdown to the first private draft on each screen.
 The [two-badge USB check](pilot/README.md#two-badges-over-usb) verifies concurrent
 transfers and supports a private voice trial. The [private burst test](voice/bench/LATENCY.md#concurrent-private-questions)
 measures speaker latency while every submission awaits moderation.
+With [early private drafts](voice/README.md#early-private-drafts) enabled,
+the speaker can see a provisional reading while the second local model
+finishes. Only completed drafts can be reviewed for publication.
 The [rojak trial](voice/bench/ROJAK.md) checks Malay, English and Mandarin switches.
 The [500-badge rehearsal](voice/bench/README.md) covers admission, sharding, Upstash and GPU decoding.
 See the [microphone policy](firmware/edith/audio/README.md) and [battery trials](firmware/edith/power/README.md)

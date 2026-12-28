@@ -274,6 +274,44 @@ def test_commit_isolation_and_no_early_success(tmp_path):
 
 
 @pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1", reason="requires a local browser")
+def test_only_speaker_can_read_preview_and_cannot_publish_it(venue, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "bench"))
+    from display import screens
+
+    client, worker = venue
+    sid = open_room(client)
+    enqueue(worker, sid)
+
+    async def exercise():
+        async with screens(str(client.base_url).rstrip("/"), sid, ADMIN, SCREEN, private=True) as pages:
+            moderator, stage, speaker = pages
+            with worker.transaction(write=True) as db:
+                db.execute("""UPDATE questions SET state='working', preview='First reading',
+                              work_token='active', work_until=?""", (time.time() + 60,))
+            await speaker.locator(".preview b").wait_for(timeout=5000)
+            assert await speaker.locator(".preview b").inner_text() == "Checking"
+            assert await speaker.locator(".question span").all_text_contents() == ["First reading"]
+            assert not await moderator.locator("textarea").count()
+            body = {"device": "private-badge-0", "operation": "early", "decision": "approve", "text": "guess"}
+            path = f"/v1/sessions/{sid}/questions/q1/review"
+            assert client.post(path, headers=STAFF, json=body).status_code == 409
+            assert "First reading" not in client.get("/v1/events/demo/moderation", headers=STAFF).text
+            with worker.transaction(write=True) as db:
+                db.execute("""UPDATE questions SET state='review', transcript='Final reading',
+                              preview=NULL,work_token=NULL,work_until=NULL""")
+            await speaker.locator(".preview").wait_for(state="detached", timeout=5000)
+            await moderator.locator("textarea").wait_for(timeout=5000)
+            assert await speaker.locator(".question span").all_text_contents() == ["Final reading"]
+            assert await moderator.locator("textarea").input_value() == "Final reading"
+            assert not await stage.evaluate("measure.leaked")
+            state = await speaker.evaluate("measure")
+            assert len(state["times"]) == len(state["complete"]) == 1
+            assert state["times"][0] < state["complete"][0]
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1", reason="requires a local browser")
 def test_browser_publication_and_reconnect(venue, tmp_path):
     from playwright.sync_api import sync_playwright, expect
 
