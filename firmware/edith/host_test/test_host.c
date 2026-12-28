@@ -3,6 +3,7 @@
 #include "peer_link.h"
 #include "checksum.h"
 #include "fleet_policy.h"
+#include "qa_link.h"
 #include "wake.h"
 #include <stdio.h>
 #include <string.h>
@@ -592,6 +593,22 @@ static void test_fleet_power(void) {
     }
     fleet_answered(&p, p.wake);
     CHECK(!p.expected_poll && p.backoff == 0);
+
+    fleet_recover(&p, t, 105000);
+    CHECK(!p.rest && p.expires == t + 105000000);
+    fleet_start(&p, t);
+    fleet_joined(&p, t + 1000000);
+    fleet_answered(&p, t + 89000000);
+    CHECK(!fleet_recovery_done(&p, t + 89000000, true, false));
+    CHECK(!fleet_recovery_done(&p, t + 89000000, false, true)); // flush last ACK
+    CHECK(fleet_recovery_done(&p, t + 89000000, false, false));
+    CHECK(fleet_recovery_done(&p, t + 90000000, true, true));
+    fleet_recover(&p, t, 4512);
+    CHECK(fleet_recovery_done(&p, t + 4512000, true, false));
+    CHECK(!strcmp(qa_recovery_operation("OPEN other 60000 20000"), "POLL"));
+    CHECK(!strcmp(qa_recovery_operation("RESUME x y 10"), "RESUME x y 10"));
+    CHECK(!qa_recovery_operation("PROBE") && !qa_recovery_operation("RECORD"));
+    CHECK(!qa_recovery_operation("A UPDATE") && !qa_recovery_operation("GETX"));
 }
 
 int main(void) {

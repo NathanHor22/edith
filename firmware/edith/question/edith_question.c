@@ -1,6 +1,7 @@
 #ifdef ESP_PLATFORM
 #include "edith_question.h"
 #include "assignment.h"
+#include "fleet_wifi.h"
 #include "recovery.h"
 
 #include <inttypes.h>
@@ -36,6 +37,7 @@ static struct {
     size_t clip_bytes;
     unsigned started_ms, remaining_ms;
     recovery_t retired;
+    recovery_wifi_t reconnect;
     uint64_t restore_until, retry_at;
     bool reading;
     export_mode_t export_requested;
@@ -106,6 +108,7 @@ static void sync_policy(void)
         discard_clip();
     }
     if (bench.policy.state == EDITH_QUESTION_IDLE) {
+        if (bench.reconnect.seed[0]) secure_clear(&bench.reconnect, sizeof bench.reconnect);
         bench.session[0] = 0;
         bench.id[0] = 0;
         bench.hash[0] = 0;
@@ -273,7 +276,17 @@ static void capture(uint32_t generation)
     // A minus press or deadline during encoding or card I/O wins. The
     // uncommitted file cannot be discovered by a subsequent boot.
     bool eligible = bench.policy.state == expected && bench.policy.generation == generation;
-    if (written && eligible && !recovery_commit(&staged)) usable = false;
+    if (written && eligible) {
+        uint64_t now = now_ms();
+        if (now >= bench.policy.upload_until) {
+            eligible = false;
+            sync_policy();
+        } else {
+            bench.reconnect.remaining_ms = (uint32_t)(bench.policy.upload_until - now);
+            if (!recovery_commit(&staged, bench.reconnect.seed[0] ? &bench.reconnect : NULL))
+                usable = false;
+        }
+    }
     if (usable)
         outcome = EDITH_QUESTION_WAITING;
     else if (err == ESP_OK && result.weak)
@@ -560,6 +573,24 @@ bool edith_question_clear_idle(void)
     return idle;
 }
 
+// The short automatic radio window ended before the original upload
+// deadline. Leave the reference available for a supervised desk retry.
+void edith_question_suspend_recovery(void)
+{
+    if (!bench.lock) return;
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    sync_policy();
+    if (recovery_pending()) {
+        bench.restore_until = bench.retry_at = 0;
+        if (bench.policy.wireless) {
+            discard_clip();
+            question_policy_disarm(&bench.policy);
+            sync_policy();
+        }
+    }
+    xSemaphoreGive(bench.lock);
+}
+
 bool edith_question_return(void)
 {
     if (!bench.lock) return recovery_forget();
@@ -699,11 +730,13 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
         if (!strcmp(sid, bench.delivered))
             return snprintf((char *)reply, capacity, "SAVED");
         if (bench.capturing && !p->wireless) return 0;
+        bool new_offer = p->state == EDITH_QUESTION_IDLE;
         if ((!p->wireless || !strcmp(sid, bench.session)) && deadline > now &&
             deadline + grace <= expires_ms &&
-            question_policy_open(p, now, deadline, deadline + grace))
+            question_policy_open(p, now, deadline, deadline + grace)) {
+            if (new_offer) fleet_snapshot(&bench.reconnect);
             strcpy(bench.session, sid);
-        else if (!p->wireless || strcmp(sid, bench.session)) return 0;
+        } else if (!p->wireless || strcmp(sid, bench.session)) return 0;
     } else if (sscanf(command, "GET %24s %32s %c", sid, id, &extra) == 2) {
         if (!p->wireless || strcmp(sid, bench.session) || strcmp(id, bench.id) || !bench.clip ||
             capacity < bench.clip_bytes ||

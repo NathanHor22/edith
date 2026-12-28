@@ -100,11 +100,11 @@ static void test_size(unsigned bytes) {
     assert(recovery_stage(&r, audio));
     path_for(&r, path);
     flash_error = true;
-    assert(!recovery_commit(&r) && !recovery_healthy() && !recovery_pending());
+    assert(!recovery_commit(&r, NULL) && !recovery_healthy() && !recovery_pending());
     flash_error = false;
     assert(boot(owner) && !strcmp(owner, r.owner));
     assert(!memcmp(recovery_pending(), &r, sizeof r));
-    assert(!recovery_commit(&r) && !recovery_stage(&r, audio));
+    assert(!recovery_commit(&r, NULL) && !recovery_stage(&r, audio));
     owner[0] = 'f';
     assert(!boot(owner) && !recovery_healthy());
     owner[0] = 0;
@@ -162,6 +162,53 @@ static void test_size(unsigned bytes) {
     free(audio);
 }
 
+static void test_one_use_network(void) {
+    recovery_t r = {12000, 800, "aabbccddeeff00112233445566778899", "abcdefghijklmnopqrstuvwx",
+                    "0123456789abcdef0123456789abcdef",
+                    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"};
+    recovery_wifi_t wifi = {60211, "test-access-point", "test-only-password",
+                            "00001111222233334444555566667777"};
+    recovery_wifi_t readback, empty = {0};
+    char owner[33] = {0};
+    assert(boot(owner) && !recovery_claim_wifi(&readback));
+    assert(recovery_commit(&r, NULL));
+    size_t legacy = used;
+    assert(boot(owner) && !recovery_claim_wifi(&readback));
+    assert(recovery_forget());
+    wifi.remaining_ms = 3720001;
+    assert(!recovery_commit(&r, &wifi) && !used);
+    wifi.remaining_ms = 60211;
+    assert(recovery_commit(&r, &wifi) && used > legacy);
+    for (size_t i = 0; i + 16 <= used; ++i)
+        assert(memcmp(flash+i, wifi.password, 16) && memcmp(flash+i, wifi.ssid, 16) &&
+               memcmp(flash+i, wifi.seed, 16));
+    assert(!recovery_claim_wifi(&readback)); // no same-boot access
+    flash[used-1] ^= 1;
+    assert(!boot(owner) && !recovery_claim_wifi(&readback));
+    flash[used-1] ^= 1;
+    owner[0] = 'f';
+    assert(!boot(owner) && !recovery_claim_wifi(&readback));
+    owner[0] = 0;
+    assert(boot(owner) && recovery_claim_wifi(&readback));
+    assert(used == legacy && !memcmp(&wifi, &readback, sizeof wifi));
+    assert(!memcmp(recovery_pending(), &r, sizeof r));
+    assert(!recovery_claim_wifi(&readback) && !memcmp(&empty, &readback, sizeof empty));
+    assert(boot(owner) && !recovery_claim_wifi(&readback) && recovery_pending());
+    assert(recovery_forget());
+
+    assert(recovery_commit(&r, &wifi) && boot(owner));
+    flash_error = true;
+    assert(!recovery_claim_wifi(&readback) && !recovery_healthy());
+    assert(!memcmp(&readback, &empty, sizeof empty));
+    flash_error = false;
+    assert(boot(owner) && !recovery_claim_wifi(&readback) && recovery_pending());
+    assert(recovery_forget());
+    assert(recovery_commit(&r, &wifi) && recovery_forget());
+    owner[0] = 0;
+    assert(boot(owner) && !owner[0] && !recovery_claim_wifi(&readback));
+    puts("One-use encrypted network, legacy records and failure before association passed");
+}
+
 void test_wireless(void);
 
 int main(void) {
@@ -169,6 +216,7 @@ int main(void) {
     test_size(50128);
     test_size(640044);
     puts("Encrypted card recovery, reboot, card faults, assignment binding and retirement passed");
+    test_one_use_network();
     test_wireless();
     return 0;
 }

@@ -23,11 +23,17 @@
 #endif
 
 typedef struct {
-    uint8_t iv[12], tag[16], data[sizeof(recovery_t)];
+    recovery_t question;
+    recovery_wifi_t wifi;
+} checkpoint_t;
+
+typedef struct {
+    uint8_t iv[12], tag[16], data[sizeof(checkpoint_t)];
 } marker_t;
 
 static nvs_handle_t handle;
-static recovery_t current;
+static checkpoint_t current;
+static bool claimable;
 static uint8_t wrapping_key[32], prefix[8];
 static uint32_t sequence;
 static atomic_bool healthy;
@@ -55,55 +61,96 @@ static bool valid(const recovery_t *r) {
            !r->id[32] && strspn(r->id, hex) == 32 && !r->hash[64] && strspn(r->hash, hex) == 64;
 }
 
+static bool valid_wifi(const recovery_wifi_t *w) {
+    return w->remaining_ms && w->remaining_ms <= 3720000 && w->ssid[0] &&
+           !w->password[63] && strlen((const char *)w->password) >= 8 &&
+           !w->seed[32] && strspn(w->seed, "0123456789abcdef") == 32;
+}
+
 static bool load(bool boot) {
     marker_t marker;
     size_t n = sizeof marker;
     esp_err_t result = nvs_get_blob(handle, "pending", &marker, &n);
+    mbedtls_platform_zeroize(&current, sizeof current);
     if (boot && result == ESP_ERR_NVS_NOT_FOUND) return true;
-    return result == ESP_OK && n == sizeof marker &&
+    // 0.44 wrote just the question. Accept only those two exact sizes.
+    size_t header = sizeof marker - sizeof marker.data;
+    return result == ESP_OK && (n == header + sizeof(recovery_t) || n == sizeof marker) &&
            seal_audio(false, wrapping_key, marker.iv, marker.tag, marker.data,
-                 (uint8_t *)&current, sizeof current) && valid(&current);
+                      (uint8_t *)&current, n - header) && valid(&current.question) &&
+           (n != sizeof marker || valid_wifi(&current.wifi));
 }
 
 bool recovery_open(char owner[33], const uint8_t secret[32], const uint8_t seed[16]) {
     const mbedtls_md_info_t *md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     atomic_store(&healthy, false);
+    claimable = false;
     mbedtls_platform_zeroize(&current, sizeof current);
     memcpy(prefix, seed, sizeof prefix);
     sequence = 0;
     if (!md || mbedtls_md_hmac(md, secret, 32, (const uint8_t *)purpose, sizeof purpose - 1,
                               wrapping_key) ||
         nvs_open("edith44", NVS_READWRITE, &handle) != ESP_OK || !load(true)) return false;
-    if (current.bytes) {
-        if (owner[0] && strcmp(owner, current.owner)) return false;
-        memcpy(owner, current.owner, sizeof current.owner);
+    if (current.question.bytes) {
+        if (owner[0] && strcmp(owner, current.question.owner)) return false;
+        memcpy(owner, current.question.owner, sizeof current.question.owner);
+        claimable = current.wifi.remaining_ms != 0;
     }
     atomic_store(&healthy, true);
     return true;
 }
 
 bool recovery_healthy(void) { return healthy; }
-const recovery_t *recovery_pending(void) { return healthy && current.bytes ? &current : NULL; }
+const recovery_t *recovery_pending(void) {
+    return healthy && current.question.bytes ? &current.question : NULL;
+}
 
-bool recovery_commit(const recovery_t *r) {
-    if (!healthy || current.bytes || !valid(r)) return false;
+static bool persist(const checkpoint_t *next) {
     // An uncertain flash write locks the badge until boot reconciliation.
     atomic_store(&healthy, false);
     marker_t marker;
     if (!++sequence) return false;
     memcpy(marker.iv, prefix, sizeof prefix);
     memcpy(marker.iv + sizeof prefix, &sequence, sizeof sequence);
-    if (!seal_audio(true, wrapping_key, marker.iv, marker.tag, (const uint8_t *)r,
-               marker.data, sizeof *r) ||
-        nvs_set_blob(handle, "pending", &marker, sizeof marker) != ESP_OK ||
-        nvs_commit(handle) != ESP_OK || !load(false) || memcmp(&current, r, sizeof current))
+    size_t bytes = next->wifi.remaining_ms ? sizeof *next : sizeof next->question;
+    size_t total = sizeof marker - sizeof marker.data + bytes;
+    if (!seal_audio(true, wrapping_key, marker.iv, marker.tag, (const uint8_t *)next,
+                    marker.data, bytes) ||
+        nvs_set_blob(handle, "pending", &marker, total) != ESP_OK ||
+        nvs_commit(handle) != ESP_OK || !load(false) || memcmp(&current, next, sizeof current))
         return false;
     atomic_store(&healthy, true);
     return true;
 }
 
+bool recovery_commit(const recovery_t *r, const recovery_wifi_t *wifi) {
+    if (!healthy || current.question.bytes || !valid(r) || (wifi && !valid_wifi(wifi)))
+        return false;
+    checkpoint_t next = {.question = *r};
+    if (wifi) next.wifi = *wifi;
+    bool ok = persist(&next);
+    mbedtls_platform_zeroize(&next, sizeof next);
+    return ok;
+}
+
+bool recovery_claim_wifi(recovery_wifi_t *out) {
+    mbedtls_platform_zeroize(out, sizeof *out);
+    if (!healthy || !claimable || !current.question.bytes) return false;
+    claimable = false;
+    // Consume before the first radio operation. A second reset still has
+    // the question and can use the supervised 0.44 path at the desk.
+    recovery_wifi_t saved = current.wifi;
+    checkpoint_t next = {.question = current.question};
+    bool ok = persist(&next);
+    if (ok) *out = saved;
+    mbedtls_platform_zeroize(&saved, sizeof saved);
+    mbedtls_platform_zeroize(&next, sizeof next);
+    return ok;
+}
+
 bool recovery_forget(void) {
-    if (!healthy || !current.bytes) return healthy;
+    if (!healthy || !current.question.bytes) return healthy;
+    claimable = false;
     atomic_store(&healthy, false);
     size_t n = 0;
     if (nvs_erase_key(handle, "pending") != ESP_OK || nvs_commit(handle) != ESP_OK ||
@@ -174,7 +221,7 @@ static bool transfer(recovery_t *write_to, const recovery_t *r, const uint8_t *a
 }
 
 bool recovery_stage(recovery_t *r, const uint8_t *audio) {
-    return healthy && !current.bytes && transfer(r, r, audio, NULL);
+    return healthy && !current.question.bytes && transfer(r, r, audio, NULL);
 }
 
 uint8_t *recovery_read(const recovery_t *r) {

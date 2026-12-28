@@ -16,6 +16,8 @@ static uint64_t ticks;
 static int64_t esp_timer_get_time(void) { return (int64_t)ticks * 1000; }
 static char assignment[33] = "aabbccddeeff00112233445566778899";
 static const char *assignment_voice(void) { return assignment; }
+static recovery_wifi_t network;
+static void fleet_snapshot(recovery_wifi_t *out) { *out = network; }
 
 typedef int SemaphoreHandle_t;
 typedef int i2c_master_bus_handle_t;
@@ -107,11 +109,16 @@ static void resume(const recovery_t *r, const char *metadata) {
 }
 
 void test_wireless(void) {
+    network = (recovery_wifi_t){0, "test-network", "test-only-passphrase",
+                                "00001111222233334444555566667777"};
+    recovery_wifi_t claimed;
     missing = true;
     record();
     assert(!recovery_pending() && !edith_question_view().backed);
+    reset_badge();
+    assert(!recovery_claim_wifi(&claimed));
     missing = false;
-    enum { RECEIPT, EXPIRE, RETURN, DISCARD, TIMEOUT, RETRY, REBOOT_AFTER_GET };
+    enum { RECEIPT, EXPIRE, RETURN, DISCARD, TIMEOUT, RADIO_LIMIT, RETRY, REBOOT_AFTER_GET };
     for (int scenario = RECEIPT; scenario <= REBOOT_AFTER_GET; ++scenario) {
         record();
         assert(recovery_pending() && edith_question_view().backed);
@@ -119,7 +126,10 @@ void test_wireless(void) {
         char metadata[180];
         strcpy(metadata, response + 5);
         reset_badge();
-        assert(edith_question_clear_idle()); // reissue the same assignment
+        assert(recovery_claim_wifi(&claimed));
+        assert(claimed.remaining_ms == 101400 && !strcmp(claimed.seed, network.seed));
+        assert(!recovery_claim_wifi(&claimed));
+        assert(bench.policy.state == EDITH_QUESTION_IDLE && !bench.policy.recording_at);
         assert(ask("POLL") && !strncmp(response, "PENDING ", 8) && !strcmp(response + 8, metadata));
         assert(!ask("PROBE"));
         sprintf(command, "GET %s %s", sid, saved.id);
@@ -155,6 +165,15 @@ void test_wireless(void) {
             ticks += 10000;
             assert(ask("POLL") && !strcmp(response, "IDLE"));
             assert(bench.policy.state == EDITH_QUESTION_EXPIRED && !bench.clip);
+            break;
+        case RADIO_LIMIT:
+            edith_question_suspend_recovery();
+            assert(bench.policy.state == EDITH_QUESTION_IDLE && !bench.clip && recovery_pending());
+            assert(edith_question_clear_idle());
+            reset_badge();
+            assert(!recovery_claim_wifi(&claimed));
+            assert(ask("POLL") && !strcmp(response + 8, metadata));
+            assert(edith_question_return());
             break;
         default:
             sprintf(command, "GET %s %s", sid, saved.id);

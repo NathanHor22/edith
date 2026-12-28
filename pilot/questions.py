@@ -28,19 +28,32 @@ PENDING = re.compile("PENDING" + DETAILS)
 RETRY = (OSError, asyncio.IncompleteReadError, ValueError, InvalidTag, httpx.HTTPError, WebSocketException)
 
 
+class LinkExpired(ValueError):
+    pass
+
+
 @dataclass(frozen=True, repr=False)
 class Radio:
     link: wireless.Link
     assignment: str
     key: bytes
+    assignment_expires: int = 0
+
+    def check_time(self):
+        now = time.time()
+        if ((self.link.expires and now >= self.link.expires) or
+                (self.assignment_expires and now >= self.assignment_expires)):
+            raise LinkExpired("Badge link expired")
 
     async def request(self, operation, size=None):
         # The badge challenges every connection. Neither a captured request
         # nor an old reply can answer a fresh challenge on another connection.
+        self.check_time()
         async with asyncio.timeout(11 if size else 3):
             reader, writer = await asyncio.open_connection(self.link.address, PORT)
             try:
                 challenge = await reader.readexactly(16)
+                self.check_time()
                 command = operation() if callable(operation) else operation
                 message = (self.assignment + " " + command).encode("ascii")
                 if len(message) >= FRAME:
@@ -198,6 +211,9 @@ async def watch_badge(http, radio, voice, event, room, slots, report):
                     reply = await radio.request("POLL")
                     state(reply)
                     await socket.send('{"type":"heartbeat"}')
+        except LinkExpired:
+            report("badge link expired")
+            return
         except RETRY:
             report("unavailable")
             await asyncio.sleep(2)
@@ -222,7 +238,7 @@ async def targets(http, operator, event, folder, master):
         if credential["device"] != assignment or credential["event_id"] != event:
             raise ValueError("Mismatched voice credential")
         voice = {"X-Device": assignment, "Authorization": "Bearer " + credential["token"]}
-        result.append((Radio(link, assignment, key), voice))
+        result.append((Radio(link, assignment, key, credential["expires"]), voice))
     if not result or len({radio.link.address for radio, _ in result}) != len(result):
         raise ValueError("Select distinct active badges")
     return result

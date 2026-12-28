@@ -47,8 +47,10 @@ static bool start(const char *address) {
     return false;
 }
 
+bool qa_draining(void) { return link_state.sealed != NULL; }
+
 static bool prepare(const char *owner, uint64_t expires, const uint8_t request_key[32],
-                    const uint8_t response_key[32]) {
+                    const uint8_t response_key[32], bool recovering) {
     uint8_t *packet = link_state.request;
     char command[FRAME];
     mbedtls_gcm_context ctx;
@@ -58,7 +60,8 @@ static bool prepare(const char *owner, uint64_t expires, const uint8_t request_k
         sizeof link_state.challenge, packet + IV + FRAME, TAG, packet + IV, (uint8_t *)command);
     mbedtls_gcm_free(&ctx);
     if (rc || command[FRAME - 1] || memcmp(command, owner, 32) || command[32] != ' ') return false;
-    const char *operation = command + 33;
+    const char *operation = recovering ? qa_recovery_operation(command + 33) : command + 33;
+    if (!operation) return false;
     size_t capacity = edith_question_reply_capacity(operation);
     uint8_t *plain = heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     link_state.sealed = heap_caps_malloc(4 + capacity + TAG, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -89,7 +92,7 @@ static bool again(int n) {
 
 // Never block the UI on a network read or write. No mic or USB calls here.
 bool qa_tick(const char *address, const char *owner, uint64_t expires_ms,
-             const uint8_t request_key[32], const uint8_t response_key[32]) {
+             const uint8_t request_key[32], const uint8_t response_key[32], bool recovering) {
     uint64_t now = esp_timer_get_time() / 1000;
     if (!owner || now >= expires_ms) {
         if (listener >= 0) qa_close();
@@ -125,7 +128,7 @@ bool qa_tick(const char *address, const char *owner, uint64_t expires_ms,
         }
         link_state.received += n;
         if (link_state.received != sizeof link_state.request) return false;
-        if (!prepare(owner, expires_ms, request_key, response_key)) {
+        if (!prepare(owner, expires_ms, request_key, response_key, recovering)) {
             finish();
             return false;
         }

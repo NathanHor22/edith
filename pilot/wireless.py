@@ -33,13 +33,16 @@ def options(ttl, rest):
         raise ValueError("Invalid lifetime or rest interval")
 
 
-def join(key, seed, ssid, password, ttl, rest):
+def join(key, seed, ssid, password, ttl, rest, *, recover=False):
     options(ttl, rest)
+    if recover and rest:
+        raise ValueError("Recovery requires active Wi-Fi")
     if not 1 <= len(ssid) <= 32 or not 8 <= len(password) <= 63 or b"\0" in ssid + password:
         raise ValueError("Check network settings")
     args = f"{ttl:05} {rest:03} {ssid.hex()} {password.hex()}"
-    tag = mac_hex(key, f"edith-wifi-v1\n{seed}\n{args}".encode())
-    return f"A JOIN {args} {tag}"
+    label = "edith-wifi-auto-v1" if recover else "edith-wifi-v1"
+    tag = mac_hex(key, f"{label}\n{seed}\n{args}".encode())
+    return f"A {'AUTO' if recover else 'JOIN'} {args} {tag}"
 
 
 @dataclass(frozen=True)
@@ -48,24 +51,33 @@ class Link:
     seed: str
     address: str
     rest: int
+    expires: int = 0
 
     def __post_init__(self):
         options(60, self.rest)
         address = ipaddress.IPv4Address(self.address)
-        if (not re.fullmatch(r"ed33-[0-9a-f]{24}", self.device)
+        if (type(self.expires) is not int or not 0 <= self.expires < 10**11 or (self.expires and self.rest)
+                or not re.fullmatch(r"ed33-[0-9a-f]{24}", self.device)
                 or not re.fullmatch("[0-9a-f]{32}", self.seed)
                 or not any(address in subnet for subnet in LOCAL)):
             raise ValueError("Invalid local link")
 
     def encode(self, key):
         body = f"edith-station-v1 {self.device} {self.seed} {self.address} {self.rest}"
+        if self.expires:
+            body = f"edith-station-v2 {self.device} {self.seed} {self.address} {self.rest} {self.expires}"
         return body + " " + mac_hex(key, body.encode())
 
     @classmethod
     def read(cls, path, master):
         record = path.read_text("ascii")
-        _, device, seed, address, rest, _ = record.split()
-        link = cls(device, seed, address, int(rest))
+        fields = record.split()
+        if len(fields) == 7 and fields[0] == "edith-station-v2":
+            _, device, seed, address, rest, expires, _ = fields
+        else:
+            _, device, seed, address, rest, _ = fields
+            expires = "0"
+        link = cls(device, seed, address, int(rest), int(expires))
         key = unit_key(master, device)
         name = "edith-" + mac_hex(key, b"edith-node-v1")[:20]
         if path.name != name + ".wifi" or not hmac.compare_digest(record, link.encode(key)):
@@ -73,7 +85,7 @@ class Link:
         return name, link, key
 
 
-def setup(port, master, folder, ssid, password, ttl, rest):
+def setup(port, master, folder, ssid, password, ttl, rest, *, recover=False):
     device = connected_id(port)
     key = unit_key(master, device)
     name = "edith-" + mac_hex(key, b"edith-node-v1")[:20]
@@ -81,9 +93,12 @@ def setup(port, master, folder, ssid, password, ttl, rest):
     path = folder / (name + ".wifi")
     with usb(port) as wire:
         # Verify on this open handle before sending network credentials.
-        k.verify_wire(wire, key)
+        health = k.verify_wire(wire, key)
+        if recover and (rest or tuple(map(int, health.version.split("."))) < (0, 45, 0)):
+            raise ValueError("Automatic recovery needs active Wi-Fi and firmware 0.45.0 or later")
         seed = exchange(wire, "A SEED", SEED)[0].decode()
-        command = join(key, seed, ssid, password, ttl, rest)
+        command = join(key, seed, ssid, password, ttl, rest, recover=recover)
+        expires = int(time.time()) + ttl if recover else 0
         try:
             exchange(wire, command, b"A JOINING")
             deadline = time.monotonic() + 32
@@ -93,7 +108,7 @@ def setup(port, master, folder, ssid, password, ttl, rest):
                 if address == "OFF":
                     break
                 if address not in ("JOINING", "SLEEP"):
-                    link = Link(device, seed, address, rest)
+                    link = Link(device, seed, address, rest, expires)
                     temp = path.with_suffix("." + secrets.token_hex(8))
                     with os.fdopen(os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as out:
                         out.write(link.encode(key))
@@ -201,6 +216,8 @@ def main():
         p = actions.add_parser(action)
         p.add_argument("--port", action="append", required=True)
         if action == "setup":
+            p.add_argument("--recover", action="store_true",
+                           help="Allow one encrypted restart attempt for a pending question on 0.45+")
             p.add_argument("--ttl", type=int, default=14400, help="Session lifetime in seconds")
             p.add_argument("--rest", type=int, default=0, help="Radio off after each reply, 15 to 120 seconds")
     p = actions.add_parser("watch")
@@ -217,10 +234,13 @@ def main():
         if len(master) < 32 or folder.is_relative_to(Path(__file__).resolve().parents[1]):
             raise ValueError("Use a private directory and venue key")
         if args.action == "setup":
+            if args.recover and args.rest:
+                parser.error("--recover requires active Wi-Fi without --rest")
             ssid = os.environ["EDITH_WIFI_SSID"].encode()
             password = os.environ["EDITH_WIFI_PASSPHRASE"].encode()
             for port in args.port:
-                name, _, _ = setup(port, master, folder, ssid, password, args.ttl, args.rest)
+                name, _, _ = setup(port, master, folder, ssid, password, args.ttl, args.rest,
+                                   recover=args.recover)
                 print(name, "joined, ready for a wireless check", flush=True)
             return
         if args.action == "off":

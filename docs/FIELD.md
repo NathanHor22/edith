@@ -10,7 +10,7 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | --- | --- | --- |
 | Compact board | One Waveshare ESP32-S3-LCD-1.54 booted from the second slot. Original image recovery, readback, panel sleep and USB wake passed. Both physical keys registered. The IMU reported zero errors in the 30-second smoke test. The app found 8 MiB of PSRAM. | Battery-only runtime, enclosure ergonomics and repeatable recovery on other boards |
 | Touch comparison | Separate ES3C28P target compiled. Host tests exercised touch debounce and panel timeout. | Display, touch, sleep current and wake latency on the actual board |
-| Storage | Two enrolled devices recovered encrypted approvals from internal flash on reboot. The separate host journal survived 576 simulated interruptions over 64 write boundaries. | Power loss during NVS commit, flash rollback, hardware key protection, card write and audio recovery |
+| Storage | Two enrolled devices recovered encrypted approvals from internal flash on reboot. One recovered an encrypted question from microSD after restart. The separate host journal survived 576 simulated interruptions over 64 write boundaries. | Power loss during NVS commit, flash rollback, hardware key protection and repeatable card operation on both units |
 | Discovery | The laptop read rotating aliases. Two physical compact badges authenticated and stopped discovery in both directions. | Repeat with a third bystander, then two pairs. Measure range and power. |
 | Meetings | Two physical badges with simulated button inputs exercised undo, durable BLE confirmation, reboot and signed USB sync against FastAPI. | Wearers comparing codes and pressing keys, unsupervised peer choice, revocation after restart and a policy for the 21-encounter limit |
 | Check-in and contact email | Four synthetic guests, two agreed contacts, one cancelled pair, returns, replay, two consent-filtered CSVs and two messages in isolated Miniflare inboxes | Provisioning contact exchange keys, live provider configuration and retention enforcement |
@@ -45,10 +45,37 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Speech and controls | Ask ten different questions at normal and soft volume. Include names, numbers, acronyms and a brief pause. Compare the actual words and meaning. Reject silence, finish with PLUS, cancel with MINUS, and check the microphone stays off outside a question. | On 0.24.2 both local models got the numbers but missed a final acronym confirmed by the wearer. The 0.24.3 policy retained the end of all 18 simulated quiet endings. The wearer confirmed the ending of one 0.24.3 local transcript. The ten-question trial remains open. |
 | Online speech | Run the [one-badge Agora trial](../voice/AGORA.md) with synthetic audio first. Confirm a complete final transcript, agent shutdown, offline recovery and a single moderation record before a live comparison. | Live Agora STT transcribed a 2.835 s synthetic question exactly, including its final acronym. The run took 8.5 s including startup, replay and shutdown. No agents remained active. The 20 s replay and outage tests ran offline. One wearer trial had no settled Agora caption and used the local fallback. A quiet 11.875 s synthetic clip returned zero updates before the replay level change and three final sentences with it. On 0.26.0 the same 16.02 s wearer clip reached both engines without a USB retry. Agora returned a final transcript in 19.39 s and local Whisper took 5.50 s. The transcripts differed on the opening and one phrase. A wider accuracy trial remains open. |
 | Reliable handoff | Complete a 20-second clip with one lost block. Confirm a single matching receipt, no submission for corrupt audio and no duplicate after a lost reply. | The physical USB probe verified 640,044 bytes, including a separate run with one dropped chunk and just one block retry. End-to-end acknowledgement and corruption cases also have host coverage. |
-| Storage and restart | On an expendable card, restart after **On card** and recover the correct clip and submission ID. | Encrypted host recovery passed. An earlier physical card probe timed out. The test journal stays separate. |
+| Storage and restart | On an expendable card, restart after **On card** and recover the correct clip and submission ID. | One physical badge recovered the original Opus question once. The second badge timed out during card initialization. The test journal stays separate. |
 | Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Dashboard control and a generated WAV passed on the local Wi-Fi bridge. Test a live retry on hardware. The separate USB-provisioned HTTPS path still needs physical TLS checks. |
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
+
+**Batch 045.** One enrolled compact badge passed signed installation,
+Kube32 trial boot and a 640,044-byte microphone-off transfer in 2.34 seconds.
+The desk deliberately withheld the first audio fetch. After USB disconnect
+and a confirmed restart, the badge rejoined its original address without a
+new check-in or Wi-Fi command. The venue received **one** 41,814-byte Opus
+question with the original session, ID and SHA-256. Verified return cleared
+the assignment and radio. A separate USB test passed reassignment, a lost
+return reply and revocation. The second badge's card initialization timed out
+and it remained on its previous firmware.
+
+Timing needs work. The bridge first saw the queued clip about 22 seconds
+after preparation began. It recognized the recovered question roughly
+77 seconds after boot, estimated from the badge uptime, and confirmed the
+upload about a second later. Wi-Fi signal was weak during this run.
+This was a supervised 240-second session with 120 seconds of upload grace.
+Repeat under normal grace and log association, address acquisition, first
+authenticated poll and SD read separately before drawing latency conclusions.
+
+An encrypted loopback trial connected the compiled badge
+question handlers, simulated NVS and a temporary card directory to the
+pilot. After a simulated reset during a question, the bridge fetched the
+original synthetic WAV during grace, confirmed the matching digest and
+left one question at the venue. A second boot found no pending work.
+Separate tests covered legacy references, a failed write while consuming
+the profile, expired links, one-use credentials, the 90-second radio cap
+and an interrupted recovery followed by desk return.
 
 **Batch 044.** The Windows host ran the firmware's recovery code with mbedTLS,
 temporary files and simulated flash. Test payloads of 46, 50,128 and 640,044

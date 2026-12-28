@@ -11,10 +11,19 @@ typedef struct {
     uint8_t key[32], iv[12], tag[16];
 } recovery_t;
 
+// Optional one-use profile, sealed together with the original reference.
+// No network data goes on the removable card.
+typedef struct {
+    uint32_t remaining_ms;
+    uint8_t ssid[32], password[64];
+    char seed[33];
+} recovery_wifi_t;
+
 bool recovery_open(char owner[33], const uint8_t secret[32], const uint8_t seed[16]);
 bool recovery_healthy(void);
 const recovery_t *recovery_pending(void);
-bool recovery_commit(const recovery_t *record);
+bool recovery_commit(const recovery_t *record, const recovery_wifi_t *wifi);
+bool recovery_claim_wifi(recovery_wifi_t *out);
 bool recovery_forget(void);
 
 // Blocking card operations. Call on the question worker without the UI lock.

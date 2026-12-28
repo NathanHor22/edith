@@ -16,6 +16,7 @@ bool edith_question_checking(void);
 bool edith_question_clear_idle(void);
 // Signed desk return only. Reissuing the same name must preserve a pending clip.
 bool edith_question_return(void);
+void edith_question_suspend_recovery(void);
 edith_question_view_t edith_question_view(void);
 /* Only after drawing the recording indicator and position prompt to the live LCD. */
 void edith_question_visible(uint32_t generation);

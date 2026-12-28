@@ -64,6 +64,51 @@ def test_provisioning_bound_to_seed_and_expiry(tmp_path):
         w.Link.read(path, MASTER)
 
 
+def test_recovery_setup_requires_fresh_proof_and_expiring_profile(tmp_path, monkeypatch):
+    calls = []
+    password = secrets.token_hex(31).encode() + b"x"
+    ssid = b"x" * 32
+    (tmp_path / (NAME + ".token")).write_text(TOKEN)
+    monkeypatch.setattr(w, "connected_id", lambda _: DEVICE)
+    monkeypatch.setattr(w, "usb", lambda _: nullcontext("test"))
+    monkeypatch.setattr(w.time, "sleep", lambda _: None)
+    monkeypatch.setattr(w.time, "time", lambda: 1000.9)
+    version = "0.44.0"
+    monkeypatch.setattr(k, "verify_wire", lambda *_: k.Health(version, 5, 0, 0, 1, True))
+
+    def exchange(wire, line, expected):
+        calls.append(line.split()[1])
+        if line == "A SEED":
+            return (SEED.encode(),)
+        if line == "A NET":
+            return (LINK.address.encode(),)
+        assert line.startswith("A AUTO ") and len(line) < 288
+        args, tag = line[7:].rsplit(" ", 1)
+        assert mac_hex(KEY, f"edith-wifi-auto-v1\n{SEED}\n{args}".encode()) == tag
+        assert not w.join(KEY, SEED, ssid, password, 600, 0).endswith(tag)
+
+    monkeypatch.setattr(w, "exchange", exchange)
+    args = "port", MASTER, tmp_path, ssid, password, 600
+    with pytest.raises(ValueError):
+        w.setup(*args, 0, recover=True)
+    version = "0.45.0"
+    with pytest.raises(ValueError):
+        w.setup(*args, 30, recover=True)
+    assert not calls
+    link = w.Link(DEVICE, SEED, LINK.address, 0, 1600)
+    assert w.setup(*args, 0, recover=True) == (NAME, link, KEY)
+    assert calls == ["SEED", "AUTO", "NET"]
+    path = tmp_path / (NAME + ".wifi")
+    assert w.Link.read(path, MASTER) == (NAME, link, KEY)
+    profile = path.read_text()
+    assert ssid.hex() not in profile and password.hex() not in profile
+    for changed in (profile.replace(" 1600 ", " 1700 "),
+                    profile.replace("v2 ", "v1 ").replace(" 1600 ", " ")):
+        path.write_text(changed)
+        with pytest.raises(ValueError):
+            w.Link.read(path, MASTER)
+
+
 @pytest.mark.parametrize("ttl,rest", [(59, 0), (86401, 0), (900, 14), (900, 121)])
 def test_reject_bad_timing(ttl, rest):
     with pytest.raises(ValueError):

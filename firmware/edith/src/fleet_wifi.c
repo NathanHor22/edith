@@ -3,12 +3,14 @@
 #include "qa_link.h"
 
 #ifndef EDITH_ENROLLED
+void fleet_snapshot(recovery_wifi_t *out) { *out = (recovery_wifi_t){0}; }
 void fleet_pause(void) {}
 void fleet_tick(uint32_t now, bool busy, uint32_t assignment_ms) {
     (void)now; (void)busy; (void)assignment_ms;
 }
 #else
 #include "assignment.h"
+#include "edith_question.h"
 #include "fleet_policy.h"
 #include "power.h"
 #include "venue_protocol.h"
@@ -40,6 +42,7 @@ static struct {
     int64_t poll;
     uint32_t initial_view;
     bool armed_once;
+    char recovery_seed[33];
     uint8_t request[32], response[32], last[8];
     uint8_t voice_in[32], voice_out[32];
 } session;
@@ -107,10 +110,46 @@ void fleet_pause(void) {
 }
 
 void fleet_clear(void) {
+    if (session.policy.recovery_until) edith_question_suspend_recovery();
     fleet_pause();
     venue_erase(&session, sizeof session);
     venue_erase(challenge, sizeof challenge);
     until = 0;
+}
+
+// Main loop only, when an authenticated Q&A offer is accepted. The normal
+// JOIN command and health-only rest sessions never authorize persistence.
+void fleet_snapshot(recovery_wifi_t *out) {
+    venue_erase(out, sizeof *out);
+    if (!session.recovery_seed[0] || session.policy.recovery_until || session.policy.rest) return;
+    memcpy(out->ssid, session.wifi.sta.ssid, sizeof out->ssid);
+    memcpy(out->password, session.wifi.sta.password, sizeof out->password);
+    memcpy(out->seed, session.recovery_seed, sizeof out->seed);
+}
+
+static bool voice_keys(const char *seed, uint8_t in[32], uint8_t out[32]) {
+    char message[64];
+    int n = snprintf(message, sizeof message, "edith-voice-in-v1\n%s", seed);
+    bool ok = sign(root, message, n, in);
+    n = snprintf(message, sizeof message, "edith-voice-out-v1\n%s", seed);
+    ok = ok && sign(root, message, n, out);
+    venue_erase(message, sizeof message);
+    return ok;
+}
+
+void fleet_resume_pending(void) {
+    recovery_wifi_t saved;
+    if (!assignment_voice() || session.policy.expires || !recovery_claim_wifi(&saved)) return;
+    // Restore only the request/response keys for the original Q&A bridge.
+    // No name display, health counters, update keys or new recording grant.
+    if (voice_keys(saved.seed, session.voice_in, session.voice_out)) {
+        session.wifi.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+        session.wifi.sta.pmf_cfg.capable = true;
+        memcpy(session.wifi.sta.ssid, saved.ssid, sizeof saved.ssid);
+        memcpy(session.wifi.sta.password, saved.password, sizeof saved.password);
+        fleet_recover(&session.policy, esp_timer_get_time(), saved.remaining_ms);
+    } else fleet_clear();
+    venue_erase(&saved, sizeof saved);
 }
 
 static bool start_station(void) {
@@ -154,6 +193,7 @@ static bool listen_station(void) {
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) session.wifi.sta.channel = ap.primary;
     snprintf(address, sizeof address, IPSTR, IP2STR(&info.ip));
+    if (session.policy.recovery_until) return true; // no health or update socket after restart
     struct sockaddr_in local = {.sin_family = AF_INET, .sin_port = htons(PORT),
                                 .sin_addr.s_addr = info.ip.addr};
     fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -214,7 +254,8 @@ void fleet_tick(uint32_t now, bool busy, uint32_t assignment_ms) {
     }
     fleet_policy_t *p = &session.policy;
     if (!p->expires) return;
-    if (t >= p->expires) {
+    if (p->recovery_until ? fleet_recovery_done(p, t, recovery_pending() != NULL, qa_draining())
+                          : t >= p->expires) {
         fleet_clear();
         return;
     }
@@ -230,18 +271,24 @@ void fleet_tick(uint32_t now, bool busy, uint32_t assignment_ms) {
         if (t >= p->nap) fleet_pause();
         return;
     } else if (!(atomic_load(&events) & LOST) && t < p->deadline) {
-        if (fd < 0) {
+        if (!address[0]) {
             if (!(atomic_load(&events) & ONLINE)) return;
             if (listen_station()) {
                 fleet_joined(p, esp_timer_get_time());
                 return;
             }
         } else {
+            if (p->recovery_until) {
+                if (qa_tick(address, assignment_voice(), (uint64_t)p->expires / 1000,
+                            session.voice_in, session.voice_out, true))
+                    fleet_answered(p, esp_timer_get_time());
+                return;
+            }
             if (!p->rest && !update_locked()) {
                 uint64_t end = (uint64_t)p->expires / 1000;
                 uint64_t returned = (uint64_t)t / 1000 + assignment_ms;
                 if (qa_tick(address, assignment_ms ? assignment_voice() : NULL,
-                            returned < end ? returned : end, session.voice_in, session.voice_out))
+                            returned < end ? returned : end, session.voice_in, session.voice_out, false))
                     fleet_answered(p, esp_timer_get_time());
             }
             if (t < session.poll) return;
@@ -252,14 +299,14 @@ void fleet_tick(uint32_t now, bool busy, uint32_t assignment_ms) {
     }
     // Loss, failed association or a silent controller. Release Wi-Fi during
     // exponential backoff. Only a verified poll resets the failure count.
-    if (fd < 0) session.wifi.sta.channel = 0;
+    if (!address[0]) session.wifi.sta.channel = 0;
     fleet_pause();
     fleet_retry(p, esp_timer_get_time(), esp_random());
 }
 
 // Trusted USB only. The boot seed and counter survive session cleanup.
 // A failed provision consumes the challenge but preserves the previous link.
-static bool configure(const char *args) {
+static bool configure(const char *args, bool resume) {
     const char *end = strrchr(args, ' ');
     if (!end || end - args < 29 || end - args > 201 || strlen(end + 1) != 64 ||
         strspn(args, "0123456789") != 5 || args[5] != ' ' ||
@@ -267,14 +314,14 @@ static bool configure(const char *args) {
     const char *sep = strchr(args + 10, ' ');
     unsigned ttl, rest;
     if (!sep || sep >= end || sscanf(args, "%5u %3u", &ttl, &rest) != 2 ||
-        ttl < 60 || ttl > 86400 || (rest && (rest < 15 || rest > 120))) return false;
+        ttl < 60 || ttl > 86400 || (rest && (resume || rest < 15 || rest > 120))) return false;
     uint8_t raw[32], request[32], response[32], voice_in[32], voice_out[32];
     char message[256], tag[65];
     wifi_config_t wifi = {0};
     wifi.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
     wifi.sta.pmf_cfg.capable = true;
-    int n = snprintf(message, sizeof message, "edith-wifi-v1\n%s\n%.*s",
-                     challenge, (int)(end - args), args);
+    int n = snprintf(message, sizeof message, "%s\n%s\n%.*s",
+                     resume ? "edith-wifi-auto-v1" : "edith-wifi-v1", challenge, (int)(end - args), args);
     bool ok = n > 0 && (size_t)n < sizeof message && sign(root, message, n, raw);
     venue_erase(message, sizeof message);
     if (ok) {
@@ -287,12 +334,13 @@ static bool configure(const char *args) {
     ok = ok && sign(root, message, n, request);
     n = snprintf(message, sizeof message, "edith-reply-v1\n%s", challenge);
     ok = ok && sign(root, message, n, response);
-    n = snprintf(message, sizeof message, "edith-voice-in-v1\n%s", challenge);
-    ok = ok && sign(root, message, n, voice_in);
-    n = snprintf(message, sizeof message, "edith-voice-out-v1\n%s", challenge);
-    ok = ok && sign(root, message, n, voice_out);
+    ok = ok && voice_keys(challenge, voice_in, voice_out);
     if (ok) {
+        char seed[33];
+        memcpy(seed, challenge, sizeof seed);
         fleet_clear();
+        if (resume) memcpy(session.recovery_seed, seed, sizeof seed);
+        venue_erase(seed, sizeof seed);
         session.wifi = wifi;
         session.initial_view = power_view_ms();
         fleet_begin(&session.policy, esp_timer_get_time(), ttl, rest);
@@ -340,13 +388,13 @@ bool fleet_command(const char *line, bool empty) {
         } else puts("A ERR");
         venue_erase(data, sizeof data);
         venue_erase(digest, sizeof digest);
-    } else if (!strncmp(line, "A JOIN ", 7)) {
-        bool ok = until > esp_timer_get_time() && configure(line + 7);
+    } else if (!strncmp(line, "A JOIN ", 7) || !strncmp(line, "A AUTO ", 7)) {
+        bool ok = until > esp_timer_get_time() && configure(line + 7, line[2] == 'A');
         until = 0;
         venue_erase(challenge, sizeof challenge);
         puts(ok ? "A JOINING" : "A ERR");
     } else if (!strcmp(line, "A NET")) {
-        if (fd >= 0) printf("A NET %s\n", address);
+        if (address[0]) printf("A NET %s\n", address);
         else if (!session.policy.expires) puts("A NET OFF");
         else puts(initialized ? "A NET JOINING" : "A NET SLEEP");
     } else if (!strcmp(line, "A REJOIN") && fd >= 0) {

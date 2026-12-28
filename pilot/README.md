@@ -111,17 +111,26 @@ Kube32 can monitor health independently. It does not transport questions.
 
 ## Recovering a question
 
-Use the updated pilot and bridge with enrolled firmware 0.44.0. **On card**
+Use the updated pilot and bridge with enrolled firmware 0.44.0 or later. **On card**
 means one pending wireless question has a verified encrypted copy. **RAM only**
 means leave the badge on and restore connectivity before upload grace ends.
 The regular USB and provisioned HTTPS trials still use volatile audio.
 
+For automatic recovery on 0.45.0 or later, reserve the badge's DHCP
+address, use a dedicated event network and opt in at [wireless setup](#wireless-health).
+Keep the original room bridge running. The laptop initiates transfers.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.wireless --state PRIVATE_FOLDER setup --port PORT_A --recover
+```
+
 1. After a restart, keep the original card with its badge. The screen can
-   show **Question pending**. At the [desk](#enrolled-badges), inspect and
-   issue the **same active assignment** again. The name and Wi-Fi profile
-   are volatile. Repeat [wireless setup](#wireless-health) after issue,
-   then restart `pilot.questions` for the original room and event. A short
-   grace period may end before these steps finish.
+   show **Question pending**. With `--recover`, a badge with a verified
+   checkpoint can rejoin once for up to 90 seconds. This never extends
+   the venue deadline. Without a trusted clock the badge can briefly
+   associate after expiry, but the bridge enforces the signed profile
+   lifetime and assignment expiry. Recovered badges cannot record again
+   or resume normal health reporting until reissued.
 2. The bridge checks for an existing receipt using the assignment credential.
    A match confirms the question even if the card is absent or grace has
    ended. Otherwise an active room must match the original session. The
@@ -135,6 +144,12 @@ The regular USB and provisioned HTTPS trials still use volatile audio.
 4. Resolve pending clips before verified return. A signed return discards any
    remaining recovery reference even with the card removed. Once the internal
    reference is gone, inserting an old card cannot restart a transfer.
+
+If automatic recovery is unavailable, the IP changes or the badge resets
+again, inspect and issue the **same active assignment** at the [desk](#enrolled-badges).
+Repeat wireless setup and restart `pilot.questions` for the original
+room. Upload grace can end during this procedure. Check for a receipt
+before asking the wearer to submit again.
 
 ## Venue monitor
 
@@ -278,9 +293,11 @@ uv --project pilot run --locked --extra card python -m pilot.wireless --state PR
 
 3. Clear the network variables from the shell. The signed `.wifi` files
    contain a pseudonymous device ID, address, session challenge and rest
-   interval. Keep these files private. Neither a network password nor a
-   Kube32 token goes into the profile. The badge keeps Wi-Fi settings in
-   RAM. A USB power change that reboots the badge requires fresh setup.
+   interval. A recovery profile adds the original expiry. Keep these files
+   private. Neither a network password nor a Kube32 token goes into the
+   desk profile. By default Wi-Fi settings live only in badge RAM.
+   `--recover` allows encrypted internal storage of the Wi-Fi credentials
+   with a pending question and cannot be combined with `--rest`.
 4. Run the monitor. It needs no open serial port. Add `--once` for one
    round of live checks, or `--api-port` for a different controller port.
    Setup verifies association. This step verifies actual reachability.
@@ -300,7 +317,7 @@ each Lease. In rest mode it reports `BadgeResting`, requests a Lease of
 station sleeps. Missed replies never renew a Lease. Bluetooth and Q&A
 take priority and can temporarily cause Unknown status. A longer outage
 can add up to 65 seconds of retry delay before the next association.
-Changing DHCP addresses or restarting the badge requires setup again.
+Changing DHCP addresses or restarting the badge requires fresh health setup.
 The monitor only reports health. [Signed updates](UPDATES.md) have a
 separate staff command for returned, empty badges.
 

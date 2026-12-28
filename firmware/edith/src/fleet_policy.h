@@ -5,7 +5,7 @@
 // One provision lasts at most 24 hours. Use monotonic microseconds for
 // deadlines and accumulated station time, including init and teardown.
 typedef struct {
-    int64_t begin, expires, wake, deadline, nap, started, active;
+    int64_t begin, expires, wake, deadline, nap, started, active, recovery_until;
     uint32_t attempts, faults, join_ms;
     unsigned rest, backoff;
     bool running, expected_poll;
@@ -13,6 +13,17 @@ typedef struct {
 
 static inline void fleet_begin(fleet_policy_t *p, int64_t t, unsigned ttl, unsigned rest) {
     *p = (fleet_policy_t){.begin = t, .expires = t + (int64_t)ttl * 1000000, .rest = rest};
+}
+
+// The desk checks wall time. This second, independent cap limits radio use
+// even when the desk or the original access point has disappeared.
+static inline void fleet_recover(fleet_policy_t *p, int64_t t, uint32_t remaining_ms) {
+    *p = (fleet_policy_t){.begin = t, .expires = t + (int64_t)remaining_ms * 1000,
+                          .recovery_until = t + 90000000};
+}
+
+static inline bool fleet_recovery_done(const fleet_policy_t *p, int64_t t, bool pending, bool draining) {
+    return t >= p->expires || t >= p->recovery_until || (!pending && !draining);
 }
 
 static inline void fleet_start(fleet_policy_t *p, int64_t t) {

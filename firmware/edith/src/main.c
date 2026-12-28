@@ -357,9 +357,9 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B44 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B45 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
-    ESP_LOGI(TAG, "offline. Bluetooth on demand only. Audio off");
+    ESP_LOGI(TAG, "Bluetooth on demand only. Audio off");
 
     assignment_init();
     power_init();
@@ -387,6 +387,9 @@ void app_main(void) {
     if (!audio_ok)
         ESP_LOGW(TAG, "Q&A unavailable, identity and discovery remain enabled");
     update_init(audio_ok && venue_ok && imu_ok && power_scaling());
+#ifdef EDITH_ENROLLED
+    if (audio_ok && !update_locked()) fleet_resume_pending();
+#endif
     // Driverless USB Serial/JTAG reads never wait: in the default blocking mode, read() fetches one
     // byte from the FIFO or returns at once. O_NONBLOCK would skip that fetch and read nothing.
     fcntl(STDIN_FILENO, F_SETFL, 0);

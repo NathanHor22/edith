@@ -101,6 +101,35 @@ def test_encrypted_radio_framing_and_freshness(monkeypatch):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("wifi_end,assignment_end", [(1200, 3000), (3000, 1200)])
+def test_expired_restart_link_never_sends_a_command(monkeypatch, wifi_end, assignment_end):
+    from types import SimpleNamespace
+    now = [1199]
+    monkeypatch.setattr(q, "time", SimpleNamespace(time=lambda: now[0]))
+    link = Link("ed33-" + "1"*24, secrets.token_hex(16), "10.1.0.9", 0, wifi_end)
+    radio = q.Radio(link, secrets.token_hex(16), secrets.token_bytes(32), assignment_end)
+    calls = []
+
+    class Connection:
+        async def readexactly(self, size):
+            now[0] = 1200
+            return secrets.token_bytes(size)
+
+        def close(self):
+            calls.append("closed")
+
+    async def connect(*_):
+        calls.append("connected")
+        return Connection(), Connection()
+
+    monkeypatch.setattr(q.asyncio, "open_connection", connect)
+    with pytest.raises(q.LinkExpired):
+        asyncio.run(radio.request("POLL"))
+    with pytest.raises(q.LinkExpired):
+        asyncio.run(radio.request("POLL"))
+    assert calls == ["connected", "closed"]
+
+
 def test_selected_radio_only_and_active_voice_presence(rig, tmp_path, monkeypatch):
     client, admin, clock = rig
     clock[0] = time.time() - 1

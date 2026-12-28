@@ -203,9 +203,11 @@ before closing can finish within the upload grace period. The [USB bench](../fir
 and [provisioned HTTPS](../firmware/edith/venue_link/) paths remain available.
 Firmware 0.44 can commit one encrypted wireless question to microSD and
 pin its assignment in internal flash. Without a verified commit, power loss
-still loses the clip. After a restart, the [desk](../pilot/README.md#recovering-a-question)
-restores the same assignment and Wi-Fi, checks the receipt first and allows
-only the original session's remaining upload time. Each retry reuses the same
+still loses the clip. With 0.45 and `--recover`, the [desk](../pilot/README.md#recovering-a-question)
+can reconcile automatically after one restart. The badge consumes the saved
+network profile before association. The bridge verifies the assignment and
+checks the original receipt first. Only the original session's remaining
+upload time applies. Each retry reuses the same
 payload and ID. The pilot validates compressed audio in its local process pool.
 The [host rehearsal](FIELD.md) covers 500 transfers with the firmware codec.
 Measure encoding time, receipt latency and battery use on real badges before

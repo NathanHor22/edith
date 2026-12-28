@@ -6,9 +6,35 @@ ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch. The badge st
 **Ready**. After check-in a lift or wake key displays the guest's name. The backlight
 and panel sleep six seconds after the last wake.
 
-Wi-Fi, Bluetooth, the microphone and the speaker start off. A two-second PLUS press or USB
+The microphone, speaker and Bluetooth start off. Wi-Fi stays off unless a
+pending question has a one-use recovery profile. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The identity card works
 without PSRAM. On the test badge, the Q&A image detected 8 MiB.
+
+## Batch 045 · One automatic reconnect
+
+Use [wireless setup](../../pilot/README.md#recovering-a-question) with
+`--recover` for an enrolled Q&A badge. The trusted desk sends `A AUTO` with
+a distinct signing label. Normal `A JOIN` stays RAM-only. A verified
+wireless recording can include the SSID, passphrase, voice session seed
+and the remaining upload time in the **encrypted internal reference**.
+The removable file still contains only encrypted audio.
+
+On boot, a healthy badge checks the assignment, rewrites that reference
+without the network fields and verifies the committed result **before**
+starting Wi-Fi. A failed write prevents connection. An interrupted or
+second restart can require a desk retry. The shorter record remains
+compatible with the 0.44 recovery procedure.
+
+The radio has up to 90 seconds, further bounded by the upload time left
+at capture. Repeated polls and association retries cannot renew it. A
+cold boot has no trusted wall clock, so a stale badge can briefly associate.
+The desk checks absolute link and assignment expiry. The server verifies
+the current credential, session, room and receipt before allowing a retry.
+The badge limits traffic to the saved question. An `OPEN` offer is a poll,
+and there is no name restoration, microphone activation, health listener
+or OTA listener. A completed reply drains before Wi-Fi shuts down.
+Expiry of the radio budget alone leaves the question available for the desk.
 
 ## Batch 044 · Pending wireless question
 
@@ -514,7 +540,9 @@ These follow the Waveshare schematic. The LCD pins are the ones confirmed on the
 | microSD CLK, CMD, D0, D1, D2, D3 (SDMMC 4-bit) | 16, 15, 17, 18, 13, 14 |
 
 The microSD pins come from Waveshare's ESP32-S3-LCD-1.54 documentation and its SD example
-(`SD_MMC.setPins(16, 15, 17, 18, 13, 14)`). They are not yet confirmed on this board.
+(`SD_MMC.setPins(16, 15, 17, 18, 13, 14)`). One compact badge successfully
+wrote and recovered a question with this mapping. The second timed out
+during card initialization. See [field results](../../docs/FIELD.md).
 
 GPIO45 and GPIO46 are strapping pins. The board wires them to the LCD, and the firmware drives them
 only after boot. The USB pins are untouched.
