@@ -167,6 +167,7 @@ def main():
     capture.add_argument("--seconds", type=int, choices=range(10, 3601), metavar="SECONDS", default=300)
     capture.add_argument("--once", action="store_true", help="Exit after the first saved note")
     actions.add_parser("show", help="Display this active assignment's notes on a private terminal")
+    actions.add_parser("brief", help="Group the wearer's private next steps by guest")
     actions.add_parser("clear", help="Delete only this assignment's local notes")
     args = parser.parse_args()
     try:
@@ -182,8 +183,9 @@ def main():
         with closing(db.connect(str(venue))) as conn:
             book = Notebook(conn, notes, master, os.environ["EDITH_OPERATOR_TOKEN"],
                             args.event, args.assignment)
-            if args.command == "show":
-                print(json.dumps(book.preview(), ensure_ascii=False, indent=2))
+            if args.command in ("show", "brief"):
+                report = book.preview() if args.command == "show" else book.brief()
+                print(json.dumps(report, ensure_ascii=False, indent=2))
             elif args.command == "clear":
                 book.clear()
                 print("Assignment notes cleared.")

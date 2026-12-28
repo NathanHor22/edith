@@ -117,6 +117,7 @@ The Q&A worker, Agora, cloud export and contact emails do not receive notes.
 
 ```powershell
 uv --project pilot run --locked --extra trial python -m pilot.notes @badge show
+uv --project pilot run --locked --extra trial python -m pilot.notes @badge brief
 uv --project pilot run --locked --extra trial python -m pilot.notes @badge clear
 ```
 
@@ -129,6 +130,15 @@ commitment or follow-up. Rules quote the original clause and a single
 recognised day expression. They never infer a calendar date, send a
 message or create a task. The original text stays available even when
 there is no match. These hints are generated locally at preview time.
+
+Batch 082's `brief` groups reminders under each revalidated guest. It
+lists personal commitments first, removes duplicate action lines and
+keeps unresolved notes separate. Context quotes can include a stated
+need or offer. The wearer's own registration can supply related topics
+through exact phrases in comma-separated offers and needs. A suggested
+question appears separately when context has no explicit next step.
+These are local rules over the transcript. Review the original via
+`show` for nuance. No model service, email or contact exchange is invoked.
 
 ### Offline note queue
 

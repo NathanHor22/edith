@@ -13,7 +13,7 @@ from edith_venue import db
 from edith_venue.deps import require_operator
 from edith_venue.receipts import all_encounters
 from edith_venue.security import canonical_json
-from pilot.note_summary import highlights
+from pilot.note_summary import business_brief, highlights
 
 
 @dataclass(frozen=True, repr=False)
@@ -104,8 +104,10 @@ def resolve(text, people):
                      r"jumpa(?: dengan)?|(?:sembang|berbual|borak|bercakap) dengan|"
                      r"berkenalan dengan|kenal|bertemu(?: dengan)?)\b")
     mentions = cue.split(line)
-    if (len(mentions) > 2 or re.search(r"\b(?:not|never|bukan|tak|tidak|maybe|mungkin)\b|不是|或者", line)
-            or re.search(r"[?？]", text)):
+    # Uncertainty about a later action need not negate a clear introduction.
+    opening = re.split(r"[.!。！]", text, maxsplit=1)[0]
+    if (len(mentions) > 2 or re.search(r"\b(?:not|never|bukan|tak|tidak)\b|不是|或者", line)
+            or re.search(r"\b(?:maybe|mungkin|perhaps)\b|[?？]|可能", opening, re.I)):
         return None
     subject = spoken_name(mentions[-1].strip())
     first, _, rest = subject.partition(" ")
@@ -164,7 +166,7 @@ class Notebook:
     def active(self):
         require_operator(self.event, "Bearer " + self.operator, self.conn)
         row = self.conn.execute("""
-            SELECT a.device_id, a.registrant_id, a.credential_expires_at, r.networking_opt_in
+            SELECT a.device_id, a.registrant_id, a.credential_expires_at, r.networking_opt_in, r.profile_json
             FROM assignments a JOIN events e USING(event_id)
             JOIN registrants r USING(event_id,registrant_id)
             JOIN devices d ON d.device_id=a.device_id AND d.current_assignment_id=a.assignment_id
@@ -220,25 +222,33 @@ class Notebook:
             self.conn.execute("INSERT INTO notebook.notes VALUES(?,?,?,?)",
                               (self.event, self.assignment, clip, sealed))
 
-    def preview(self):
+    def _entries(self, owner):
         # Recheck current eligibility. A changed directory cannot silently
         # attach somebody else or turn an unresolved note into a contact.
+        people = self.directory(owner)
+        for row in self.conn.execute(
+                "SELECT clip,sealed FROM notebook.notes WHERE event=? AND owner=? ORDER BY rowid",
+                (self.event, self.assignment)):
+            note = self._open(row["clip"], row["sealed"])
+            person = resolve(note["text"], people)
+            item = {"text": note["text"]}
+            details = highlights(note["text"])
+            if details:
+                item["highlights"] = details
+            if not person or person.key != note["peer"]:
+                person = None
+            else:
+                item.update(name=person.name, company=person.company)
+            yield person, item
+
+    def preview(self):
         with db.transaction(self.conn):
-            people = self.directory(self.active())
-            result = []
-            for row in self.conn.execute(
-                    "SELECT clip,sealed FROM notebook.notes WHERE event=? AND owner=? ORDER BY rowid",
-                    (self.event, self.assignment)):
-                note = self._open(row["clip"], row["sealed"])
-                person = resolve(note["text"], people)
-                item = {"text": note["text"]}
-                details = highlights(note["text"])
-                if details:
-                    item["highlights"] = details
-                if person and person.key == note["peer"]:
-                    item.update(name=person.name, company=person.company)
-                result.append(item)
-            return result
+            return [note for _, note in self._entries(self.active())]
+
+    def brief(self):
+        with db.transaction(self.conn):
+            owner = self.active()
+            return business_brief(self._entries(owner), json.loads(owner["profile_json"]))
 
     def clear(self):
         with db.transaction(self.conn):
