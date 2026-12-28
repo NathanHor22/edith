@@ -45,6 +45,68 @@ def test_idle_worker_does_not_need_the_venue_writer_lock(tmp_path):
             assert not work_one(worker, lambda _: pytest.fail("no job expected"))
 
 
+def test_one_idle_reader_wakes_and_drains_without_redis(tmp_path, monkeypatch):
+    from edith_voice import worker
+
+    with closing(VoiceStore(tmp_path / "idle.db")) as store:
+        stop, wake = Event(), Event()
+        polls = []
+        claim = worker._claim
+
+        def check(*args):
+            polls.append(1)
+            assert len(polls) <= 3
+            return claim(*args)
+
+        def on_idle(timeout):
+            assert timeout == 0.05
+            if len(polls) == 1:
+                seed(store)
+            else:
+                assert stop.wait(3)
+
+        def decode(audio):
+            stop.set()
+            return audio.decode()
+
+        monkeypatch.setattr(worker, "_claim", check)
+        monkeypatch.setattr(wake, "wait", on_idle)
+        run_pool(store, decode, workers=30, stop=stop, wake=wake)
+        assert 2 <= len(polls) <= 3
+        with store.transaction() as db:
+            assert db.execute("SELECT state FROM questions").fetchone()[0] == "review"
+
+
+def test_pool_only_claims_free_slots_and_finishes_inflight_on_stop(tmp_path):
+    with closing(VoiceStore(tmp_path / "pool.db")) as store:
+        seed(store, 5)
+        stop, full, release = Event(), Event(), Event()
+        calls, lock = [], Lock()
+
+        def decode(audio):
+            with lock:
+                calls.append(audio)
+                if len(calls) == 2:
+                    full.set()
+            assert release.wait(5)
+            return audio.decode()
+
+        with ThreadPoolExecutor(1) as executor:
+            pool = executor.submit(run_pool, store, decode, workers=2, stop=stop)
+            try:
+                assert full.wait(3)
+                with store.transaction() as db:
+                    attempts = db.execute("SELECT attempts FROM questions ORDER BY received")
+                    assert [r[0] for r in attempts] == [1, 1, 0, 0, 0]
+            finally:
+                stop.set()
+                release.set()
+            pool.result(timeout=3)
+        assert sorted(calls) == [b"clip-0", b"clip-1"]
+        with store.transaction() as db:
+            assert dict(db.execute("SELECT state,count(*) FROM questions GROUP BY state")) == {"review": 2, "queued": 3}
+
+
 def test_pool_handles_same_question_ids_without_duplicate_work(tmp_path):
     with closing(VoiceStore(tmp_path / "local.db")) as store:
         seed(store, 500)

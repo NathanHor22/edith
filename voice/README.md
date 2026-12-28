@@ -79,6 +79,12 @@ wording only for the current job. A worker clears it on completion, failure
 or reclaim. A stalled worker's preview disappears at lease expiry and the
 next claim or purge clears the stored field. The projector never receives it.
 
+One worker checks the queue when the room is quiet. During a burst it
+assigns questions to the available transcription slots, oldest first.
+The optional [load meter](bench/LATENCY.md#processor-load-and-energy)
+reports system CPU use, GPU use, temperature and estimated card energy
+for a simulated Windows venue with an NVIDIA card.
+
 The browser reads a streaming HTTP response using the Authorization header.
 Disable proxy response buffering and caching for the live endpoint. The server
 checks its local journal about every 80 ms while a view is connected. It sends

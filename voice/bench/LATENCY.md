@@ -221,3 +221,56 @@ All runs used synthetic speech and local inference. No Redis or hosted
 transcription was needed. The default worker still waits for the
 completed reading. Keep the new option off for any event where a speaker
 could mistake provisional words for an approved question.
+
+## Processor load and energy
+
+Batch 050 uses a single queue reader. It starts a transcription only when
+a slot is free, still checking for work if a Redis notification is lost.
+With 30 slots and no questions, a five-second check counted 720 database
+polls before and 81 after. That is about 89% fewer empty reads. This
+measures queue traffic. The change in whole-machine energy at idle is unknown.
+
+To repeat the load test on Windows, use the [same settings and synthetic
+files](#early-private-drafts) and select the physical card by its
+`nvidia-smi` index. Run from the repository root after stopping any other
+worker using the GPU.
+
+```powershell
+uv --directory voice run --locked --all-extras python bench/burst.py @reader --clips C:/fixtures/long --simultaneous --private --count 500 --measure-gpu 0
+```
+
+The optional meter reads Windows processor time and samples NVIDIA once
+per second from the start of the worker pool through the last reviewable
+draft. It excludes fixture generation and model loading. CPU and GPU
+figures include the whole machine, including clients, dashboards and other
+applications. Utilization is the fraction of time busy. Peaks may miss
+shorter spikes. The energy estimate integrates adjacent card readings in
+watts over the measured seconds and divides by 3600. It excludes the rest
+of the PC and says nothing about badge battery life.
+
+With 500 simultaneous questions on a Ryzen 5 3600 and RTX 3060, the meter
+collected 186 readings over 186.91 seconds. CPU averaged 78.58%, GPU
+85.25%, and both had samples at 100%. GPU power averaged 128.18 W and
+peaked at 143 W. Estimated card energy was 6.655 Wh. Separate temperature
+checks saw up to 86°C and NVIDIA reported software thermal slowdown
+during the run. The meter now includes a temperature peak in its report.
+
+All 500 receipts arrived by 11.669 s. The private speaker view showed
+its first completed draft at 2.253 s, 153 completed drafts within a minute,
+half by 95.480 s and all 500 by 187.024 s. The immediate one-minute goal
+for all questions remains open. The final check matched every draft to its
+receipt and confirmed all 500 simulated clients online. The projector
+remained clear.
+
+For comparison, we ran 100 questions on the same machine before and after
+the queue change. The old version took 35.06 s with mean CPU 62%, GPU 84%
+and GPU power 125 W. The new version took 36.80 s with 73%, 83% and 126 W.
+An experimental setting with 48 jobs at once used more GPU memory without
+a clear gain. The worker limit remains 32. We kept both speech models and
+their recognition settings unchanged. Each timing is one run on a shared
+PC. These runs do not establish lower power under load or an improvement
+in throughput attributable to the queue change.
+
+Use the meter to compare repeated trials on the same machine. Check for
+thermal slowdown and allow the machine to return to its starting condition
+between runs. Use a wall meter to measure the full computer.

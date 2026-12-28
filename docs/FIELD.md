@@ -50,6 +50,14 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
 
+**Batch 050.** In the [processor load trial](../voice/bench/LATENCY.md#processor-load-and-energy),
+one queue reader reduced idle database checks from 720 to 81 over five
+seconds with 30 worker slots. With 500 simultaneous simulated submissions,
+the private speaker screen showed 153 completed drafts within a minute.
+All 500 appeared by 187.02 seconds. The graphics card slowed down under
+sustained heat. Check cooling and whole-system power during a rehearsal
+before planning repeated bursts.
+
 **Batch 049.** In the [local transcription trial](../voice/bench/LATENCY.md#early-private-drafts)
 the speaker saw the first provisional question after 1.99 seconds in a
 500-client burst. Within a minute 160 were visible, including 149 completed

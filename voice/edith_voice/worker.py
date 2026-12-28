@@ -2,7 +2,7 @@ import io
 import os
 import secrets
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 from threading import Event
 
@@ -82,6 +82,14 @@ def local_model(path, *, device, workers, batch_size, rojak_path=None, device_in
 
 def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, max_attempts=3):
     """Claim from one shard or use the oldest eligible job across all shards."""
+    job = _claim(store, shard, work_timeout=work_timeout, max_attempts=max_attempts)
+    if job is None:
+        return False
+    _finish(store, job, transcribe, hosted)
+    return True
+
+
+def _claim(store, shard, *, work_timeout=180, max_attempts=3):
     if shard is not None and shard not in range(SHARDS):
         raise ValueError("shard must be between 0 and 4")
     # Never take the venue's single SQLite writer lock just to poll an
@@ -91,7 +99,7 @@ def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, ma
                               AND (state='queued' OR (state='working' AND work_until<=?))
                               LIMIT 1""", (shard, shard, store.clock())).fetchone()
         if ready is None:
-            return False
+            return None
     with store.transaction(write=True) as db:
         now = store.clock()
         db.execute("""UPDATE questions SET state='failed',work_token=NULL,work_until=NULL,preview=NULL
@@ -105,7 +113,7 @@ def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, ma
             ORDER BY q.received,q.session,q.device,q.id LIMIT 1
             """, (shard, shard, now)).fetchone()
         if item is None:
-            return False
+            return None
         # Fetch only the winning BLOB, never sort hundreds of audio payloads.
         audio = db.execute("SELECT audio FROM questions WHERE rowid=?", (item["job"],)).fetchone()[0]
         key = (item["session"], item["device"], item["id"])
@@ -113,6 +121,11 @@ def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, ma
         db.execute("""UPDATE questions SET state='working',work_token=?,work_until=?,preview=NULL,
                       attempts=attempts+1 WHERE session=? AND device=? AND id=?""",
                    (token, now + work_timeout, *key))
+    return item, audio, key, token, max_attempts
+
+
+def _finish(store, job, transcribe, hosted):
+    item, audio, key, token, max_attempts = job
 
     def preview(text):
         try:
@@ -148,37 +161,37 @@ def work_one(store, transcribe, shard=None, *, hosted=None, work_timeout=180, ma
         db.execute("""UPDATE questions SET state=?,transcript=?,alternative=?,work_token=NULL,work_until=NULL,preview=NULL
                       WHERE session=? AND device=? AND id=? AND work_token=?""",
                    (state, transcript, alternative, *key, token))
-    return True
 
 
 def run_pool(store, local, *, hosted=None, workers=1, shard=None, stop=None, wake=None):
-    """Bound simultaneous decodes independently of the 25 upload permits."""
+    """One queue reader keeps a bounded set of independent decodes in flight."""
     stop = stop or Event()
     wake = wake or Event()
-
-    def drain(index):
-        while not stop.is_set():
-            if not work_one(store, local, shard, hosted=hosted):
-                # Stagger polls to reduce idle latency even without Redis.
-                wake.wait(0.05 if index < 2 else 0.25)
-                wake.clear()
-
-    def guarded(index):
+    pending = set()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         try:
-            drain(index)
+            while not stop.is_set():
+                if pending:
+                    # Do not start a lease on a job that would sit behind a full pool.
+                    done, pending = wait(pending, timeout=0.25 if len(pending) == workers else 0,
+                                         return_when=FIRST_COMPLETED)
+                    for task in done:
+                        task.result()
+                    if len(pending) == workers or stop.is_set():
+                        continue
+                job = _claim(store, shard)
+                if job is None:
+                    # A single timed poll covers both quiet rooms and lost Redis notifications.
+                    wake.wait(0.05)
+                    wake.clear()
+                    continue
+                pending.add(pool.submit(_finish, store, job, local, hosted))
+        except KeyboardInterrupt:
+            pass
         finally:
             stop.set()
             wake.set()
-
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        tasks = [pool.submit(guarded, index) for index in range(workers)]
-        try:
-            while not stop.wait(0.5):
-                pass
-        except KeyboardInterrupt:
-            stop.set()
-            wake.set()
-        for task in tasks:
+        for task in pending:
             task.result()
 
 

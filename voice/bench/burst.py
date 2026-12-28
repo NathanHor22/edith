@@ -322,7 +322,7 @@ def fleet(*args):
 
 
 def live_test(url, staff, badges, clips, store, model, workers, at_close, last_second, screen=None, spread=None,
-              private=False):
+              private=False, measure_gpu=None):
     ctx = multiprocessing.get_context("spawn")
     start, completed = ctx.Event(), ctx.Event()
     process = ctx.Process(target=fleet, args=(url, staff, badges, clips, store.lease_limit, start, completed,
@@ -331,7 +331,9 @@ def live_test(url, staff, badges, clips, store, model, workers, at_close, last_s
     try:
         if not start.wait(140 if at_close or spread is not None else 60):
             raise TimeoutError("fleet did not connect")
-        drain(store, model, len(clips), workers, cancel=lambda: not process.is_alive())
+        from load_meter import measure
+        with measure(measure_gpu) if measure_gpu is not None else nullcontext():
+            drain(store, model, len(clips), workers, cancel=lambda: not process.is_alive())
     finally:
         completed.set()
         process.join(45)
@@ -345,6 +347,8 @@ def main():
     model_arguments(parser)
     parser.add_argument("--count", type=int, default=500)
     parser.add_argument("--online", type=int, help="total connected badges, including silent listeners")
+    parser.add_argument("--measure-gpu", type=int, metavar="INDEX",
+                        help="measure system CPU and physical NVIDIA card load during a Windows burst")
     parser.add_argument("--wav", action="store_true", help="send the original PCM WAV as the badge does")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--redis", action="store_true", help="test temporary keys via EDITH_REDIS_URL")
@@ -357,6 +361,8 @@ def main():
     timing.add_argument("--at-close", action="store_true", help="submit all at window close, 45s grace")
     timing.add_argument("--last-second", action="store_true", help="start 20s clips 0.1s before close, 45s grace")
     args = parser.parse_args()
+    if args.measure_gpu is not None and (not args.simultaneous or args.measure_gpu < 0):
+        parser.error("--measure-gpu needs --simultaneous and a nonnegative nvidia-smi index")
     if args.spread is not None and (not args.dashboard or not 0 <= args.spread <= 480):
         parser.error("--spread needs --dashboard and a duration between 0 and 480 seconds")
     if args.online is not None and (not args.simultaneous or not args.count <= args.online <= 500):
@@ -389,7 +395,7 @@ def main():
                     with closing(VoiceStore(path)) as worker:
                         live_test(url, staff, badges, clips, worker, model, args.workers,
                                   args.at_close or args.last_second, args.last_second, screen, args.spread,
-                                  private=args.private)
+                                  private=args.private, measure_gpu=args.measure_gpu)
                     return
                 asyncio.run(upload(url, staff, badges, clips, store.lease_limit))
         # Deliberately restart the service before draining the persisted backlog.
