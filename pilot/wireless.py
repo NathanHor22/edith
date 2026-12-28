@@ -1,0 +1,215 @@
+"""Provision over a trusted cable, then monitor enrolled Edith badges over Wi-Fi."""
+import argparse
+from dataclasses import dataclass
+import hmac
+import ipaddress
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import time
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+import httpx
+
+from edith_venue.security import mac_hex, unit_key
+from pilot import kube32 as k
+from pilot.enroll import connected_id
+from pilot.name_card import exchange, usb
+
+PORT = 39338
+SEED = re.compile(rb"A SEED ([a-f0-9]{32})")
+NETWORK = re.compile(rb"A NET (OFF|JOINING|SLEEP|[0-9.]{7,15})")
+LOCAL = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
+
+
+def options(ttl, rest):
+    if not 60 <= ttl <= 86400 or (rest and not 15 <= rest <= 120):
+        raise ValueError("Invalid lifetime or rest interval")
+
+
+def join(key, seed, ssid, password, ttl, rest):
+    options(ttl, rest)
+    if not 1 <= len(ssid) <= 32 or not 8 <= len(password) <= 63 or b"\0" in ssid + password:
+        raise ValueError("Check network settings")
+    args = f"{ttl:05} {rest:03} {ssid.hex()} {password.hex()}"
+    tag = mac_hex(key, f"edith-wifi-v1\n{seed}\n{args}".encode())
+    return f"A JOIN {args} {tag}"
+
+
+@dataclass(frozen=True)
+class Link:
+    device: str
+    seed: str
+    address: str
+    rest: int
+
+    def __post_init__(self):
+        options(60, self.rest)
+        address = ipaddress.IPv4Address(self.address)
+        if (not re.fullmatch(r"ed33-[0-9a-f]{24}", self.device)
+                or not re.fullmatch("[0-9a-f]{32}", self.seed)
+                or not any(address in subnet for subnet in LOCAL)):
+            raise ValueError("Invalid local link")
+
+    def encode(self, key):
+        body = f"edith-station-v1 {self.device} {self.seed} {self.address} {self.rest}"
+        return body + " " + mac_hex(key, body.encode())
+
+    @classmethod
+    def read(cls, path, master):
+        record = path.read_text("ascii")
+        _, device, seed, address, rest, _ = record.split()
+        link = cls(device, seed, address, int(rest))
+        key = unit_key(master, device)
+        name = "edith-" + mac_hex(key, b"edith-node-v1")[:20]
+        if path.name != name + ".wifi" or not hmac.compare_digest(record, link.encode(key)):
+            raise ValueError("Unverified link")
+        return name, link, key
+
+
+def setup(port, master, folder, ssid, password, ttl, rest):
+    device = connected_id(port)
+    key = unit_key(master, device)
+    name = "edith-" + mac_hex(key, b"edith-node-v1")[:20]
+    k.validate_token((folder / (name + ".token")).read_text().strip(), name)
+    path = folder / (name + ".wifi")
+    with usb(port) as wire:
+        # Verify on this open handle before sending network credentials.
+        k.verify_wire(wire, key)
+        seed = exchange(wire, "A SEED", SEED)[0].decode()
+        command = join(key, seed, ssid, password, ttl, rest)
+        try:
+            exchange(wire, command, b"A JOINING")
+            deadline = time.monotonic() + 32
+            while time.monotonic() < deadline:
+                time.sleep(.4)
+                address = exchange(wire, "A NET", NETWORK)[0].decode()
+                if address == "OFF":
+                    break
+                if address not in ("JOINING", "SLEEP"):
+                    link = Link(device, seed, address, rest)
+                    temp = path.with_suffix("." + secrets.token_hex(8))
+                    with os.fdopen(os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as out:
+                        out.write(link.encode(key))
+                    temp.replace(path)
+                    return name, link, key
+            raise TimeoutError("No address")
+        except BaseException:
+            exchange(wire, "A OFF", b"A OFF")
+            path.unlink(missing_ok=True)
+            raise
+
+
+def derived(key, label, seed):
+    return hmac.digest(key, f"edith-{label}-v1\n{seed}".encode(), "sha256")
+
+
+def request(key, seed):
+    # Increasing across normal monitor restarts. The badge retains its high
+    # water mark through disconnects and discards the session on reboot.
+    nonce = time.time_ns().to_bytes(8, "big") + secrets.token_bytes(8)
+    prefix = b"E38?" + nonce
+    return prefix + hmac.digest(derived(key, "poll", seed), prefix, "sha256")
+
+
+def unpack(key, seed, packet, response):
+    try:
+        body = AESGCM(derived(key, "reply", seed)).decrypt(packet[4:16], response, packet)
+    except InvalidTag:
+        raise ValueError("Unverified Wi-Fi reply") from None
+    match = k.REPLY.fullmatch(body)
+    if not match:
+        raise ValueError("Invalid report")
+    return k.verified_health(key, packet[4:20].hex(), *match.groups())
+
+
+def poll(link, key):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect((link.address, PORT))
+        sock.settimeout(1.4)
+        packet = request(key, link.seed)
+        sock.send(packet)
+        return unpack(key, link.seed, packet, sock.recv(273))
+
+
+class WirelessWorker(k.Worker):
+    next_poll = 0.0
+
+    def report(self, link, key):
+        health = poll(link, key)
+        self.next_poll = time.monotonic() + link.rest
+        self.publish(health, rest=link.rest)
+        return health
+
+    def tick(self, link, key):
+        if time.monotonic() < self.next_poll:
+            return "scheduled Wi-Fi rest"
+        try:
+            health = self.report(link, key)
+            return health.summary if health.storage else "storage unavailable"
+        except (ValueError, KeyError, TypeError, OSError):
+            return "unverified or unavailable"
+        except httpx.HTTPError:
+            self.uid = None
+            return "controller unavailable or access refused"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state", required=True, type=Path, help="Private Kube32 credential folder")
+    actions = parser.add_subparsers(dest="action", required=True)
+    for action in ("setup", "off"):
+        p = actions.add_parser(action)
+        p.add_argument("--port", action="append", required=True)
+        if action == "setup":
+            p.add_argument("--ttl", type=int, default=14400, help="Session lifetime in seconds")
+            p.add_argument("--rest", type=int, default=0, help="Radio off after each reply, 15 to 120 seconds")
+    p = actions.add_parser("watch")
+    p.add_argument("--api-port", type=int, default=6443)
+    p.add_argument("--ca", type=Path, required=True)
+    p.add_argument("--once", action="store_true")
+    args = parser.parse_args()
+    try:
+        master = bytes.fromhex(os.environ["EDITH_VENUE_SECRET"])
+        folder = args.state.resolve()
+        if len(master) < 32 or folder.is_relative_to(Path(__file__).resolve().parents[1]):
+            raise ValueError("Use a private directory and venue key")
+        if args.action == "setup":
+            ssid = os.environ["EDITH_WIFI_SSID"].encode()
+            password = os.environ["EDITH_WIFI_PASSPHRASE"].encode()
+            for port in args.port:
+                name, _, _ = setup(port, master, folder, ssid, password, args.ttl, args.rest)
+                print(name, "joined, ready for a wireless check", flush=True)
+            return
+        if args.action == "off":
+            for port in args.port:
+                name, key = k.identity(port, master)
+                with usb(port) as wire:
+                    k.verify_wire(wire, key)
+                    exchange(wire, "A OFF", b"A OFF")
+                (folder / (name + ".wifi")).unlink(missing_ok=True)
+                print(name, "Wi-Fi cleared", flush=True)
+            return
+        links = [Link.read(path, master) for path in sorted(folder.glob("edith-*.wifi"))]
+        if not links:
+            raise ValueError("No wireless links")
+        with k.client_for(args.api_port, args.ca) as client:
+            workers = [(WirelessWorker(client, name, (folder / (name + ".token")).read_text().strip()), link, key)
+                       for name, link, key in links]
+            if args.once:
+                for worker, link, key in workers:
+                    health = worker.report(link, key)
+                    print(worker.name, health.summary if health.storage else "storage unavailable")
+            else:
+                k.watch(workers)
+    except KeyboardInterrupt:
+        return
+    except (ValueError, OSError, KeyError, TypeError, httpx.HTTPError):
+        parser.exit(1, "Check badge setup, Wi-Fi, enrollment and local controller.\n")
+
+
+if __name__ == "__main__":
+    main()

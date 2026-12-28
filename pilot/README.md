@@ -48,7 +48,7 @@ bytes. Local transcription is a separate [voice worker](../voice/README.md#local
 
 ## Enrolled badges
 
-Use the current 0.37.0 enrolled firmware with this desk. Return older badges using
+Use the current 0.38.0 enrolled firmware with this desk. Return older badges using
 their matching desk version before upgrading. Keep the board, cable and
 laptop under staff control. The desk verifies the signed guest record and renders the
 name. The badge verifies the venue's permission to show those pixels. Staff still
@@ -106,6 +106,58 @@ using a temporary database.
 
 ```powershell
 uv --project pilot run --locked --extra card python -m pytest -q -s pilot/tests/test_physical_badge.py
+```
+
+## Wireless health
+
+Batch 038 reuses the two Kube32 enrollments above. Keep the controller
+on loopback and use its existing CA and private state directory. Stop
+the USB monitor first. Use the venue key without a controller administrator
+token. Never run both monitors against the same Node.
+
+1. Connect the badges to the desk after issuing the guests' cards. Supply
+   `EDITH_WIFI_SSID` and `EDITH_WIFI_PASSPHRASE` privately to the setup
+   process. Use a 2.4 GHz WPA2-Personal network with a private IPv4
+   address and a passphrase of 8–63 bytes. The laptop must be able to
+   send unicast UDP to port 39338 on each badge and receive replies.
+   Check client isolation. Reserve each DHCP address for the event.
+2. Run setup on trusted USB. Keep serial logging off. The default session
+   lasts four hours. Use `--ttl` for 60–86400 seconds. For slower sampling
+   during breaks, add `--rest 30` to turn the station off for 30 seconds
+   after each answer. The supported rest range is 15–120 seconds.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.wireless --state PRIVATE_FOLDER setup --port PORT_A --port PORT_B
+```
+
+3. Clear the network variables from the shell. The signed `.wifi` files
+   contain a pseudonymous device ID, address, session challenge and rest
+   interval. Keep these files private. Neither a network password nor a
+   Kube32 token goes into the profile. The badge keeps Wi-Fi settings in
+   RAM. A USB power change that reboots the badge requires fresh setup.
+4. Run the monitor. It needs no open serial port. Add `--once` for one
+   round of live checks, or `--api-port` for a different controller port.
+   Setup verifies association. This step verifies actual reachability.
+
+```powershell
+uv --project pilot run --locked python -m pilot.wireless --state PRIVATE_FOLDER watch --ca CA_PEM
+```
+
+The bridge verifies fresh encrypted replies independently before renewing
+each Lease. In rest mode it reports `BadgeResting`, requests a Lease of
+15 seconds plus the rest interval and skips scheduled polls while the
+station sleeps. Missed replies never renew a Lease. Bluetooth and Q&A
+take priority and can temporarily cause Unknown status. A longer outage
+can add up to 65 seconds of retry delay before the next association.
+Changing DHCP addresses or restarting the badge requires setup again.
+This is a two-badge health pilot. Firmware rollout is disabled.
+
+5. Stop the monitor and clear the sessions and local profiles. Setup
+   runs per badge. If one fails, clear any already set up before retrying.
+   Check-in, return, expiry and reboot also clear the badge side.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.wireless --state PRIVATE_FOLDER off --port PORT_A --port PORT_B
 ```
 
 ## Bluetooth trial

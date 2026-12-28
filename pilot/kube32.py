@@ -50,6 +50,10 @@ class Health:
 def sample(port, key):
     nonce = secrets.token_hex(16)
     body, proof = exchange(port, "A HEALTH " + nonce, REPLY)
+    return verified_health(key, nonce, body, proof)
+
+
+def verified_health(key, nonce, body, proof):
     fields = body.decode("ascii").split()
     if fields[1] != nonce or not hmac.compare_digest(proof.decode("ascii"), mac_hex(key, body)):
         raise ValueError("Unverified badge sample")
@@ -67,14 +71,18 @@ def identity(port, master):
 def read_badge(port, key):
     connected_id(port)  # A reused port must still be a native S3 before writing.
     with usb(port) as wire:
-        try:
-            return sample(wire, key)
-        except TimeoutError:
-            # Native USB occasionally loses the first frame after reset.
-            # Only retry this read. The new sample uses a fresh challenge.
-            wire.write(b"\n")
-            wire.reset_input_buffer()
-            return sample(wire, key)
+        return verify_wire(wire, key)
+
+
+def verify_wire(wire, key):
+    try:
+        return sample(wire, key)
+    except TimeoutError:
+        # Native USB occasionally loses the first frame after reset.
+        # Only retry this read. The new sample uses a fresh challenge.
+        wire.write(b"\n")
+        wire.reset_input_buffer()
+        return sample(wire, key)
 
 
 def registration_certificate():
@@ -140,7 +148,7 @@ class Worker:
         self.uid = None
         self.certificate = registration_certificate()
 
-    def publish(self, health):
+    def publish(self, health, *, rest=0):
         path = f"{NODES}/{self.name}"
         current = self.client.get(path, headers=self.auth).raise_for_status().json()
         uid = verify_node(current, self.name)
@@ -154,6 +162,8 @@ class Worker:
                      "reason": "BadgeReporting" if health.storage else "StorageUnavailable",
                      "lastHeartbeatTime": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
                      "message": health.summary}
+        if rest and health.storage:
+            condition.update(reason="BadgeResting", message=f"{health.summary} Wi-Fi rest {rest}s")
         status = {"conditions": [condition], "capacity": {"pods": "0"}, "allocatable": {"pods": "0"}}
         patch = self.client.patch(path, json={"metadata": meta, "status": status}, headers={**self.auth, **PATCH})
         patch.raise_for_status()
@@ -162,7 +172,7 @@ class Worker:
         self.uid = uid
         lease = {"apiVersion": "coordination.k8s.io/v1", "kind": "Lease",
                  "metadata": {"namespace": "kube-node-lease", "name": self.name},
-                 "spec": {"holderIdentity": self.name, "leaseDurationSeconds": LEASE}}
+                 "spec": {"holderIdentity": self.name, "leaseDurationSeconds": LEASE + rest}}
         response = self.client.put(f"{LEASES}/{self.name}", json=lease, headers=self.auth)
         if response.status_code == 404:
             response = self.client.post(LEASES, json=lease, headers=self.auth)
@@ -181,7 +191,7 @@ class Worker:
 
 
 def watch(workers):
-    # One missing USB device or timed-out controller request must not stall
+    # One missing badge or timed-out controller request must not stall
     # another node's heartbeat. Never queue missed intervals for catch-up.
     stop = Event()
 

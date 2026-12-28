@@ -16,7 +16,7 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Check-in and contact email | Four synthetic guests, two agreed contacts, one cancelled pair, returns, replay, two consent-filtered CSVs and two messages in isolated Miniflare inboxes | Provisioning contact exchange keys, live provider configuration and retention enforcement |
 | Matching | Offline ranking ran with 500 synthetic attendees. OpenAI and ticketing adapters used fixtures. | Human usefulness, event-specific strategy review, opt-in provider checks and delivery to each badge |
 | Q&A | On compact firmware 0.24.2 one spoken question reached the local FastAPI test venue over USB with zero block retries. The badge confirmed receipt. Two local Faster-Whisper models transcribed the same recording. Separately the C client recovered a lost response in simulation. Repeated moderator approval produced one dashboard entry. | Transcript fidelity, end-to-end venue Wi-Fi with real TLS, on-device Opus and persistent clips, noisy-room accuracy |
-| Fleet | Two USB-connected badges reported independently through the Kube32 host control plane. Lease expiry, rejoin and controller restart passed. | Wireless reporting, deliberate sleep, battery-side current and signed OTA rollback on a canary |
+| Fleet | Two badges reported to the local Kube32 bridge over Wi-Fi. Forced disconnect, independent rejoin, timed radio rest and offline Bluetooth passed. USB tests also covered Lease expiry and controller restart. | Physical AP outage, address changes, repeated wake cycles, battery-side current and signed OTA rollback on a canary |
 | Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use and Kube32 at scale |
 
 ## One badge first
@@ -49,6 +49,26 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Session control still uses USB. The provisioned HTTPS path needs real association, TLS and reconnection tests. |
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
+
+**Batch 038.** Both enrolled 0.38.0 applications passed flash readback,
+check-in and return. A [wireless session](../pilot/README.md#wireless-health)
+on a shared 2.4 GHz network delivered encrypted health to the real host
+control plane with both serial handles closed. Both badges ignored a wrong
+key and a replay while answering fresh requests. The laptop and badges
+had to be on the same reachable network. Receiving a DHCP address alone
+did not prove connectivity.
+
+We forced a station disconnect over USB on each badge in turn. The
+next verified Kube32 report arrived in 6.0 and 5.9 seconds respectively,
+including polling delays. The other badge answered during each outage.
+One 15-second radio rest produced a 30-second Lease. That Node remained
+Ready and reported again after 19.9 seconds. These are single bench
+observations. They do not predict recovery time at a crowded venue.
+
+With an absent access point, both badges alternated between retries
+and sleep, authenticated each other over Bluetooth and stopped the
+station at session expiry. The bench used USB power throughout. It
+did not measure current, battery life or 500 physical devices.
 
 **Batch 037.** Both compact boards passed firmware readback and reported
 health over USB to the [local bridge](../pilot/README.md#kube32-health-monitor).

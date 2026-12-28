@@ -55,8 +55,8 @@ flowchart TB
     V <-->|Local Wi-Fi for sessions and sync| B[Badge A]
     V <-->|Local Wi-Fi for sessions and sync| P[Badge B]
     B <-->|Authenticated BLE, no Wi-Fi needed| P
-    B -. signed USB health .-> H[Edith desk bridge]
-    P -. signed USB health .-> H
+    B -. signed health over Wi-Fi or USB .-> H[Edith desk bridge]
+    P -. signed health over Wi-Fi or USB .-> H
     H -->|Worker credentials, Nodes and Leases over HTTPS| K[Kube32 on venue laptop]
 ```
 
@@ -294,16 +294,18 @@ All mutating requests carry an operation ID. Reusing an ID with different conten
 | Kube32 lost | Badge firmware and local venue services continue. Management resumes on reconnect |
 | Lost device | Revoke assignment, reconcile surviving signed evidence and hold unresolved contacts for staff review |
 
-**Fleet status at Batch 037.** The [live bridge](../pilot/README.md#kube32-health-monitor)
+**Fleet status at Batch 038.** The [live bridge](../pilot/README.md#kube32-health-monitor)
 represents each enrolled badge as a separate cordoned Kube32 worker. It authenticates
-a fresh USB report before updating that Node and renewing its 15-second Lease.
+a fresh USB or [wireless report](../pilot/README.md#wireless-health) before updating
+that Node. The five-second poll uses a 15-second Lease in active mode. The optional
+radio rest interval extends that Lease. Fleet health cannot establish Q&A availability.
 The badge runs Edith. The laptop runs the Kube32 host control plane and the bridge.
 No pods, firmware rollout or device commands are enabled. The [offline tools](../fleet/README.md)
 still inspect saved evidence. The meeting queue, BLE decisions, USB return and venue
 reconciliation are independent of the controller. The desk still selects each pair.
 
-Next validate wireless transport and deliberate sleep, then measure RAM, wake time
-and battery impact against a build without the worker.
+Next measure RAM, wake time and battery-side current across a full event against
+a build without the worker. Check DHCP reservations and client isolation at the venue.
 Only then add signed, board-specific OTA with two slots and rollback. Always select a board type
 and an explicit cohort. At one device per 30-second readiness check, 500 checks alone take 4 h 10 min.
 Pre-stage updates. Freeze deployments during live sessions. Consider ESP-NOW for short emergency

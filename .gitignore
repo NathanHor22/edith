@@ -11,4 +11,5 @@ private/
 edith_unit.h
 *.dpapi
 *.token
+*.wifi
 key.der

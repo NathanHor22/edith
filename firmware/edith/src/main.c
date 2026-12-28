@@ -4,6 +4,7 @@
 // Serial 'j' and 't' probe and exercise the microSD test journal (store.c).
 #include "card.h"
 #include "assignment.h"
+#include "fleet_wifi.h"
 #include "power.h"
 #include "edith_question.h"
 #include "radio.h"
@@ -234,8 +235,11 @@ static void usb_input(int c, uint32_t now) {
             if (used < sizeof line && (line[0] == 'I' || line[0] == 'A' || !radio_active())) {
                 line[used] = 0;
                 if (line[0] == 'I' || line[0] == 'A') name_command(line, now);
-                else if (line[0] == 'V') venue_live_usb_line(line, used, stdout);
-                else edith_question_usb_line(line);
+                else {
+                    fleet_pause();
+                    if (line[0] == 'V') venue_live_usb_line(line, used, stdout);
+                    else edith_question_usb_line(line);
+                }
             }
             venue_erase(line, sizeof line);
             used = 0;
@@ -351,7 +355,7 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B37 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B38 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "offline. Bluetooth on demand only. Audio off");
 
@@ -430,6 +434,7 @@ void app_main(void) {
         }
         wake_update(&wake, now);
         edith_question_view_t next = edith_question_view();
+        fleet_tick(now, radio_active() || next.state != EDITH_QUESTION_IDLE || edith_question_checking());
         bool verified = radio_verified();
         meet_view_t prompt = radio_meeting();
         bool transition = meeting.state != prompt.state;

@@ -1,4 +1,5 @@
 #include "radio.h"
+#include "fleet_wifi.h"
 #include "peer_link.h"
 #include "../pair/edith_pair.h"
 #include <stdatomic.h>
@@ -292,6 +293,7 @@ bool radio_clear_idle(void) {
 
 void radio_find(uint32_t now) {
     if (radio_active()) return;
+    fleet_pause();
     memset(peers, 0, sizeof peers);
     stopping=false;
     atomic_store(&ready, false);

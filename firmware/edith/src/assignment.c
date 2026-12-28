@@ -1,5 +1,6 @@
 // One trusted desk, one challenge, one operation.
 #include "assignment.h"
+#include "fleet_wifi.h"
 #include "outbox.h"
 #include "power.h"
 #include "esp_app_desc.h"
@@ -90,16 +91,16 @@ void assignment_init(void) {
     esp_fill_random(seed, sizeof seed);
     bootloader_random_disable();
     enrolled = true;
+    fleet_init(unit_key, boot.seed);
     ready = outbox_open(owner, unit_key, seed);
     venue_erase(seed, sizeof seed);
 }
 
 // Read-only worker status. Never consume a handoff challenge, access a
 // receipt, start a radio or wake the screen. The desk verifies a fresh nonce.
-void assignment_health(const char *challenge, uint32_t now) {
+bool assignment_report(const char *challenge, uint32_t now, char output[256]) {
     if (!enrolled || strlen(challenge) != 32 || strspn(challenge, "0123456789abcdef") != 32) {
-        puts("A LOCKED");
-        return;
+        return false;
     }
     int mv, charging;
     power_snapshot(now, &mv, &charging);
@@ -109,10 +110,16 @@ void assignment_health(const char *challenge, uint32_t now) {
                      (uint32_t)(esp_timer_get_time() / 1000000), mv, charging,
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                      (int)(ready && outbox_healthy()));
-    if (n > 0 && (size_t)n < sizeof record && mac(record, tag))
-        printf("A HEALTH %s %s\n", record, tag);
-    else puts("A ERR");
+    bool ok = n > 0 && (size_t)n < sizeof record && mac(record, tag);
+    if (ok) snprintf(output, 256, "A HEALTH %s %s", record, tag);
     venue_erase(tag, sizeof tag);
+    return ok;
+}
+
+void assignment_health(const char *challenge, uint32_t now) {
+    char output[256];
+    puts(assignment_report(challenge, now, output) ? output : "A LOCKED");
+    venue_erase(output, sizeof output);
 }
 
 bool assignment_has_records(void) {
@@ -153,6 +160,7 @@ static bool identify(const char *args, name_card_t *card) {
 }
 
 static bool clear_idle(void) {
+    fleet_clear();
     venue_erase(&candidate, sizeof candidate);
     return radio_clear_idle() && edith_question_clear_idle() && venue_live_clear_idle();
 }
@@ -323,6 +331,7 @@ void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void
         puts("A LOCKED");
         return;
     }
+    if (fleet_command(line)) return;
     if (!strncmp(line, "A HELLO ", 8)) {
         close_challenge(card);
         if (identify(line + 8, card)) return;

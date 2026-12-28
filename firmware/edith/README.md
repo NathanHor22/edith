@@ -12,6 +12,31 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 038 · Wireless health
+
+After check-in an enrolled badge can accept a temporary
+[Wi-Fi session](../../pilot/README.md#wireless-health). The trusted USB desk
+verifies the board and requests a one-use challenge with `A SEED`. The
+signed `A JOIN` binds that challenge to the network, lifetime and rest
+interval. USB carries the passphrase, so use a trusted desk with serial
+logging off. `A NET` reports the current DHCP address or station state.
+`A OFF` forgets the session. `A REJOIN` forces a disconnect for bench tests.
+None of these commands is available over the air.
+
+Only a valid poll on UDP 39338 elicits an encrypted health response.
+A per-session key authenticates the request. A separate key protects
+the response with AES-256-GCM and binds it to the full request. The
+increasing request counter survives sleep and retries. Power loss
+invalidates the session. Re-run setup after a reset or a desk clock
+rollback. The unprovisioned board never starts a fleet radio.
+
+The station uses modem sleep while connected. Optional rest stops
+and deinitializes the radio after a reply. The badge releases Wi-Fi
+before Bluetooth discovery or a Q&A transfer. It also stops the
+station on disconnect, a 14-second join timeout or 40 seconds without
+a verified poll. Retries wait 1, 2, 4, 8, 16, 32 and then 64 seconds
+plus up to a second of jitter. A valid poll resets the backoff.
+
 ## Batch 037 · Kube32 health
 
 The [desk bridge](../../pilot/README.md#kube32-health-monitor) requests
