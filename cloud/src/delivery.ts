@@ -100,7 +100,7 @@ export async function consume(env: Env, id: string): Promise<void> {
 
   let state: "sent" | "held" = "held";
   let providerId: string | null = null;
-  if (now - job.first_attempt_at < safeResendWindow) {
+  if (now < job.expires_at && now - job.first_attempt_at < safeResendWindow) {
     if (job.mode === "resend" && !allowResend(env, job.event_id)) {
       throw new Error("Live delivery disabled");
     }
@@ -117,8 +117,14 @@ export async function consume(env: Env, id: string): Promise<void> {
       }), { httpMetadata: { contentType: "application/json; charset=utf-8" } });
       state = "sent";
     } else if (Date.now() - job.first_attempt_at < safeResendWindow) {
-      providerId = await sendResend(env, job, recipient, html, csv);
-      if (providerId) state = "sent";
+      const live = await env.DB.prepare(`
+        SELECT d.id FROM delivery_jobs d JOIN finalisations f USING (event_id, version)
+        WHERE d.id = ? AND d.lease_token = ? AND f.expires_at > ?
+      `).bind(id, token, Date.now()).first<QueueJob>();
+      if (live) {
+        providerId = await sendResend(env, job, recipient, html, csv);
+        if (providerId) state = "sent";
+      }
     }
   }
   await env.DB.prepare(`
@@ -127,17 +133,21 @@ export async function consume(env: Env, id: string): Promise<void> {
   `).bind(state, providerId, id, token).run();
 }
 
-export async function purge(env: Env): Promise<void> {
+export async function purge(env: Env, event?: string, version?: number): Promise<void> {
+  const now = Date.now();
   const { results } = await env.DB.prepare(`
     SELECT d.id FROM delivery_jobs d JOIN finalisations f USING (event_id, version)
     WHERE f.expires_at <= ?1 AND (d.lease_until IS NULL OR d.lease_until <= ?1)
-    ORDER BY f.expires_at LIMIT 100
-  `).bind(Date.now()).all<QueueJob>();
+      AND (?2 IS NULL OR (d.event_id = ?2 AND d.version = ?3))
+    ORDER BY f.expires_at LIMIT ?4
+  `).bind(now, event ?? null, version ?? null, event ? 500 : 100).all<QueueJob>();
   await env.DB.prepare("UPDATE finalisations SET digest = '' WHERE expires_at <= ? AND digest <> ''")
-    .bind(Date.now()).run();
+    .bind(now).run();
   if (!results.length) return;
   await env.PRIVATE_EXPORTS.delete(results.flatMap(({ id }) => [csvKey(id), inboxKey(id)]));
-  await env.DB.batch(results.map(({ id }) => env.DB.prepare(
-    "DELETE FROM delivery_jobs WHERE id = ?",
-  ).bind(id)));
+  for (let start = 0; start < results.length; start += 100) {
+    await env.DB.batch(results.slice(start, start + 100).map(({ id }) => env.DB.prepare(
+      "DELETE FROM delivery_jobs WHERE id = ?",
+    ).bind(id)));
+  }
 }

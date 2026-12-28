@@ -81,6 +81,21 @@ app.get("/v1/events/:event/finalisations/:version", async (c) => {
   return c.json({ ...ledger, states: Object.fromEntries(results.map(({ state, count }) => [state, count])) });
 });
 
+app.delete("/v1/events/:event/finalisations/:version", async (c) => {
+  const event = c.req.param("event");
+  const version = Number(c.req.param("version"));
+  if (!Number.isSafeInteger(version) || version < 1) return c.json({ error: "invalid_version" }, 400);
+  const retired = await c.env.DB.prepare(`
+    UPDATE finalisations SET expires_at = 0, digest = '', ingest = NULL
+    WHERE event_id = ? AND version = ? RETURNING version
+  `).bind(event, version).first();
+  if (!retired) return c.json({ error: "finalisation_missing" }, 404);
+  // Expiry immediately gates claims, inbox reads and replay. Cleanup waits
+  // for active consumer leases before removing their private artifacts.
+  await purge(c.env, event, version);
+  return c.body(null, 204);
+});
+
 app.get("/v1/events/:event/test-inbox/:version/:assignment/:file", async (c) => {
   const { event, assignment, file } = c.req.param();
   const version = Number(c.req.param("version"));

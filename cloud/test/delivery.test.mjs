@@ -137,3 +137,35 @@ test("live delivery requires an explicitly configured event and provider credent
   assert.equal((await finalise(exported)).status, 503);
   assert.equal((await db.prepare("SELECT COUNT(*) n FROM delivery_jobs").first()).n, 0);
 });
+
+test("retiring a version blocks pending jobs, replay and previously rendered inboxes", async (t) => {
+  const { db, mf, finalise, request } = await worker(t);
+  const statusPath = "/v1/events/rehearsal/finalisations/";
+  const retire = (version, authorization = headers) => mf.dispatchFetch(
+    "http://localhost" + statusPath + version, { method: "DELETE", headers: authorization },
+  );
+  const inbox = "/v1/events/rehearsal/test-inbox/1/a/message.json";
+  assert.equal((await finalise(exported)).status, 202);
+  await eventually(async () => (await request(inbox)).status === 200);
+  const pending = { ...exported, version: 2 };
+  const outage = { ...headers, "x-test-queue-failure": "1" };
+  assert.equal((await finalise(pending, outage)).status, 503);
+  const ids = (await db.prepare("SELECT id FROM delivery_jobs").all()).results;
+  assert.equal(ids.length, 4);
+  assert.equal((await retire(1, {})).status, 401);
+  assert.equal((await retire(3)).status, 404);
+  assert.equal((await retire(1)).status, 204);
+  assert.equal((await retire(1)).status, 204);
+  assert.equal((await retire(2)).status, 204);
+  assert.equal((await request(inbox)).status, 404);
+  assert.equal((await request(statusPath + 2)).status, 410);
+  assert.equal((await finalise(exported)).status, 410);
+  assert.equal((await finalise(pending)).status, 410);
+
+  const queue = await mf.getQueueProducer("DELIVERIES");
+  await queue.sendBatch(ids.map(({ id }) => ({ body: { id } })));
+  await (await mf.getWorker()).scheduled();
+  const bucket = await mf.getR2Bucket("PRIVATE_EXPORTS");
+  assert.equal((await bucket.list()).objects.length, 0);
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM delivery_jobs").first()).n, 0);
+});

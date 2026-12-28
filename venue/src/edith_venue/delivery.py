@@ -21,7 +21,7 @@ from typing import Any, Callable, Protocol
 
 from .context import AppContext
 from .db import transaction
-from .export import load_export
+from .export import compute_export, load_export
 
 log = logging.getLogger("edith_venue.delivery")
 
@@ -160,6 +160,7 @@ def run_deliveries(conn: sqlite3.Connection, ctx: AppContext, event_id: str, lim
 
     counts = {"sent": 0, "retrying": 0, "failed": 0}
     exports: dict[int, dict[str, dict[str, Any]]] = {}
+    current = {r["assignment_id"]: r for r in compute_export(conn, event_id, 0)["recipients"]} if jobs else {}
     for job in jobs:
         version = job["version"]
         if version not in exports:
@@ -168,6 +169,8 @@ def run_deliveries(conn: sqlite3.Connection, ctx: AppContext, event_id: str, lim
         message = render_message(event_name, event_id, job["delivery_key"], exports[version][job["assignment_id"]])
         attempts = job["attempts"] + 1
         try:
+            if exports[version][job["assignment_id"]] != current.get(job["assignment_id"]):
+                raise DeliveryError("finalisation_stale", permanent=True)
             ctx.transport.send(message)
             outcome, error = "sent", None
         except DeliveryError as exc:
@@ -202,6 +205,8 @@ def run_cloud_exports(conn: sqlite3.Connection, ctx: AppContext, event_id: str) 
         attempts = job["attempts"] + 1
         payload = load_export(conn, event_id, job["version"])
         try:
+            if payload != compute_export(conn, event_id, job["version"]):
+                raise DeliveryError("finalisation_stale", permanent=True)
             ctx.cloud_sink.put_export(payload, f"{event_id}:v{job['version']}")
             outcome, error = "done", None
         except DeliveryError as exc:

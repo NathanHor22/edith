@@ -58,6 +58,17 @@ A repeated version with the same recipients returns `replay: true`. Recipient or
 versus omitted optional fields preserve replay identity. Contact order determines the order
 delivered. Recipient assignments and destination emails must be unique within a version.
 The venue verifies receipts and filters contacts by consent before finalisation.
+Before sending a queued export it compares the frozen contents with current eligibility,
+receipts and field permissions. If they differ, the job fails with `finalisation_stale`.
+Prepare a new version after reviewing the changes. If a previous handoff may have reached
+the Worker, retire that version there as well.
+
+After a withdrawal changes an export already handed to the Worker, send
+`DELETE /v1/events/{event}/finalisations/{version}` with the operator token.
+Retirement immediately blocks reads, replay and new delivery claims. It removes private
+artifacts and jobs, with active leases left for the scheduled cleanup. Treat a live send
+already submitted to the provider as delivered. Recheck venue consent before creating a
+corrected version.
 
 A replay or the five-minute scheduled sweep dispatches pending jobs and jobs with expired
 consumer leases. Retries use the same private object keys and provider idempotency key.

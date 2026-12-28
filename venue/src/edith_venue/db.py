@@ -154,6 +154,31 @@ MIGRATIONS: list[str] = [
     ALTER TABLE assignments ADD COLUMN return_operation TEXT;
     ALTER TABLE assignments ADD COLUMN return_deadline REAL;
     """,
+    """
+    ALTER TABLE registrants ADD COLUMN email_consent_version INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE registrants ADD COLUMN phone_consent_version INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE registrants ADD COLUMN linkedin_consent_version INTEGER NOT NULL DEFAULT 1;
+
+    UPDATE registrants SET email_consent_version = consent_version,
+        phone_consent_version = consent_version, linkedin_consent_version = consent_version;
+
+    CREATE TRIGGER registrant_contact_revisions
+    AFTER UPDATE OF consent_version ON registrants
+    WHEN OLD.consent_version <> NEW.consent_version
+    BEGIN
+        UPDATE registrants SET
+            email_consent_version = CASE WHEN OLD.contact_email <> NEW.contact_email
+                OR OLD.share_email <> NEW.share_email OR OLD.networking_opt_in <> NEW.networking_opt_in
+                THEN NEW.consent_version ELSE OLD.email_consent_version END,
+            phone_consent_version = CASE WHEN OLD.phone <> NEW.phone
+                OR OLD.share_phone <> NEW.share_phone OR OLD.networking_opt_in <> NEW.networking_opt_in
+                THEN NEW.consent_version ELSE OLD.phone_consent_version END,
+            linkedin_consent_version = CASE WHEN OLD.linkedin <> NEW.linkedin
+                OR OLD.share_linkedin <> NEW.share_linkedin OR OLD.networking_opt_in <> NEW.networking_opt_in
+                THEN NEW.consent_version ELSE OLD.linkedin_consent_version END
+        WHERE event_id = NEW.event_id AND registrant_id = NEW.registrant_id;
+    END;
+    """,
 ]
 
 
@@ -184,7 +209,16 @@ def migrate(conn: sqlite3.Connection) -> int:
 
 
 def _split(script: str) -> list[str]:
-    return [part.strip() for part in script.split(";") if part.strip()]
+    statements = []
+    pending = ""
+    for line in script.splitlines(keepends=True):
+        pending += line
+        if sqlite3.complete_statement(pending):
+            statements.append(pending)
+            pending = ""
+    if pending.strip():
+        raise ValueError("incomplete migration statement")
+    return statements
 
 
 @contextmanager

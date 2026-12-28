@@ -6,7 +6,7 @@ from edith_venue.security import canonical_json
 
 
 def test_public_endpoints(venue):
-    assert venue.client.get("/v1/health").json() == {"status": "ok", "schema_version": 2}
+    assert venue.client.get("/v1/health").json() == {"status": "ok", "schema_version": 3}
     anchor = venue.client.get("/v1/trust-anchor").json()
     assert anchor["algorithm"] == "ed25519" and len(anchor["public_key"]) == 64
 

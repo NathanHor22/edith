@@ -29,13 +29,15 @@ def compute_export(conn: sqlite3.Connection, event_id: str, version: int) -> dic
         for r in conn.execute("SELECT * FROM registrants WHERE event_id = ?", (event_id,))
     }
     owner: dict[str, str] = {}  # assignment_id -> registrant_id
+    consent: dict[str, int] = {}  # assignment_id -> permission revision at issue
     latest: dict[str, str] = {}  # registrant_id -> newest assignment_id
     for a in conn.execute(
-        "SELECT assignment_id, registrant_id FROM assignments WHERE event_id = ?"
+        "SELECT assignment_id, registrant_id, consent_version FROM assignments WHERE event_id = ?"
         " ORDER BY issued_at, rowid",
         (event_id,),
     ):
         owner[a["assignment_id"]] = a["registrant_id"]
+        consent[a["assignment_id"]] = a["consent_version"]
         latest[a["registrant_id"]] = a["assignment_id"]
 
     contacts: dict[str, dict[str, dict[str, str]]] = {}  # recipient -> peer -> contact
@@ -53,7 +55,8 @@ def compute_export(conn: sqlite3.Connection, event_id: str, version: int) -> dic
                 contact["company"] = peer["company"]
             for f in SHARE_FIELDS:
                 value = peer[_VALUE_COLUMN[f]]
-                if f in enc.shares.get(them, set()) and peer[f"share_{f}"] and value:
+                if (f in enc.shares.get(them, set()) and peer[f"share_{f}"] and value
+                        and consent[them] >= peer[f"{f}_consent_version"]):
                     contact[f] = value
 
     recipients = []

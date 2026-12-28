@@ -18,7 +18,7 @@ def test_v1_desk_upgrade_preserves_existing_assignments(settings, make_venue):
         conn.execute("INSERT INTO assignments(assignment_id, event_id, registrant_id, device_id, status,"
                      " consent_version, device_token_hash, issued_at, credential_expires_at)"
                      " VALUES ('assigned','demo','test','badge','active',1,'token',1,1000)")
-    assert make_venue().client.get("/v1/health").json()["schema_version"] == 2
+    assert make_venue().client.get("/v1/health").json()["schema_version"] == 3
     with sqlite3.connect(settings.database_path) as conn:
         assert conn.execute("SELECT assignment_id, status, return_operation, return_deadline FROM assignments"
                             ).fetchone() == ("assigned", "active", None, None)
@@ -36,7 +36,7 @@ def test_restart_preserves_acknowledged_state_and_replays_safely(make_venue, set
     del venue  # laptop power-cycled: a new process opens the same journal
 
     restarted = make_venue()
-    assert restarted.client.get("/v1/health").json()["schema_version"] == 2
+    assert restarted.client.get("/v1/health").json()["schema_version"] == 3
     # Old credentials still work, the first receipt is remembered, the badge simply retries all.
     results = restarted.sync("restart-evt", a, ra, rb)
     assert [r["status"] for r in results] == ["duplicate", "accepted"]
