@@ -7,12 +7,17 @@ static uint8_t wav[EDITH_AUDIO_WAV_CAPACITY + 1];
 static edith_audio_policy_t policy;
 static int16_t stereo[EDITH_AUDIO_FRAME * 2];
 
-static bool feed(int16_t left, int16_t right, unsigned frames)
+static void make_frame(int16_t left, int16_t right)
 {
     for (unsigned i = 0; i < EDITH_AUDIO_FRAME; ++i) {
         stereo[i * 2] = i % 16 < 8 ? left : (int16_t)-left;
         stereo[i * 2 + 1] = i % 16 < 8 ? right : (int16_t)-right;
     }
+}
+
+static bool feed(int16_t left, int16_t right, unsigned frames)
+{
+    make_frame(left, right);
     bool done = false;
     for (unsigned i = 0; i < frames; ++i) {
         assert(!done);
@@ -27,8 +32,56 @@ static uint32_t read_le(unsigned offset)
            ((uint32_t)wav[offset + 2] << 16) | ((uint32_t)wav[offset + 3] << 24);
 }
 
+static void startup(int clipped)
+{
+    edith_audio_policy_init(&policy, wav);
+    for (int i = 0; i < EDITH_AUDIO_SETTLE_FRAMES; ++i) {
+        make_frame(32767, i == clipped ? 32767 : (int16_t)(1300 + i));
+        edith_audio_policy_settle(&policy, stereo);
+    }
+    assert(!policy.active && !policy.written && !policy.elapsed && !policy.voiced);
+    assert(!policy.max_power[0] && !policy.max_power[1]);
+}
+
+static void test_startup(void)
+{
+    startup(-1);
+    assert(feed(0, 0, 200));
+    assert(!policy.active && edith_audio_policy_finish(&policy).weak);
+    startup(-1);
+    assert(!feed(0, 1500, 5));
+    assert(edith_audio_policy_finish(&policy).weak); // lead-in does not count as speech
+
+    // Vary onset across every ring boundary, with saturation in either mic.
+    for (int clipped = -1; clipped < EDITH_AUDIO_SETTLE_FRAMES; ++clipped) {
+        for (unsigned wait = 0; wait <= EDITH_AUDIO_PREROLL + 1; ++wait) {
+            startup(clipped);
+            assert(!feed(0, 0, wait));
+            assert(!feed(0, 1500, 6));
+            edith_audio_result_t result = edith_audio_policy_finish(&policy);
+            unsigned lead = EDITH_AUDIO_SETTLE_FRAMES - (unsigned)(clipped + 1);
+            unsigned free_slots = wait + 3 < EDITH_AUDIO_PREROLL ? EDITH_AUDIO_PREROLL - wait - 3 : 0;
+            if (lead > free_slots) lead = free_slots;
+            unsigned quiet = wait < EDITH_AUDIO_PREROLL - 3 ? wait : EDITH_AUDIO_PREROLL - 3;
+            assert(!result.weak && !result.clipping && policy.channel == 1);
+            assert(result.lead_frames == lead && policy.voiced == 6);
+            assert(result.wav_bytes == 44 + (lead + quiet + 6) * 640);
+            for (unsigned i = 0; i < lead; ++i)
+                assert((read_le(44 + i * 640) & 0xffff) == 1300 + EDITH_AUDIO_SETTLE_FRAMES - lead + i);
+            assert((read_le(44 + (lead + quiet) * 640) & 0xffff) == 1500);
+        }
+    }
+    startup(-1);
+    wav[EDITH_AUDIO_WAV_CAPACITY] = 0xab;
+    assert(feed(0, 1500, EDITH_AUDIO_MAX_FRAMES - EDITH_AUDIO_SETTLE_FRAMES));
+    edith_audio_result_t result = edith_audio_policy_finish(&policy);
+    assert(result.time_limit && result.wav_bytes == EDITH_AUDIO_WAV_CAPACITY);
+    assert(wav[EDITH_AUDIO_WAV_CAPACITY] == 0xab);
+}
+
 int main(void)
 {
+    test_startup();
     edith_audio_policy_init(&policy, wav);
     for (unsigned i = 0; i < EDITH_AUDIO_FRAME * 2; ++i) {
         stereo[i] = 5000;

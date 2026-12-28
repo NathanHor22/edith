@@ -1,6 +1,7 @@
 #include "question_policy.h"
+#include "../src/wake.h"
 
-enum { ARM_MS = 60000, LIVE_MS = 300000, RECORD_MS = 20000, BUTTON_MS = 30 };
+enum { ARM_MS = 60000, LIVE_MS = 300000, RECORD_MS = 20000 };
 
 static void set_state(question_policy_t *policy, edith_question_state_t next)
 {
@@ -154,6 +155,13 @@ void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus,
 {
     question_policy_tick(policy, now);
     if (plus != policy->plus_raw) {
+        if (plus) {
+            // Even a press too brief to debounce can be half of a private
+            // gesture. Withdraw room consent on contact, before filtering.
+            policy->ask_pending = false;
+            policy->ask_blocked = policy->plus_changed &&
+                now - policy->plus_changed <= BUTTON_DEBOUNCE_MS + NOTE_SECOND_TAP_MS;
+        }
         policy->plus_changed = now;
         policy->plus_raw = plus;
     }
@@ -162,11 +170,11 @@ void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus,
         policy->minus_raw = minus;
     }
     bool new_plus = false, new_minus = false;
-    if (plus != policy->plus_down && now - policy->plus_changed >= BUTTON_MS) {
+    if (plus != policy->plus_down && now - policy->plus_changed >= BUTTON_DEBOUNCE_MS) {
         policy->plus_down = plus;
         new_plus = plus && policy->plus_changed > policy->armed_at;
     }
-    if (minus != policy->minus_down && now - policy->minus_changed >= BUTTON_MS) {
+    if (minus != policy->minus_down && now - policy->minus_changed >= BUTTON_DEBOUNCE_MS) {
         policy->minus_down = minus;
         new_minus = minus;
     }
@@ -185,7 +193,8 @@ void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus,
         // The USB bench keeps its single-press behaviour. On the wearable a
         // question waits until this cannot be the first half of a private note.
         if (!policy->wireless) set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
-        else policy->ask_pending = policy->prompt_at && policy->plus_changed > policy->prompt_at;
+        else policy->ask_pending = !policy->ask_blocked && policy->prompt_at &&
+                                   policy->plus_changed > policy->prompt_at;
     }
 }
 

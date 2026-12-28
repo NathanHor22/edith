@@ -110,8 +110,9 @@ the temporary database on normal exit.
 
 From 0.24.3 the bench reports the reason for ending capture when it receives
 the badge diagnostic. The reason is a pause, a second PLUS press, the time
-limit or no speech onset. The sample duration excludes codec setup and
-settling. The final low-level interval may include speech. Neither value
+limit or no speech onset. The diagnostic frame count excludes codec setup
+and settling. From 0.51.0 an early onset can preserve up to five extra
+startup frames in the clip. The final low-level interval may include speech. Neither value
 establishes what the speaker said.
 
 Omit `--show-transcript` to print only status, time and word count. With that

@@ -49,7 +49,7 @@ bytes. Local transcription is a separate [voice worker](../voice/README.md#local
 
 ## Private notes
 
-Use a synthetic guest on one enrolled 0.50.0 compact badge with an active
+Use a synthetic guest on one enrolled 0.51.0 compact badge with an active
 assignment and a working test microSD. For everyday reminders use the
 [offline note queue](#offline-note-queue). No live window or Wi-Fi is
 needed to record. With the name or agenda showing, or with the screen
@@ -60,7 +60,9 @@ the screen says **Not saved**, follow the card or sync instruction and
 record again. The room never receives a private note.
 
 In a visible wireless Q&A window one **+** requests a question, while two
-quick taps still select a private note. Close an introduction or finish a
+quick taps still select a private note. Check the **Private note** label
+during Q&A. If the input is unclear and the badge stays at **Open**, release
+the button and pause briefly before retrying. Close an introduction or finish a
 meeting before using the shortcut. The USB bench is a separate test mode.
 
 ### Supervised live note window
@@ -80,7 +82,7 @@ $badge = @('--data-dir', "$env:LOCALAPPDATA\Edith\Pilot", '--event', 'EVENT_ID',
 uv --project pilot run --locked --extra trial python -m pilot.notes @badge capture --state STATE --model LOCAL_FOLDER --device cuda
 ```
 
-Lift to wake. At **Private / Note**, double-tap **+** on 0.50.0
+Lift to wake. At **Private / Note**, double-tap **+** on 0.50.0 or later
 (single tap on earlier versions), wait for **Recording**,
 then say “I met Daniel from Alpha Labs. Send the drawings on Tuesday.”
 Tap **+** to finish or **−** to discard during recording. A pause can

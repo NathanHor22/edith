@@ -17,6 +17,7 @@
 #define WAKE_STEADY_MG     150  // largest per-sample change on any axis that still counts as steady
 #define WAKE_UP_Z          (-1) // screen facing up reads negative Z (B01 bench traces)
 #define BUTTON_DEBOUNCE_MS 30u
+#define NOTE_SECOND_TAP_MS 360u // from stable release to the next raw press
 #define BUTTON_LONG_MS     2000u // deliberate hold, used by the power key
 
 typedef enum {

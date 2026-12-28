@@ -249,11 +249,17 @@ static void capture(uint32_t generation)
     encode_job_t job = {.generation = generation};
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     bool wireless = bench.policy.wireless && bench.policy.generation == generation;
+    uint64_t note_at = wireless && bench.local ? bench.policy.armed_at : 0;
+    uint64_t visible_at = bench.policy.recording_at;
     xSemaphoreGive(bench.lock);
     if (clip && wireless) begin_encode(&job, clip);
     esp_err_t err = clip ? edith_audio_capture(bench.bus, clip, EDITH_AUDIO_WAV_CAPACITY,
                                               capture_control, &job, &result) : ESP_ERR_NO_MEM;
     uint64_t closed = now_ms();
+    if (note_at && visible_at >= note_at && result.first_frame_ms >= visible_at)
+        ESP_LOGI("question", "note startup ms gesture-to-display %u display-to-frame %u lead-frames %u",
+                 (unsigned)(visible_at - note_at), (unsigned)(result.first_frame_ms - visible_at),
+                 result.lead_frames);
     ESP_LOGI("question", "capture %s, %u bytes, weak %d, clipping %d",
              esp_err_to_name(err), (unsigned)result.wav_bytes, result.weak, result.clipping);
     uint8_t sha[32];

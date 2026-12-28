@@ -23,7 +23,7 @@ static void fleet_snapshot(recovery_wifi_t *out) { *out = network; }
 typedef int SemaphoreHandle_t;
 typedef int i2c_master_bus_handle_t;
 typedef int esp_err_t;
-typedef struct { size_t wav_bytes; int weak; } edith_audio_result_t;
+typedef struct { size_t wav_bytes; int weak; uint64_t first_frame_ms; } edith_audio_result_t;
 #define ESP_OK 0
 #define ESP_ERR_NO_MEM -1
 #define ESP_LOGI(...) ((void)0)
@@ -167,6 +167,57 @@ static void test_shortcuts(void) {
     puts("Single question, double private note, wake, room isolation, immediate stop and cancel passed");
 }
 
+// With Q&A visible, a short second press, a short first press or a brief
+// release between them must never collapse into a request for the room.
+static void test_two_presses(void) {
+    const unsigned widths[] = {10, 20, 30, 40, 80, 160, 350, 360};
+    unsigned room = 0, notes = 0, ignored = 0;
+    reset_badge();
+    for (unsigned i = 0; i < sizeof widths / sizeof *widths; i++)
+    for (unsigned j = 0; j < sizeof widths / sizeof *widths; j++)
+    for (unsigned gap = 10; gap <= 360; gap += 10) {
+        memset(&bench.policy, 0, sizeof bench.policy);
+        ticks = 100;
+        assert(ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
+        edith_question_prompt(bench.policy.generation, true);
+        button_t key;
+        button_init(&key, 100, false);
+        taps_t taps = {0};
+        unsigned second = 50 + widths[i] + gap;
+        for (unsigned ms = 0; ms <= second + widths[j] + 450; ms += 10) {
+            ticks = 100 + ms;
+            bool plus = (ms >= 50 && ms < 50 + widths[i]) ||
+                        (ms >= second && ms < second + widths[j]);
+            uint32_t gen = bench.policy.generation;
+            edith_question_buttons(plus, false);
+            int edge = button_feed(&key, (uint32_t)ticks, plus);
+            int tap = note_taps(&taps, &key, edge, (uint32_t)ticks, true, gen, 42);
+            if (tap == TAP_SINGLE) edith_question_single_tap(gen);
+            if (tap == TAP_DOUBLE) assert(edith_note_begin(gen));
+            if (bench.policy.state != EDITH_QUESTION_ARMED) break;
+        }
+        bool valid = widths[i] > BUTTON_DEBOUNCE_MS && widths[i] <= 350 &&
+                     widths[j] > BUTTON_DEBOUNCE_MS && gap > BUTTON_DEBOUNCE_MS;
+        assert((bench.note && bench.local) == valid);
+        if (bench.policy.state == EDITH_QUESTION_ARMED) {
+            ++ignored;
+            // An isolated retry after the quiet interval must still work.
+            uint32_t gen = bench.policy.generation;
+            for (unsigned ms = 0; ms <= 500; ms += 10) {
+                ticks += 10;
+                edith_question_buttons(ms < 80, false);
+                int edge = button_feed(&key, (uint32_t)ticks, ms < 80);
+                int tap = note_taps(&taps, &key, edge, (uint32_t)ticks, true, gen, 42);
+                if (tap == TAP_SINGLE) edith_question_single_tap(gen);
+            }
+            assert(bench.policy.state == EDITH_QUESTION_SHOW_RECORDING && !bench.note);
+        } else if (bench.note && bench.local) ++notes;
+        else ++room;
+    }
+    printf("Two-press sweep: %u private, %u ignored, %u room\n", notes, ignored, room);
+    assert(!room && notes && ignored);
+}
+
 static void test_private_note(void) {
     reset_badge();
     assert(ask("NOTE OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
@@ -298,6 +349,7 @@ static void test_offline(void) {
 void test_wireless(void) {
     test_offline();
     test_shortcuts();
+    test_two_presses();
     test_private_note();
     network = (recovery_wifi_t){0, "test-network", "test-only-passphrase",
                                 "00001111222233334444555566667777", 11, {0}};

@@ -52,10 +52,21 @@ against the venue decoder, including a full question and cancellation.
 uv --project pilot run --locked python -m pytest pilot/tests/test_badge_opus.py pilot/tests/test_questions.py -q
 ```
 
+### Batch 078 · Early speech
+
+After a visible recording prompt the first five 20 ms frames go into the
+existing 400 ms ring. Only subsequent frames can establish a noise floor,
+select a microphone or satisfy the minimum speech duration. If speech
+starts promptly, the recording includes up to 100 ms of startup audio
+from the chosen channel. Anything through the last saturated startup
+frame is dropped. The startup frames still count toward the 20-second
+limit. A late onset naturally overwrites them. Speech before the first
+hardware sample cannot be recovered.
+
 ### Batch 027 · choosing a microphone
 
-The policy measures DC-removed power in 20 ms frames after a 100 ms startup
-discard. The microphone stays off until a fresh physical press and a visible
+The policy measures DC-removed power in 20 ms frames after a 100 ms settling
+interval. The microphone stays off until a fresh physical press and a visible
 recording prompt. No calibration runs between questions.
 
 Each input gets its own estimate of background power. The third lowest of

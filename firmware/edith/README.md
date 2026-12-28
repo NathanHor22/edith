@@ -11,6 +11,21 @@ pending question has a one-use recovery profile. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The identity card works
 without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 078 · Unclear presses and early speech
+
+During wireless Q&A, a second detected contact cancels a pending room
+request even if the contact is too short to count as a tap. A clean
+double-tap still starts a note. If the badge stays at **Open**, let go,
+pause briefly and try again. A single deliberate tap at **Open** still
+asks a question. Check for **Private note** before dictating anything
+sensitive. A missed contact or a long gap can still look like a single tap.
+
+For the one-badge test, the USB log reports elapsed milliseconds from
+recognition of the second press to the completed display draw, then to
+the first complete 20 ms audio frame. It also reports the number of
+[startup frames](audio/README.md#batch-078--early-speech) kept in the
+clip. These diagnostics contain no words or names.
+
 ## Batch 077 · One-button reminders
 
 On an assigned compact badge, double-tap **+** from the name card, agenda

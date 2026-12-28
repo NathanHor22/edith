@@ -19,6 +19,35 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Fleet | Two badges passed signed Wi-Fi updates, restart and offline Bluetooth. The first rejected a bad signature and recovered automatically from a failed trial. Earlier checks covered seven sleep cycles per badge, independent rejoin, Lease expiry and controller restart. | Physical AP outage, address changes, full-day load, battery-side current and loss of power during an update |
 | Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use and Kube32 at scale |
 
+## Batch 078 · Preflight for the printed case
+
+The 0.51.0 compact build passed with rollback enabled and a synthetic
+identity. The question host test simulated 2,304 two-press patterns with
+wireless Q&A visible. It sampled every 10 ms, varying the width of both
+presses from 10 to 360 ms and their gap from 10 to 360 ms. Before the fix
+1,014 patterns selected a room question. After the fix 660 selected a
+private note, 1,644 were ignored and zero selected a question. Every
+ignored pattern allowed a subsequent isolated question. This is a test
+matrix, not a field error rate. A contact entirely between samples is
+invisible to the firmware.
+
+Audio host tests covered onset around the ring boundary, startup saturation,
+silence and the maximum buffer length. Four synthetic notes passed through
+the C audio policy, Opus, encrypted loopback sync and local Whisper. Each
+kept five startup frames. For each note, the first two and last two words
+matched a direct Opus-to-Whisper pass on the same input. Three guest links
+were correct and one ambiguous name stayed unlinked. No questions or
+contact exports were created.
+
+**Physical check still open.** Compare one bare badge and the same badge
+in the case with the same test card and a synthetic assignment. Starting
+from sleep, repeat the same short phrase immediately after each double-tap.
+Record missed starts, extra presses, lost words at either end and the
+`note startup ms` diagnostics. Try one clean single tap and a double-tap
+with wireless Q&A open using harmless test words. Verify both destinations
+privately. Stop if a note reaches the room queue. The timings exclude
+mechanical button travel and the debounce interval.
+
 ## Batches 073–077 · One-badge rehearsal
 
 Compact 0.50.0 built with a synthetic unit identity. Host tests covered

@@ -62,6 +62,15 @@ void edith_audio_policy_init(edith_audio_policy_t *policy, uint8_t *wav)
     policy->wav = wav;
 }
 
+void edith_audio_policy_settle(edith_audio_policy_t *policy, const int16_t *stereo)
+{
+    if (policy->elapsed || policy->startup >= EDITH_AUDIO_SETTLE_FRAMES) return;
+    // Stable frames start at slot zero. Cache startup at the tail of the
+    // same ring so it expires naturally and never biases the noise estimate.
+    unsigned slot = EDITH_AUDIO_PREROLL - EDITH_AUDIO_SETTLE_FRAMES + policy->startup++;
+    memcpy(policy->preroll[slot], stereo, sizeof policy->preroll[slot]);
+}
+
 // Estimate each background separately, only from frames after the recording
 // indicator. The third lowest of up to 20 samples tolerates two short dropouts.
 static uint32_t noise_power(const uint32_t *history, unsigned n)
@@ -113,6 +122,17 @@ static void detect_onset(edith_audio_policy_t *policy, const int16_t *stereo,
     policy->release_power = release > SOFT_RELEASE_RMS * SOFT_RELEASE_RMS ?
                             release : SOFT_RELEASE_RMS * SOFT_RELEASE_RMS;
     policy->active = true;
+    // Only genuine onset on a settled channel can release this prefix.
+    // Skip everything up to and including the last saturated startup frame.
+    if (policy->startup == EDITH_AUDIO_SETTLE_FRAMES && policy->elapsed < EDITH_AUDIO_PREROLL) {
+        unsigned start = EDITH_AUDIO_PREROLL - EDITH_AUDIO_SETTLE_FRAMES;
+        if (start < policy->elapsed) start = policy->elapsed;
+        for (unsigned i = start; i < EDITH_AUDIO_PREROLL; ++i)
+            if (measure(policy->preroll[i], policy->channel).clips) start = i + 1;
+        for (unsigned i = start; i < EDITH_AUDIO_PREROLL; ++i)
+            append(policy, policy->preroll[i]);
+        policy->lead_frames = policy->written;
+    }
     unsigned count = policy->elapsed < EDITH_AUDIO_PREROLL ? policy->elapsed : EDITH_AUDIO_PREROLL;
     for (unsigned i = policy->elapsed - count; i < policy->elapsed; ++i) {
         const int16_t *frame = policy->preroll[i % EDITH_AUDIO_PREROLL];
@@ -148,7 +168,7 @@ bool edith_audio_policy_push(edith_audio_policy_t *policy, const int16_t *stereo
         // A pause ends capture. Quiet frames can still contain a final word.
         policy->done = policy->silence >= EDITH_AUDIO_END_SILENCE;
     }
-    policy->done |= policy->elapsed >= EDITH_AUDIO_MAX_FRAMES;
+    policy->done |= policy->startup + policy->elapsed >= EDITH_AUDIO_MAX_FRAMES;
     return policy->done;
 }
 
@@ -157,7 +177,7 @@ edith_audio_result_t edith_audio_policy_finish(const edith_audio_policy_t *polic
     edith_audio_result_t result = {
         .weak = policy->voiced < MIN_VOICE_FRAMES,
         .clipping = policy->clipping,
-        .time_limit = policy->elapsed >= EDITH_AUDIO_MAX_FRAMES,
+        .time_limit = policy->startup + policy->elapsed >= EDITH_AUDIO_MAX_FRAMES,
     };
     if (result.weak) {
         return result;
@@ -177,5 +197,6 @@ edith_audio_result_t edith_audio_policy_finish(const edith_audio_policy_t *polic
     memcpy(out + 36, "data", 4);
     put_le(out + 40, pcm_bytes, 4);
     result.wav_bytes = EDITH_AUDIO_WAV_HEADER + pcm_bytes;
+    result.lead_frames = policy->lead_frames;
     return result;
 }

@@ -24,7 +24,7 @@ typedef struct {
     uint32_t generation;
     uint64_t armed_at, armed_until, recording_at, recording_until;
     bool plus_raw, minus_raw, plus_down, minus_down, finish_requested;
-    bool live, send_requested, wireless, note_only, ask_pending;
+    bool live, send_requested, wireless, note_only, ask_pending, ask_blocked;
     uint64_t control_until, upload_until, prompt_at;
     uint64_t plus_changed, minus_changed;
 } question_policy_t;
