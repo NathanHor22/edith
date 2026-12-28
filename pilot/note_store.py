@@ -49,6 +49,54 @@ def mandarin(line):
     return re.sub(r"(?<=[\u3400-\u9fff])(?:先生|女士)(?= |$)", "", line)
 
 
+WORKPLACE = r"(?:from|at|dari|daripada|dekat|di|来自)"
+REMINDER = r"(?:send|follow|remind|about|he|she|they|i|we|hantar|dia|saya|tadi|nak|tolong|call|share|email)"
+
+
+def near_token(a, b):
+    """One insertion, deletion, substitution or adjacent swap in a longer Latin token."""
+    if (not (a.isascii() and a.isalpha() and b.isascii() and b.isalpha())
+            or min(len(a), len(b)) < 4 or max(len(a), len(b)) < 5
+            or abs(len(a) - len(b)) > 1 or a == b):
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = next((i for i, char in enumerate(a) if char != b[i]), len(a))
+    if len(a) < len(b):
+        return a[i:] == b[i + 1:]
+    return a[i + 1:] == b[i + 1:] or (
+        a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:])
+
+
+def recover_name(subject, names):
+    # Never relax the company or skip a conflicting surname. Require a spoken
+    # company or a previous mutual meeting plus the rest of the full name.
+    intro = re.split(rf" {REMINDER}\b", subject, maxsplit=1)[0]
+    who, *firm = re.split(rf" {WORKPLACE} ", intro, maxsplit=1)
+    tokens = who.split()
+    if not tokens or (not firm and len(tokens) == 1):
+        return None
+    candidates = []
+    for person, name in names:
+        target = name.split()
+        if len(tokens) == 1:
+            target = target[:1]
+        if len(tokens) != len(target):
+            continue
+        diff = [(a, b) for a, b in zip(tokens, target) if a != b]
+        if not diff:
+            return None  # an exact spelling exists, even if the employer differs
+        if len(diff) != 1 or not near_token(*diff[0]):
+            continue
+        if firm and (not company(firm[0]) or company(firm[0]) != company(words(person.company))):
+            continue
+        candidates.append(person)
+    if len(candidates) != 1:
+        return None
+    person = candidates[0]
+    return person if person.eligible and (firm or person.met) else None
+
+
 def resolve(text, people):
     """Match the person introduced in the note, never a best-effort nearest name."""
     line = mandarin(words(text))
@@ -56,7 +104,8 @@ def resolve(text, people):
                      r"jumpa(?: dengan)?|(?:sembang|berbual|borak|bercakap) dengan|"
                      r"berkenalan dengan|kenal|bertemu(?: dengan)?)\b")
     mentions = cue.split(line)
-    if len(mentions) > 2 or re.search(r"\b(?:not|never|bukan|tak|tidak)\b|不是|或者", line):
+    if (len(mentions) > 2 or re.search(r"\b(?:not|never|bukan|tak|tidak|maybe|mungkin)\b|不是|或者", line)
+            or re.search(r"[?？]", text)):
         return None
     subject = spoken_name(mentions[-1].strip())
     first, _, rest = subject.partition(" ")
@@ -73,16 +122,19 @@ def resolve(text, people):
     if full:
         people = [p for p, name in full]
         rest = subject[len(full[0][1]):].strip()
+    if (not full and len(mentions) == 2 and not others
+            and (not people or (rest and not re.match(rf"^(?:{WORKPLACE}|{REMINDER})\b", rest)))):
+        return recover_name(subject, names)
     if not people:
         return None
-    workplace = re.match(r"^(?:from|at|dari|daripada|dekat|di|来自) (.+)", rest)
+    workplace = re.match(rf"^{WORKPLACE} (.+)", rest)
     if workplace:
         spoken = company(workplace[1]) + " "
         people = [p for p in people if company(words(p.company))
                   and spoken.startswith(company(words(p.company)) + " ")]
     elif not full:
         # A stray first name in a reminder or a contradictory surname is weak evidence.
-        if rest and not re.match(r"^(?:send|follow|remind|about|he|she|they|i|we|hantar|dia|saya|tadi|nak|tolong)\b", rest):
+        if rest and not re.match(rf"^{REMINDER}\b", rest):
             return None
         if len(mentions) == 1:
             people = [p for p in people if p.met]

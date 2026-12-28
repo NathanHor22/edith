@@ -98,6 +98,14 @@ its original script. It does not invent transliterations. A first name alone can
 notes keep their transcript without a link or a confirmation prompt.
 The resolver never creates a meeting or shares contact details.
 
+Batch 081 allows one spelling edit in one longer Latin name token after
+a meeting phrase. It requires a matching company or the rest of the full
+name plus an existing two-sided meeting. Short names, conflicting entries
+and uncertain matches stay unlinked. The transcript stays verbatim. A new
+collision can hide an old link but cannot redirect it to another guest.
+This is a conservative spelling check on text. It cannot repair arbitrary
+speech errors or establish who was physically present.
+
 Only the encrypted note payload goes to `notes.sqlite3` on this laptop.
 Event, assignment and clip IDs are visible in the index. The venue operator
 with the local secret can read the active badge's notes. The capture log
