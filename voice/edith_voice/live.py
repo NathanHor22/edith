@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 
+from .grouping import group_representatives
 
 WEB = Path(__file__).with_name("web")
 REFRESH_SECONDS = 0.08
@@ -35,26 +36,22 @@ def install_pages(app):
 
 
 def approved_groups(rows):
-    groups = {}
-    for row in rows:
-        entry = groups.setdefault(row["group_id"], {"text": row["approved_text"], "count": 0})
-        entry["count"] += 1
-    return list(groups.values())
+    return [{"text": text, "count": count} for text, count in group_representatives(rows).values()]
 
 
 def snapshot(db, sid, moderate, *, speaker=False, now=None):
     # One statement sees a consistent commit even during cross-process GPU writes.
-    # Never read BLOBs. Keep private columns out of the projection for stage viewers.
+    # Never read BLOBs. Identifiers are used internally to find canonical group wording.
     columns = ""
     if moderate or speaker:
         columns = ", CASE WHEN state='review' THEN transcript END AS draft"
     if moderate:
-        columns += ", device, id, CASE WHEN state='review' THEN alternative END AS alternative"
+        columns += ", CASE WHEN state='review' THEN alternative END AS alternative"
     if speaker:
         columns += ", CASE WHEN state='working' THEN preview END AS preview, work_until"
         if now is None:
             now = time.time()
-    rows = db.execute(f"""SELECT state, group_id, approved_text{columns} FROM questions
+    rows = db.execute(f"""SELECT state, group_id, approved_text, device, id{columns} FROM questions
                           WHERE session=? ORDER BY received, device, id""", (sid,)).fetchall()
     counts = Counter(row["state"] for row in rows)
     if speaker:

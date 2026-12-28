@@ -101,6 +101,46 @@ def enqueue(store, sid, count=1):
                        (sid, f"private-badge-{i}", b"private-audio", i))
 
 
+def test_group_suggestion_is_private_and_join_preserves_wording_and_receipts(venue):
+    client, worker = venue
+    sid = open_room(client)
+    enqueue(worker, sid, 4)
+    texts = ["How much would the event ticket cost?", "What is the cost of the event ticket?",
+             "What is the cost of the RM100 event ticket?", "Can we not ask about event ticket cost?"]
+    for text in texts:
+        assert work_one(worker, lambda _: text)
+    path = f"/v1/sessions/{sid}/questions"
+    first = dict(device="private-badge-1", decision="approve", operation="first", separate=True)
+    assert client.post(f"{path}/q1/review", headers=STAFF, json=first).is_success
+    suggestion_path = f"{path}/private-badge-0/q1/suggestion"
+    assert client.get(suggestion_path, headers=VIEW).status_code == 401
+    result = client.get(suggestion_path, headers=STAFF)
+    assert result.headers["Cache-Control"] == "no-store"
+    suggestion = result.json()["suggestion"]
+    assert suggestion["representative"] == texts[1]
+    for index in (2, 3):
+        assert client.get(f"{path}/private-badge-{index}/q1/suggestion", headers=STAFF).json() == {
+            "suggestion": None,
+        }
+
+    join = dict(device="private-badge-0", decision="approve", operation="join",
+                group=suggestion["group"], representative=texts[1], text=texts[0])
+    stale = {**join, "representative": "Old wording"}
+    assert client.post(f"{path}/q1/review", headers=STAFF, json=stale).status_code == 409
+    assert client.post(f"{path}/q1/review", headers=STAFF, json={**join, "text": "RM300?"}).status_code == 409
+    for _ in range(2):
+        assert client.post(f"{path}/q1/review", headers=STAFF, json=join).is_success
+    with worker.transaction() as db:
+        public = snapshot(db, sid, False)
+        assert public == {"published": 2, "groups": [{"text": texts[1], "count": 2}]}
+        rows = db.execute("SELECT transcript,approved_text,audio,digest FROM questions ORDER BY received").fetchall()
+        assert [(row["transcript"], row["approved_text"]) for row in rows] == [
+            (texts[0], texts[0]), (texts[1], texts[1]), (texts[2], None), (texts[3], None),
+        ]
+        assert all(row["audio"] == b"private-audio" and row["digest"] == "private-digest" for row in rows)
+        assert db.execute("SELECT count(*) FROM reviews WHERE operation='join'").fetchone()[0] == 1
+
+
 def test_private_burst_checks_each_receipt_and_preserves_duplicates(monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "bench"))
     from display import check_private
@@ -405,4 +445,67 @@ def test_browser_publication_and_reconnect(venue, tmp_path):
         stage.click("#exit")
         expect(stage.locator(".question")).to_have_count(0)
         assert not errors
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1", reason="requires a local browser")
+def test_browser_merges_only_after_review_during_projector_disconnect(venue):
+    from playwright.sync_api import sync_playwright, expect
+
+    client, worker = venue
+    sid = open_room(client)
+    enqueue(worker, sid, 3)
+    published = "What is the cost of the event ticket?"
+    similar = "How much would the event ticket cost?"
+    different = "What is the cost of the RM150 event ticket?"
+    for text in (similar, published, different):
+        assert work_one(worker, lambda _: text)
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(
+            channel="msedge" if sys.platform == "win32" else None, headless=True,
+            args=["--disable-background-networking"],
+            env={k: v for k, v in os.environ.items() if not k.startswith(("AGORA_", "EDITH_", "OPENAI_"))},
+        )
+        moderator, projector, speaker = (browser.new_page() for _ in range(3))
+        projector.add_init_script("""{
+          const request = window.fetch.bind(window);
+          const line = new AbortController();
+          window.cutProjectorStream = () => line.abort();
+          window.fetch = (url, options) => request(url, url.includes('/live?') && !line.signal.aborted
+            ? {...options, signal: AbortSignal.any([options.signal, line.signal])} : options);
+        }""")
+        page_url = str(client.base_url.join("/live")) + "#" + sid
+        for page, view, token in [(moderator, "moderator", ADMIN), (projector, "stage", SCREEN),
+                                  (speaker, "speaker", ADMIN)]:
+            page.set_default_timeout(6000)
+            page.goto(page_url)
+            page.select_option("#mode", view)
+            page.fill("#key", token)
+            page.click("#enter")
+            expect(page.locator("#display")).to_be_visible()
+        expect(speaker.locator(".question span")).to_have_text([different, published, similar])
+        expect(projector.locator(".question span")).to_have_count(0)
+        moderator.locator(".draft").nth(1).get_by_text("Publish", exact=True).click()
+        expect(projector.locator(".question span")).to_have_text(published)
+        moderator.locator(".draft").last.get_by_text("Check for similar questions").click()
+        expect(moderator.locator(".draft").last.locator(".match-status")).to_have_text(
+            "No similar published question found.",
+        )
+        candidate = moderator.locator(".draft").first
+        candidate.get_by_text("Check for similar questions").click()
+        expect(candidate.locator(".match p")).to_have_text(published)
+        expect(projector.locator("#approved")).to_have_text("1")
+        expect(speaker.locator(".match:visible")).to_have_count(0)
+        projector.context.set_offline(True)
+        projector.evaluate("window.cutProjectorStream()")
+        expect(projector.locator("#status")).to_have_text("Reconnecting")
+        candidate.get_by_text("Publish in this group").click()
+        expect(moderator.locator("#pending")).to_have_text("1")
+        expect(projector.locator(".question b")).to_have_text("×1")
+        projector.context.set_offline(False)
+        expect(projector.locator("#status")).to_have_text("Live")
+        expect(projector.locator("#approved")).to_have_text("2")
+        expect(projector.locator(".question span")).to_have_text(published)
+        expect(projector.locator(".question b")).to_have_text("×2")
+        assert similar not in projector.inner_text("body") and different not in projector.inner_text("body")
         browser.close()

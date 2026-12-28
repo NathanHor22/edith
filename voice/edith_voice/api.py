@@ -6,7 +6,6 @@ import re
 import secrets
 import struct
 import tempfile
-import unicodedata
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 from collections.abc import Mapping
@@ -16,10 +15,9 @@ from fastapi import FastAPI, Header, HTTPException, Request, Response, WebSocket
 from starlette.requests import ClientDisconnect
 from pydantic import BaseModel, Field
 
-from .grouping import suggest_group
+from .grouping import compatible_question, group_representatives, question_group, suggest_group, wording_group
 from .live import approved_groups, install_pages, stream
 from .opus import validate_opus
-from .rojak import key as wording_key
 from .store import OFFLINE_SECONDS, control_presence, receipt, shard_for
 from .writes import BadgeWrites
 
@@ -47,6 +45,8 @@ class ReviewRequest(BaseModel):
     decision: Literal["approve", "reject"]
     text: str | None = Field(default=None, min_length=1, max_length=4000)
     group: Identifier | None = None
+    separate: bool | None = None
+    representative: str | None = Field(default=None, min_length=1, max_length=4000)
 
 
 def validate_wav(data):
@@ -322,7 +322,11 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
     @app.post("/v1/sessions/{sid}/questions/{question}/review")
     def review(sid: Identifier, question: Identifier, body: ReviewRequest,
                authorization: str = Header("")):
-        payload = json.dumps([sid, question, body.model_dump()], sort_keys=True)
+        fields = body.model_dump()
+        for optional in ("separate", "representative"):
+            if fields[optional] is None:
+                del fields[optional]
+        payload = json.dumps([sid, question, fields], sort_keys=True)
         operation_digest = hashlib.sha256(payload.encode()).hexdigest()
         with store.transaction(write=True) as db:
             event = get_session(db, sid)["event"]
@@ -340,9 +344,18 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             if body.decision == "approve" and not text:
                 raise HTTPException(422, "approved question requires text")
             state = "approved" if body.decision == "approve" else "rejected"
-            normalized = wording_key(unicodedata.normalize("NFC", text))
-            key = normalized or f"{body.device}/{question}"
-            group = body.group or "q_" + hashlib.sha256(key.encode()).hexdigest()
+            if body.representative is not None:
+                if (state != "approved" or body.separate or not body.group
+                        or row["state"] != "review" or text != (row["transcript"] or "").strip()):
+                    raise HTTPException(409, "review this question again before grouping")
+                members = db.execute("""SELECT group_id,approved_text,device,id FROM questions
+                    WHERE session=? AND state='approved' AND group_id=? ORDER BY received,device,id""",
+                                     (sid, body.group))
+                canonical, _ = group_representatives(members).get(body.group, (None, 0))
+                if canonical != body.representative or not compatible_question(text, canonical):
+                    raise HTTPException(409, "published question changed or wording differs")
+            group = (question_group(body.device, question) if body.separate
+                     else body.group or wording_group(text))
             db.execute("""UPDATE questions SET state=?,approved_text=?,group_id=?
                           WHERE session=? AND device=? AND id=?""",
                        (state, text if state == "approved" else None, group, sid, body.device, question))
@@ -350,7 +363,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             return {"accepted": True}
 
     @app.get("/v1/sessions/{sid}/questions/{device}/{question}/suggestion")
-    def suggestion(sid: Identifier, device: Identifier, question: Identifier,
+    def suggestion(sid: Identifier, device: Identifier, question: Identifier, response: Response,
                    authorization: str = Header("")):
         with store.transaction() as db:
             event = get_session(db, sid)["event"]
@@ -359,15 +372,15 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             if not row or row["state"] != "review":
                 raise HTTPException(404, "question awaiting review required")
             rows = db.execute("""
-                SELECT group_id,approved_text FROM questions
+                SELECT group_id,approved_text,device,id FROM questions
                 WHERE session=? AND state='approved'
                 ORDER BY received,device,id
                 """, (sid,))
-            candidates = {}
-            for item in rows:
-                candidates.setdefault(item["group_id"], item["approved_text"])
+            candidates = {group: text for group, (text, _) in group_representatives(rows).items()
+                          if group and text}
             transcript = row["transcript"]
-        if embed is None or not transcript or not candidates:
+        response.headers["Cache-Control"] = "no-store"
+        if not transcript or not candidates:
             return {"suggestion": None}
         return {"suggestion": suggest_group(embed, transcript, candidates, minimum_similarity)}
 
@@ -375,7 +388,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
     def dashboard(sid: Identifier, authorization: str = Header("")):
         with store.transaction() as db:
             authenticate_staff(authorization, get_session(db, sid)['event'])
-            rows = db.execute("""SELECT group_id,approved_text FROM questions
+            rows = db.execute("""SELECT group_id,approved_text,device,id FROM questions
                                  WHERE session=? AND state='approved'
                                  ORDER BY received,device,id""", (sid,))
             return {"groups": approved_groups(rows)}

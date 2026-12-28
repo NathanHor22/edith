@@ -423,7 +423,7 @@ def test_semantic_suggestions_require_review_and_preserve_event_boundaries(tmp_p
     other_staff = {"Authorization": f"Bearer {other_token}"}
     other_badge = {"Authorization": f"Bearer {other_badge_token}", "X-Device": "badge-0"}
     by_sample = {0: "How can we extend the battery life?",
-                 1: "How do we improve runtime on one charge?",
+                 1: "How do we improve battery runtime?",
                  2: "Where should we place the wireless router?"}
     vectors = {by_sample[0]: (1, 0), by_sample[1]: (0.98, 0.07), by_sample[2]: (0, 1)}
     store = VoiceStore(tmp_path / "scoped.sqlite", clock=lambda: 1000)
@@ -470,7 +470,8 @@ def test_semantic_suggestions_require_review_and_preserve_event_boundaries(tmp_p
         assert unrelated.json() == {"suggestion": None}
         assert client.get(f"{path}/dashboard", headers=STAFF).json()["groups"][0]["count"] == 1
 
-        second = {**first, "operation": "approve-one", "group": proposal["group"]}
+        second = {**first, "operation": "approve-one", "group": proposal["group"],
+                  "representative": proposal["representative"]}
         assert client.post(f"{path}/questions/q1/review", headers=STAFF, json=second).status_code == 200
         groups = client.get(f"{path}/dashboard", headers=STAFF).json()["groups"]
         assert groups == [{"text": by_sample[0], "count": 2}]

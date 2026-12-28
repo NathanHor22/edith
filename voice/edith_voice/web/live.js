@@ -108,6 +108,47 @@ function buildDraft(session, item) {
   const element = $("draft").content.firstElementChild.cloneNode(true);
   const editor = element.querySelector("textarea");
   editor.value = item.text;
+  const match = element.querySelector(".match");
+  const matchStatus = element.querySelector(".match-status");
+  const check = element.querySelector(".check-match");
+  const original = item.text.trim();
+  let suggestion;
+  let revision = 0;
+  let reviewing = false;
+  const describeMatch = (text = "") => {
+    matchStatus.textContent = text;
+    matchStatus.hidden = !text;
+  };
+  const resetMatch = () => {
+    revision++;
+    suggestion = null;
+    match.hidden = true;
+    match.querySelector("p").textContent = "";
+    check.disabled = reviewing || editor.value.trim() !== original;
+    describeMatch(check.disabled && !reviewing ? "Grouping is available for the original reading." : "");
+  };
+  editor.addEventListener("input", resetMatch);
+  check.addEventListener("click", async () => {
+    const pending = ++revision;
+    check.disabled = true;
+    describeMatch("Checking published questions…");
+    try {
+      const url = "v1/sessions/" + session.id + "/questions/" + encodeURIComponent(item.device) +
+                  "/" + encodeURIComponent(item.id) + "/suggestion";
+      const result = await fetch(url, requestOptions(session));
+      if (!result.ok) throw new Error();
+      const data = await result.json();
+      if (pending !== revision || current !== session || !element.isConnected) return;
+      suggestion = data.suggestion;
+      match.hidden = !suggestion;
+      match.querySelector("p").textContent = suggestion?.representative ?? "";
+      describeMatch(suggestion ? "" : "No similar published question found.");
+    } catch {
+      if (pending === revision && current === session) describeMatch("Could not check for similar questions.");
+    } finally {
+      if (pending === revision) check.disabled = reviewing;
+    }
+  });
   if (item.alternative) {
     const alternative = element.querySelector(".alternative");
     alternative.hidden = false;
@@ -115,14 +156,18 @@ function buildDraft(session, item) {
     copy.textContent = item.alternative;
     alternative.querySelector(".swap").addEventListener("click", () => {
       [editor.value, copy.textContent] = [copy.textContent, editor.value];
+      resetMatch();
     });
   }
   const button = element.querySelector(".listen");
   button.addEventListener("click", () => listen(session, item, element, button));
   let last;
   element.addEventListener("click", async event => {
-    const decision = event.target.dataset.decision;
-    if (!decision || session !== current) return;
+    const action = event.target.dataset.decision;
+    if (!action || reviewing || session !== current) return;
+    const decision = action === "reject" ? "reject" : "approve";
+    const grouping = action === "merge" ? suggestion : null;
+    if (action === "merge" && (!grouping || editor.value.trim() !== original)) return;
     if (playback?.element === element) stopAudio();
     const text = editor.value.trim();
     if (decision === "approve" && !text) {
@@ -131,20 +176,35 @@ function buildDraft(session, item) {
       return;
     }
     const body = {device: item.device, decision, text: decision === "approve" ? text : null};
-    if (!last || last.decision !== decision || last.text !== body.text) {
-      last = {...body, operation: crypto.randomUUID()};
+    if (grouping) {
+      body.group = grouping.group;
+      body.representative = grouping.representative;
+    } else if (decision === "approve") {
+      body.separate = true;
     }
+    const request = JSON.stringify(body);
+    if (last?.request !== request) last = {request, body: {...body, operation: crypto.randomUUID()}};
     const inputs = element.querySelectorAll("button, textarea");
+    reviewing = true;
     inputs.forEach(input => input.disabled = true);
     message();
     try {
       const url = "v1/sessions/" + session.id + "/questions/" + encodeURIComponent(item.id) + "/review";
-      const result = await fetch(url, requestOptions(session, last));
+      const result = await fetch(url, requestOptions(session, last.body));
+      if (grouping && result.status === 409) {
+        reviewing = false;
+        inputs.forEach(input => input.disabled = false);
+        resetMatch();
+        describeMatch("The group changed. Check for similar questions again.");
+        return;
+      }
       if (!result.ok) throw new Error();
       // The next committed queue snapshot removes this exact draft.
     } catch {
       if (session !== current) return;
+      reviewing = false;
       inputs.forEach(input => input.disabled = false);
+      check.disabled = editor.value.trim() !== original;
       message("Decision unconfirmed. Check the connection and try again.");
     }
   });

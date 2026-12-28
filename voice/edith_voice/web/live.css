@@ -62,9 +62,9 @@ h2 {margin:0; padding:1.55rem 0 .9rem; justify-content:space-between; border-bot
 .private .meters strong {font-size:clamp(38px, 7vw, 82px)}
 .draft {padding:1.1rem 0; border-bottom:1px solid var(--rule)}
 .draft textarea {resize:vertical; font-size:1.1rem}
-.alternative {border-left:3px solid var(--rule); padding:0 .7rem; margin:.7rem 0}
-.alternative span {color:var(--muted); font-size:.85rem}
-.alternative p {margin:.25rem 0; white-space:pre-wrap; overflow-wrap:anywhere}
+.alternative, .match {border-left:3px solid var(--rule); padding:0 .7rem; margin:.7rem 0}
+.alternative span, .match span, .match-status {color:var(--muted); font-size:.85rem}
+.alternative p, .match p {margin:.25rem 0; white-space:pre-wrap; overflow-wrap:anywhere}
 .actions {justify-content:flex-end; margin-top:.6rem; flex-wrap:wrap}
 .listen {margin-right:auto}
 @media(max-width:760px) {
