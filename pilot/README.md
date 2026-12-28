@@ -95,6 +95,12 @@ Preview before return. Clear test data when finished. The clear command
 deletes only this assignment's notes and remains available after return.
 There is no automatic cleanup or attendee delivery in this trial.
 
+Batch 073 adds private preview highlights for a stated need, personal
+commitment or follow-up. Rules quote the original clause and a single
+recognised day expression. They never infer a calendar date, send a
+message or create a task. The original text stays available even when
+there is no match. These hints are generated locally at preview time.
+
 ## Wireless Q&A
 
 Update the pilot first. Its base install includes the Opus decoder, and

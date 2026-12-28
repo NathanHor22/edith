@@ -85,7 +85,8 @@ def test_local_only_scoped_and_no_retarget(notebook, tmp_path):
     for i, words in enumerate(["I met Daniel", "I met Sarah Lim", "I met Synthetic Guest"]):
         book.save(str(i), "hash", words)
     first, *rest = book.preview()
-    assert first == dict(text=text, name="Daniel Lim", company="ABC Electronics")
+    assert first == dict(text=text, name="Daniel Lim", company="ABC Electronics",
+                         highlights=[dict(kind="follow_up", words="Send confidential drawings.")])
     assert all(set(note) == {"text"} for note in rest)
     assert compute_export(book.conn, "notes", 1)["recipients"] == []
     assert book.conn.execute("SELECT count(*) FROM receipts").fetchone()[0] == 0
@@ -93,7 +94,7 @@ def test_local_only_scoped_and_no_retarget(notebook, tmp_path):
     assert b"confidential" not in (tmp_path / "notes.sqlite3").read_bytes()
     assert b"Daniel" not in (tmp_path / "notes.sqlite3").read_bytes()
     book.conn.execute("UPDATE registrants SET networking_opt_in=0 WHERE registrant_id='dan'")
-    assert book.preview()[0] == {"text": text}
+    assert book.preview()[0] == {"text": text, "highlights": first["highlights"]}
     book.save("ambiguous", "hash", "Met Daniel")
     assert book.preview()[-1] == {"text": "Met Daniel"}
     book.conn.execute("UPDATE notebook.notes SET owner=? WHERE clip='one'", (peer,))
@@ -160,7 +161,8 @@ def test_retry_commits_one_encrypted_note_without_disclosing_words(notebook):
     text = "Met Daniel from Beacon. Call tomorrow."
     assert asyncio.run(notes.listen(book, radio, lambda _: text, 60, logs.append, repeat=False))
     assert radio.acks == 2 and radio.gets == 1 and text not in str(logs)
-    assert book.preview() == [dict(text=text, name="Daniel Tan", company="Beacon")]
+    assert book.preview() == [dict(text=text, name="Daniel Tan", company="Beacon",
+                                   highlights=[dict(kind="follow_up", words="Call tomorrow.", when="tomorrow")])]
 
 
 def test_next_note_has_a_new_id_without_extending_the_window(notebook, monkeypatch):

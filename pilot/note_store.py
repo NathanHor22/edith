@@ -13,6 +13,7 @@ from edith_venue import db
 from edith_venue.deps import require_operator
 from edith_venue.receipts import all_encounters
 from edith_venue.security import canonical_json
+from pilot.note_summary import highlights
 
 
 @dataclass(frozen=True, repr=False)
@@ -162,6 +163,9 @@ class Notebook:
                 note = self._open(row["clip"], row["sealed"])
                 person = resolve(note["text"], people)
                 item = {"text": note["text"]}
+                details = highlights(note["text"])
+                if details:
+                    item["highlights"] = details
                 if person and person.key == note["peer"]:
                     item.update(name=person.name, company=person.company)
                 result.append(item)
