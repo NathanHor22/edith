@@ -60,3 +60,8 @@ cancelled. The desk must identify each missing approval before accepting
 the final sync and signed return. The rehearsal compares every address,
 contact and shared field in the private export with an independent list.
 The export stays in a temporary database. No messages are sent.
+
+Use size `100` for four simulated access points. One area loses service
+during a session change. The exercise checks each offline, sleeping and
+healthy badge, then replays the delayed area's contact receipts in reverse
+order. No real Wi-Fi configuration changes are made.

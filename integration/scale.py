@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
+from fleet.observe import Venue
 from fleet.rehearsal import rehearse
 from .rehearse import (
     Settings, assign, check, create_app, create_event, signed_receipt, sync, sync_and_return,
@@ -15,11 +16,56 @@ from .rehearse import (
 from .rehearse_voice import rehearse_talk
 
 
-def reconcile(venue, path, headers, badges):
+def access_point_outage(event, badges):
+    """Simulate a failed coverage area while another area keeps serving."""
+    monitor = Venue(event)
+    devices = [badge["device_id"] for badge in badges]
+    # Four areas, 25 stations per AP. The first area loses its uplink.
+    lost = {device for i, device in enumerate(devices) if (i // 25) % 4 == 0}
+    healthy = set(devices) - lost
+    sleeping = set(sorted(lost)[::5])
+
+    def signal(at, kind, **fields):
+        return monitor.apply(dict(event=event, at=at, kind=kind, **fields))
+
+    signal(0, "session", cursor=1, session="first-talk")
+    for device in devices:
+        signal(0, "connect", worker=device, cursor=0)
+    for device in sleeping:
+        signal(1, "sleep", worker=device, wake_at=30)
+    for at in range(5, 31, 5):
+        if at == 10:
+            signal(at, "session", cursor=2, session=None)
+        if at == 20:
+            signal(at, "session", cursor=3, session="second-talk")
+        for device in healthy:
+            signal(at, "heartbeat", worker=device)
+        if at == 15:
+            states = monitor.snapshot(at)["workers"]
+            assert {d for d, state in states.items() if state == "offline"} == lost - sleeping
+            assert {d for d, state in states.items() if state == "sleeping"} == sleeping
+            assert {d for d, state in states.items() if state == "online"} == healthy
+        if at in (25, 30):
+            for device in sorted(lost - sleeping if at == 25 else sleeping):
+                reply = signal(at, "connect", worker=device, cursor=1)
+                assert (reply["cursor"], reply["session"]) == (3, "second-talk")
+    states = monitor.snapshot(30)["workers"]
+    assert all(states[d] == "online" for d in healthy | sleeping)
+    assert all(states[d] == "heartbeat_due" for d in lost - sleeping)
+    for device in lost - sleeping:
+        signal(30, "heartbeat", worker=device)
+    assert monitor.snapshot(30)["counts"] == {"online": len(badges)}
+    print(f"Simulated area outage with {len(healthy)} online, {len(lost) - len(sleeping)} "
+          f"offline and {len(sleeping)} sleeping. All recovered the active session.")
+    return lost
+
+
+def reconcile(venue, path, headers, badges, delayed):
     # Everyone meets both neighbours. Keep an independent expected address
     # book so even a permutation of valid recipients fails the rehearsal.
     journals = [[] for _ in badges]
     pending = []
+    backlog = []
     expected = [[] for _ in badges]
     states = {}
     for i, left in enumerate(badges):
@@ -31,11 +77,11 @@ def reconcile(venue, path, headers, badges):
         journals[i].append(first)
         pending.append(first["receipt_id"])
         journals[j].append(second)
-        sync(venue, path, right, second)
+        outgoing = [second]
         if i % 5 == 0:
             undo = signed_receipt(right, left, encounter, kind="revoke")
             journals[j].append(undo)
-            sync(venue, path, right, undo)
+            outgoing.append(undo)
             states[encounter] = "revoked"
         else:
             states[encounter] = "saved"
@@ -44,7 +90,21 @@ def reconcile(venue, path, headers, badges):
                     "name": f"Sample Guest {peer + 1}", "company": "=Demo Company",
                     "email": f"sample-contact-{peer + 1}@example.test",
                 })
-        sync(venue, path, right, second, "duplicate")
+        if right["device_id"] in delayed:
+            backlog.append((right, outgoing))
+        else:
+            for receipt in outgoing:
+                sync(venue, path, right, receipt)
+            sync(venue, path, right, second, "duplicate")
+
+    # The unaffected areas kept syncing. The missing area now replays
+    # newest first, including cancellations that arrive before approvals.
+    seen = check(venue.get(f"{path}/encounters", headers=headers)).json()["encounters"]
+    assert len(seen) == len(badges) - len(delayed)
+    for badge, outgoing in reversed(backlog):
+        for receipt in reversed(outgoing):
+            sync(venue, path, badge, receipt)
+        sync(venue, path, badge, outgoing[0], "duplicate")
 
     # Other halves are still offline. Their late arrival on return must
     # respect cancellations made while the devices were apart.
@@ -86,10 +146,11 @@ def run(size):
             badges = [assign(venue, path, headers, person["id"], f"demo-{i}")
                       for i, person in enumerate(attendees, 1)]
             rehearse_talk(root / "talk.sqlite3", event, badges)
-            reconcile(venue, path, headers, badges)
+            delayed = access_point_outage(event, badges) if size >= 100 else set()
+            reconcile(venue, path, headers, badges, delayed)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("size", type=int, choices=(25,))
+    parser.add_argument("size", type=int, choices=(25, 100))
     run(parser.parse_args().size)
