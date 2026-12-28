@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 import sqlite3
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path
 from fastapi.responses import JSONResponse
+from pydantic import Field
 
 from ..context import AppContext
 from ..db import transaction
 from ..deps import EVENT_ID_PATTERN, Principal, get_conn, get_ctx, require_admin, require_operator
 from ..errors import ApiError
 from ..idempotency import run_idempotent
-from ..roster import import_roster, list_registrants, parse_roster
-from ..schemas import CreateEventIn, ImportRosterIn
+from ..roster import import_roster, list_registrants, parse_roster, set_sharing
+from ..schemas import CreateEventIn, ImportRosterIn, OperationId, RegistrantId, ShareField, Strict
 from ..security import hash_token, new_operator_token
 
 router = APIRouter(prefix="/v1")
@@ -102,3 +104,34 @@ def registrants(
     principal: Principal = Depends(require_operator), conn: sqlite3.Connection = Depends(get_conn)
 ) -> dict:
     return {"registrants": list_registrants(conn, principal.event_id)}
+
+
+class SharingIn(Strict):
+    operation_id: OperationId
+    consent_version: Annotated[int, Field(ge=1)]
+    networking_opt_in: bool
+    share: Annotated[set[ShareField], Field(max_length=3)]
+
+
+@router.post("/events/{event_id}/registrants/{registrant_id}/sharing")
+def update_sharing(
+    registrant_id: RegistrantId,
+    body: SharingIn,
+    principal: Principal = Depends(require_operator),
+    conn: sqlite3.Connection = Depends(get_conn),
+    ctx: AppContext = Depends(get_ctx),
+) -> JSONResponse:
+    """Record the guest's choices independently of CSV reimport or badge assignment."""
+    event_id, now, share = principal.event_id, ctx.now(), sorted(body.share)
+    status, result = run_idempotent(
+        conn,
+        scope=event_id,
+        operation_id=body.operation_id,
+        request={"op": "set_sharing", "registrant_id": registrant_id,
+                 **body.model_dump(exclude={"share", "operation_id"}), "share": share},
+        now=now,
+        action=lambda: (200, set_sharing(
+            conn, event_id, registrant_id, body.consent_version, body.networking_opt_in, share, now,
+        )),
+    )
+    return JSONResponse(result, status_code=status)

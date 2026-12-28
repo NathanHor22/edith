@@ -231,9 +231,48 @@ def import_roster(conn: sqlite3.Connection, event_id: str, rows: list[Row], now:
 def list_registrants(conn: sqlite3.Connection, event_id: str) -> list[dict[str, Any]]:
     rows = conn.execute(
         "SELECT r.registrant_id, r.name, r.status, r.consent_version, r.checked_in_at,"
+        " r.networking_opt_in, r.share_email, r.share_phone, r.share_linkedin,"
+        " r.contact_email <> '' AS has_email, r.phone <> '' AS has_phone,"
+        " r.linkedin <> '' AS has_linkedin,"
         " (SELECT a.assignment_id FROM assignments a WHERE a.event_id = r.event_id"
         "   AND a.registrant_id = r.registrant_id AND a.status = 'active') AS active_assignment_id"
         " FROM registrants r WHERE r.event_id = ? ORDER BY r.registrant_id",
         (event_id,),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def set_sharing(
+    conn: sqlite3.Connection, event_id: str, registrant_id: str, expected_version: int,
+    networking_opt_in: bool, share: list[str], now: float,
+) -> dict[str, Any]:
+    row = conn.execute(
+        "SELECT * FROM registrants WHERE event_id = ? AND registrant_id = ?",
+        (event_id, registrant_id),
+    ).fetchone()
+    if row is None:
+        raise ApiError(404, "registrant_not_found", "no such registrant in this event")
+    if row["status"] != "active":
+        raise ApiError(409, "registrant_cancelled", "registration is cancelled")
+    if row["consent_version"] != expected_version:
+        raise ApiError(409, "consent_changed", "reload the guest before changing their permissions")
+    values = {"email": "contact_email", "phone": "phone", "linkedin": "linkedin"}
+    if share and not networking_opt_in:
+        raise ApiError(422, "networking_disabled", "enable networking to share contact fields")
+    missing = [field for field in share if not row[values[field]]]
+    if missing:
+        raise ApiError(422, "contact_field_missing", "guest has no value for a selected field", missing)
+
+    flags = {f"share_{field}": field in share for field in values}
+    flags["networking_opt_in"] = networking_opt_in
+    version = expected_version
+    if any(row[key] != value for key, value in flags.items()):
+        version += 1
+        conn.execute(
+            "UPDATE registrants SET networking_opt_in = ?, share_email = ?, share_phone = ?,"
+            " share_linkedin = ?, consent_version = ?, updated_at = ?"
+            " WHERE event_id = ? AND registrant_id = ?",
+            (networking_opt_in, flags["share_email"], flags["share_phone"], flags["share_linkedin"],
+             version, now, event_id, registrant_id),
+        )
+    return {"registrant_id": registrant_id, "consent_version": version, **flags}

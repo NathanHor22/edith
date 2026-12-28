@@ -69,7 +69,8 @@ with the same content returns the stored result; different content returns 409
 | `POST /v1/events/{e}/operator-token` | admin | Rotate the operator token |
 | `GET /v1/events/{e}` | operator | Summary counts |
 | `POST /v1/events/{e}/roster/import` `{operation_id, csv}` | operator | Import or update the roster (all-or-nothing) |
-| `GET /v1/events/{e}/registrants` | operator | Roster with check-in state |
+| `GET /v1/events/{e}/registrants` | operator | Roster with check-in state, sharing choices and contact field availability |
+| `POST /v1/events/{e}/registrants/{registrant_id}/sharing` `{operation_id, consent_version, networking_opt_in, share}` | operator | Record the guest's choices before issuing a badge |
 | `POST /v1/events/{e}/assignments` `{operation_id, registrant_id, device_id}` | operator | Check in and return a signed package |
 | `GET /v1/events/{e}/assignments` | operator | Assignment log |
 | `GET /v1/events/{e}/assignments/{a}/package` | operator | Re-issue the package for an active badge |
@@ -96,6 +97,13 @@ current_work, needs, offers, event_goal`. Booleans accept `true/false/yes/no/1/0
 mean false and blank `networking_opt_in` means true. `status` is `active` or `cancelled`;
 cancelling revokes the active badge. Rows missing from a later file are left unchanged.
 Sample: [examples/synthetic_roster.csv](examples/synthetic_roster.csv).
+
+At the desk, read the guest's current `consent_version` from the roster, record their
+networking choice, and send the selected field names in `share` (any of `email`, `phone`
+and `linkedin`). The roster exposes field availability without revealing contact values.
+Reload the row after a version conflict. If a checked-in guest changes their choices,
+return and reissue their badge before starting a new saved meeting. Treat imported
+CSV rows as complete replacements and keep any desk choices when preparing corrections.
 
 ### Package
 
