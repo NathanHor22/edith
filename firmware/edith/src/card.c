@@ -247,6 +247,8 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
             msg = (message_t){"Open", "Mic at 5-10 cm", "Ask and send", '+'};
         if (view.live && view.state == EDITH_QUESTION_WAITING)
             msg = (message_t){"Unsent", "- to discard", "Retry", '+'};
+        if (view.wireless && view.state == EDITH_QUESTION_WAITING)
+            msg = (message_t){"Queued", "Waiting for Wi-Fi", "Discard", '-'};
         message(s, view.state == EDITH_QUESTION_IDLE, msg);
     }
 }

@@ -42,6 +42,9 @@ void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void
 static bool ready;
 static bool enrolled;
 static char owner[33];
+const char *assignment_voice(void) {
+    return ready && owner[0] && outbox_healthy() ? owner : NULL;
+}
 static approval_t candidate;
 static struct {
     uint8_t seed[16];

@@ -12,6 +12,21 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 042 · Wireless Q&A
+
+After check-in and active Wi-Fi setup, a [room bridge](../../pilot/README.md#wireless-qa)
+can display **Open** on enrolled badges. Lift to wake and tap **+** once.
+Wait for **Recording** before speaking. Tap **+** again to finish or **−**
+to cancel before upload. A held key or a key used to wake the panel cannot
+start capture. A quiet input can be retried while the room is open.
+
+The badge listens on TCP 39342 while eligible. Each request is bound to the
+assignment, Wi-Fi session and a fresh challenge. The encrypted reply carries
+status, a requested WAV or a generated test pattern. The microphone has no
+remote start command. Recording lasts at most 20 seconds. Until a matching
+receipt or expiry, the clip lives only in PSRAM. Start with a short supervised
+trial. Check [field results](../../docs/FIELD.md) before scaling up.
+
 ## Batch 040 · Supervised Wi-Fi updates
 
 The [maintenance desk](../../pilot/UPDATES.md) requires a matched rollback

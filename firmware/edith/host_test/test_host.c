@@ -251,7 +251,7 @@ static void test_card(void) {
     CHECK(memcmp(full + CARD_W * 216, part, 24 * CARD_W * sizeof *full) == 0);
 
     for (int state = EDITH_QUESTION_IDLE; state <= EDITH_QUESTION_SENDING; ++state) {
-        edith_question_view_t v = {(edith_question_state_t)state, 0, 20, false};
+        edith_question_view_t v = {(edith_question_state_t)state, 0, 20, false, false};
         for (int mode = 0; mode <= 3; ++mode) {
             int discovery = mode % 2;
             v.live = mode >= 2;
@@ -273,7 +273,7 @@ static void test_card(void) {
             }
         }
     }
-    edith_question_view_t v = {EDITH_QUESTION_RECORDING, 0, 0, false};
+    edith_question_view_t v = {EDITH_QUESTION_RECORDING, 0, 0, false, false};
     for (unsigned t = 0; t <= 20; ++t) {
         v.seconds_left = t;
         card_compact(full, 0, CARD_H, v, false, NULL);
@@ -352,7 +352,7 @@ static void test_name(void) {
     load_rows(&card, start, show);
     CHECK(name_receive(&card, show, start + 100) == NAME_SHOW && card.visible);
     CHECK(name_receive(&card, "I BEGIN 0000000c", start + 200) == NAME_ERROR && card.visible);
-    edith_question_view_t v = {EDITH_QUESTION_IDLE, 0, 0, false};
+    edith_question_view_t v = {EDITH_QUESTION_IDLE, 0, 0, false, false};
     card_compact(full, 0, CARD_H, v, false, &card);
     CHECK(count(36, 80, 1, NAME_H, 0x18e3) == NAME_H);
     CHECK(count(37, 80, 1, NAME_H, 0xf79c) == NAME_H);

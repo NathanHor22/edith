@@ -7,7 +7,7 @@ recommendation. They should leave with a private email containing only the conta
 each person agreed to share. A separate, deliberate action lets them ask the speaker a
 question. Networking never records a conversation.
 
-**Current stage — compact firmware 0.40.2 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.42.0 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 supports [verified check-in and return](pilot/README.md#enrolled-badges), lift and button wake,
 six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. Two physical badges authenticated in both directions.
@@ -21,8 +21,10 @@ workers through a laptop bridge. They report health over USB or
 shows assigned badges, voltage, firmware, storage and Q&A control status.
 Staff can [update returned badges](pilot/UPDATES.md)
 one at a time over Wi-Fi, with USB supervision and automatic rollback during the trial boot. The separate
-[fleet tools](fleet/README.md) analyse saved observations. The pilot uses synthetic attendees. One spoken
-question reached local moderation from the physical badge over USB.
+[fleet tools](fleet/README.md) analyse saved observations. The pilot uses synthetic attendees.
+After check-in and Wi-Fi setup, a moderator can open [wireless Q&A](pilot/README.md#wireless-qa)
+from the dashboard. Only the wearer can start the microphone. The laptop retrieves
+each question with a permit and sends it to the private moderation queue.
 
 **One badge first.** Run the [USB check and local voice trial](firmware/edith/question/README.md#one-badge-voice-check).
 The [HTTPS rehearsal](pilot/README.md#one-badge-https-rehearsal) runs the compiled
@@ -60,7 +62,7 @@ needed. The [pilot](pilot/README.md) mounts venue and voice in one loopback proc
 | Wearable | [Compact firmware](firmware/edith/), [touchscreen comparison](firmware/touch/), [motion experiment](firmware/b01/) |
 | Meeting | [Bluetooth check](firmware/edith/README.md#batch-005-discovery), [pairing rules](firmware/edith/pair/), [signed receipts and undo](firmware/edith/meeting/) |
 | Event | [Venue check-in](venue/), [matching](matches/), [Cloudflare delivery](cloud/), [read-only Luma adapter](ticketing/) |
-| Q&A | [Dual mic](firmware/edith/audio/), [USB test](firmware/edith/question/), [optional Wi-Fi](firmware/edith/venue_link/), [admission and transcription](voice/) |
+| Q&A | [Dual mic](firmware/edith/audio/), [wireless room](pilot/README.md#wireless-qa), [USB test](firmware/edith/question/), [admission and transcription](voice/) |
 | Operations | [Fleet checks](fleet/), [system design and milestones](docs/EDITH.md), [field checklist](docs/FIELD.md) |
 
 **Before an event** verify physical storage recovery, authenticated two-badge pairing,

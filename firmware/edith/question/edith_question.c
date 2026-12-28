@@ -32,6 +32,7 @@ static struct {
     size_t request_offset, sent_through;
     bool exporting, exported, capturing;
     char checking[SESSION_LEN + 1];
+    char delivered[SESSION_LEN + 1];
 } bench;
 
 static uint64_t now_ms(void)
@@ -335,6 +336,7 @@ bool edith_question_clear_idle(void)
         secure_clear(bench.hash, sizeof bench.hash);
         secure_clear(bench.id, sizeof bench.id);
         secure_clear(bench.checking, sizeof bench.checking);
+        secure_clear(bench.delivered, sizeof bench.delivered);
         bench.started_ms = 0;
         bench.request_offset = bench.sent_through = 0;
         bench.exported = false;
@@ -392,10 +394,81 @@ void edith_question_visible(uint32_t generation)
     xSemaphoreGive(bench.lock);
 }
 
+void edith_question_prompt(uint32_t generation, bool visible)
+{
+    if (!bench.lock) return;
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    if (bench.policy.wireless && generation == bench.policy.generation) {
+        if (!visible) bench.policy.prompt_at = 0;
+        else if (!bench.policy.prompt_at) bench.policy.prompt_at = now_ms();
+    }
+    xSemaphoreGive(bench.lock);
+}
+
 static bool identifier(const char *text)
 {
     const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
     return *text && text[strspn(text, alphabet)] == 0;
+}
+
+static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t expires_ms,
+                            uint8_t *reply, size_t capacity)
+{
+    question_policy_t *p = &bench.policy;
+    uint64_t now = now_ms();
+    if (capacity < 192 || now >= expires_ms || bench.export_requested || bench.exporting ||
+        bench.checking[0] || (!p->wireless && p->state != EDITH_QUESTION_IDLE)) return 0;
+    if (!strcmp(command, "PROBE") && p->state == EDITH_QUESTION_IDLE && !bench.capturing &&
+        capacity >= EDITH_AUDIO_WAV_CAPACITY) {
+        probe_bytes(reply, 0, EDITH_AUDIO_WAV_CAPACITY);
+        return EDITH_AUDIO_WAV_CAPACITY;
+    }
+
+    char sid[25], id[33], hash[65], extra;
+    unsigned duration, grace;
+    if (sscanf(command, "OPEN %24s %u %u %c", sid, &duration, &grace, &extra) == 3 &&
+        strlen(sid) == 24 && identifier(sid) && duration <= 3600000 && grace >= 20000 && grace <= 120000) {
+        uint64_t deadline = challenge_ms + duration;
+        if (!strcmp(sid, bench.delivered))
+            return snprintf((char *)reply, capacity, "SAVED");
+        if (bench.capturing && !p->wireless) return 0;
+        if ((!p->wireless || !strcmp(sid, bench.session)) && deadline > now &&
+            deadline + grace <= expires_ms &&
+            question_policy_open(p, now, deadline, deadline + grace))
+            strcpy(bench.session, sid);
+        else if (!p->wireless || strcmp(sid, bench.session)) return 0;
+    } else if (sscanf(command, "GET %24s %32s %c", sid, id, &extra) == 2) {
+        if (!p->wireless || strcmp(sid, bench.session) || strcmp(id, bench.id) || !bench.clip ||
+            capacity < bench.clip_bytes ||
+            (p->state != EDITH_QUESTION_SENDING && !question_policy_send(p))) return 0;
+        // The transport owns its copy. Retain the original until the exact receipt or expiry.
+        memcpy(reply, bench.clip, bench.clip_bytes);
+        return bench.clip_bytes;
+    } else if (sscanf(command, "ACK %24s %32s %64s %c", sid, id, hash, &extra) == 3) {
+        if (!p->wireless || p->state != EDITH_QUESTION_SENDING || strcmp(sid, bench.session) ||
+            strcmp(id, bench.id) || strcmp(hash, bench.hash)) return 0;
+        strcpy(bench.delivered, sid);
+        question_policy_complete(p, now, true);
+        discard_clip();
+    } else if (strcmp(command, "POLL")) return 0;
+
+    if (p->state == EDITH_QUESTION_IDLE) return snprintf((char *)reply, capacity, "IDLE");
+    if (p->state == EDITH_QUESTION_SAVED) return snprintf((char *)reply, capacity, "SAVED");
+    if (bench.clip && (p->state == EDITH_QUESTION_WAITING || p->state == EDITH_QUESTION_SENDING))
+        return snprintf((char *)reply, capacity, "CLIP %s %s %s %u %u", bench.session, bench.id, bench.hash,
+                        (unsigned)bench.clip_bytes, (unsigned)(p->armed_until - p->recording_at));
+    return snprintf((char *)reply, capacity, "OPEN %s %u", bench.session, (unsigned)p->state);
+}
+
+size_t edith_question_remote(const char *command, uint64_t challenge_ms, uint64_t expires_ms,
+                             uint8_t *reply, size_t capacity)
+{
+    if (!bench.lock) return 0;
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    sync_policy();
+    size_t n = remote_locked(command, challenge_ms, expires_ms, reply, capacity);
+    xSemaphoreGive(bench.lock);
+    return n <= capacity ? n : 0;
 }
 
 static void wifi_complete(venue_result_t result, void *context)
@@ -425,6 +498,12 @@ bool edith_question_usb_line(const char *line)
     const char *response = "ERROR state";
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     sync_policy();
+    if (bench.policy.wireless) {
+        xSemaphoreGive(bench.lock);
+        fputs("Q ERROR busy\n", bench.usb);
+        fflush(bench.usb);
+        return true;
+    }
     bool matches = strcmp(bench.session, session) == 0;
     bool free_to_send = !bench.export_requested && !bench.exporting && !bench.checking[0];
     bool probe = fields == 3 && strcmp(command, "PROBE") == 0 && strcmp(session, "probe") == 0 &&

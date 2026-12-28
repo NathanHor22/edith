@@ -29,12 +29,13 @@ and package signatures remain valid. The venue API docs are at
    `POST /venue/v1/events/{event}/assignments/{assignment}/voice`.
    The response contains `token`, `device`, `event_id` and `expires`.
    Repeating the call reissues the same voice credential while the assignment
-   remains active. Provision it alongside the signed venue package. The badge
-   sends `Authorization: Bearer <token>` and `X-Device: <device>` to voice.
+   remains active. For [wireless Q&A](#wireless-qa) the desk handles this
+   step automatically and keeps the voice credential on the laptop.
 3. Open a question session through `POST /voice/v1/events/{event}/sessions`
    with the event operator bearer. The server supports a control socket.
-   The current compact firmware uses [USB session control](../firmware/edith/question/README.md)
-   and the [voice permit and upload contract](../voice/README.md#api).
+   A moderator can also open the room in the browser. Both wireless and
+   [USB bench trials](../firmware/edith/question/README.md) use the same
+   [voice permit and upload contract](../voice/README.md#api).
 4. Revoke or verify return through the [venue assignment API](../venue/README.md).
    The voice API checks the venue assignment at each authenticated operation,
    including the final upload commit and control heartbeat. Previously committed
@@ -45,6 +46,60 @@ The simulation covers provisioning, event isolation, token rotation, upload
 and replay, expiry, revocation during an upload, and refusal of stale
 credentials after verified return. It uses temporary state and synthetic WAV
 bytes. Local transcription is a separate [voice worker](../voice/README.md#local-transcription).
+
+## Wireless Q&A
+
+Use enrolled compact firmware 0.42.0 or later, synthetic check-ins and a
+private venue LAN. Run the pilot above. Issue the cards, then follow
+[wireless setup](#wireless-health) without `--rest`. Allow the laptop to
+reach TCP 39342 on each badge. The laptop initiates every transfer. Leave
+the pilot bound to loopback. Check that the card and Wi-Fi lifetimes both
+cover the question window and its upload grace.
+
+1. Use one private `STATE` directory for the room. The bridge selects every
+   active assignment for the event with a matching signed Wi-Fi profile
+   there at startup. Restart after changing badges or profiles. Supply
+   `EDITH_VENUE_SECRET` and the event's `EDITH_OPERATOR_TOKEN` privately.
+   Substitute the event ID, room and state path. The default pilot port is
+   8781. Use `--pilot-port` if needed. For a silent preflight, add
+   `--probe` while all badges are idle. It verifies one generated 20-second
+   WAV per badge in sequence, then exits. Start the bridge without that
+   flag for the live trial.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.questions --state STATE --event EVENT_ID --room main
+```
+
+2. In another shell point `EDITH_VOICE_DB` to the launcher's voice database.
+   Use a downloaded Faster-Whisper model directory. Use `--device cuda`
+   on a configured GPU laptop. Keep this worker local for the bench trial.
+
+```powershell
+$env:EDITH_VOICE_DB = Join-Path "$env:LOCALAPPDATA\Edith\Pilot" 'voice.sqlite3'
+uv --project pilot run --locked --extra trial python -m edith_voice.worker --model LOCAL_FOLDER
+```
+
+3. Check **Q&A ready** on the [venue monitor](#venue-monitor). In
+   [Live Q&A](http://127.0.0.1:8781/voice/live), open the same event and
+   room as moderator. First let the prompt expire without pressing a key.
+   Confirm zero submissions. For a consented voice test, open a new window.
+   Lift the badge, tap **+** at **Open**, speak when **Recording** appears
+   and tap **+** again to finish. The limit is 20 seconds. **−** cancels
+   before transfer. **Saved** confirms the server receipt. Check the
+   private moderation queue before approving anything for display.
+4. Leave the bridge running through the upload grace period (45 seconds
+   in the browser). Stop it with Ctrl+C, clear the wireless profiles
+   using the procedure below and complete verified return. The ordinary
+   pilot database contains private audio and text. Protect it accordingly.
+
+The bridge receives room updates over the local voice socket. A fresh
+authenticated badge response is required for each control heartbeat.
+After 15 seconds without an offer, an unused prompt closes. A capture
+started on time can finish and retry within grace. The bridge requests a
+permit before fetching audio and limits retrieval to 25 at once. A retry
+uses the same question ID and checks the session, ID and SHA-256 before
+confirming receipt. Unsent WAVs expire from RAM and cannot survive a reboot.
+Kube32 can monitor health independently. It does not transport questions.
 
 ## Venue monitor
 
@@ -88,9 +143,9 @@ the last reported version. Charger inactive does not prove a full battery.
 Loss of all reports can also mean that the monitor or controller stopped.
 
 **Q&A ready** counts recent authenticated voice control heartbeats independently
-of Kube32. A voice credential on its own shows **Waiting**. The current compact
-firmware still uses USB session control, so a healthy badge can have no voice
-heartbeat. An open Q&A room, microphone performance, upload and transcription
+of Kube32. A voice credential on its own shows **Waiting**. Run the
+[room bridge](#wireless-qa) for wireless control. An open Q&A room,
+microphone performance, upload and transcription
 each need separate checks.
 
 The operator-only endpoint `GET /venue/v1/events/{event_id}/fleet` returns

@@ -236,7 +236,7 @@ static void usb_input(int c, uint32_t now) {
             if (used < sizeof line && (line[0] == 'I' || line[0] == 'A' || !radio_active())) {
                 line[used] = 0;
                 if (line[0] == 'I' || line[0] == 'A') name_command(line, now);
-                else if (!update_locked()) {
+                else if (!update_locked() && !edith_question_view().wireless) {
                     fleet_pause();
                     if (line[0] == 'V') venue_live_usb_line(line, used, stdout);
                     else edith_question_usb_line(line);
@@ -357,7 +357,7 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B40 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B42 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "offline. Bluetooth on demand only. Audio off");
 
@@ -440,7 +440,13 @@ void app_main(void) {
         }
         wake_update(&wake, now);
         edith_question_view_t next = edith_question_view();
-        fleet_tick(now, radio_active() || next.state != EDITH_QUESTION_IDLE || edith_question_checking());
+        uint32_t elapsed = now - name_card.started_ms;
+        uint32_t remaining = lcd_ok && name_card.visible && elapsed < name_card.lifetime_ms ?
+                             name_card.lifetime_ms - elapsed : 0;
+        fleet_tick(now, radio_active() || (next.state != EDITH_QUESTION_IDLE && !next.wireless) ||
+                   edith_question_checking(), remaining);
+        // A wireless offer can change the view. Draw it before accepting a press.
+        next = edith_question_view();
         if (update_locked()) update_tick(lcd_ok && imu_ok && !name_card.visible &&
                                          !assignment_has_records() && !radio_active() &&
                                          next.state == EDITH_QUESTION_IDLE);
@@ -475,6 +481,8 @@ void app_main(void) {
             if (!meeting_shown) released = false;
             else if (transition) ESP_LOGI(TAG, "meeting prompt drawn %d", (int)meeting.state);
         }
+        if (view.wireless)
+            edith_question_prompt(view.generation, lit && lcd_ok && (!changed || drew));
         if (view.state == EDITH_QUESTION_SHOW_RECORDING && drew)
             edith_question_visible(view.generation);
         if (now - last_diag >= DIAG_PERIOD_MS) {

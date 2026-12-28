@@ -10,6 +10,34 @@ static void press(question_policy_t *policy, uint64_t time)
 
 int main(void)
 {
+    question_policy_t wifi = {0};
+    assert(question_policy_open(&wifi, 100, 60100, 105100));
+    press(&wifi, 200);  // No rendered prompt, including a wake from sleep.
+    assert(wifi.state == EDITH_QUESTION_ARMED);
+    wifi.prompt_at = 240;
+    press(&wifi, 250);  // Still held.
+    assert(wifi.state == EDITH_QUESTION_ARMED);
+    question_policy_buttons(&wifi, 300, false, false);
+    question_policy_buttons(&wifi, 331, false, false);
+    assert(question_policy_open(&wifi, 10000, 70000, 115000));
+    assert(wifi.armed_until == 60100 && wifi.upload_until == 105100);
+    question_policy_tick(&wifi, 25000);
+    assert(wifi.state == EDITH_QUESTION_IDLE);
+    assert(!question_policy_open(&wifi, 25000, 24999, 60000));
+    assert(question_policy_open(&wifi, 25000, 30000, 75000));
+    wifi.prompt_at = 25001;
+    press(&wifi, 29000);
+    assert(wifi.state == EDITH_QUESTION_SHOW_RECORDING);
+    question_policy_visible(&wifi, 29050, wifi.generation);
+    assert(wifi.recording_until == 49050);
+    question_policy_finish(&wifi, 49050, wifi.generation, EDITH_QUESTION_WAITING);
+    assert(wifi.wireless && !wifi.send_requested && question_policy_send(&wifi));
+    question_policy_tick(&wifi, 74999);
+    assert(wifi.state == EDITH_QUESTION_SENDING);
+    question_policy_tick(&wifi, 75000);
+    assert(wifi.state == EDITH_QUESTION_IDLE && !wifi.wireless);
+    assert(question_policy_live(&wifi, 76000));
+
     question_policy_t live = {0};
     assert(question_policy_live(&live, 10));
     assert(!question_policy_live(&live, 20));

@@ -1,5 +1,9 @@
 # Edith Q&A bench capture
 
+For dashboard control on enrolled firmware 0.42.0+, follow
+[wireless Q&A](../../../pilot/README.md#wireless-qa). The procedures below
+cover the separate USB bench and USB-provisioned HTTPS paths.
+
 One badge can hold one question at a time. A trusted USB operator arms a 60-second window. The wearer presses the physical **+** key after arming. The recording prompt must be visible before the capture worker can start. A physical **−** press discards a recording or waiting clip. Capture and USB export close at 60 seconds. An already started Wi-Fi transfer retains its buffer until the network task finishes.
 
 ## Opt-in live pilot

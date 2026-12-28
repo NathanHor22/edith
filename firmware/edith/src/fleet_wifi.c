@@ -1,9 +1,12 @@
 #include "fleet_wifi.h"
 #include "update.h"
+#include "qa_link.h"
 
 #ifndef EDITH_ENROLLED
 void fleet_pause(void) {}
-void fleet_tick(uint32_t now, bool busy) { (void)now; (void)busy; }
+void fleet_tick(uint32_t now, bool busy, uint32_t assignment_ms) {
+    (void)now; (void)busy; (void)assignment_ms;
+}
 #else
 #include "assignment.h"
 #include "fleet_policy.h"
@@ -38,6 +41,7 @@ static struct {
     uint32_t initial_view;
     bool armed_once;
     uint8_t request[32], response[32], last[8];
+    uint8_t voice_in[32], voice_out[32];
 } session;
 static esp_netif_t *station;
 static esp_event_handler_instance_t on_loss, on_ip;
@@ -81,6 +85,7 @@ static void event(void *ctx, esp_event_base_t base, int32_t id, void *data) {
 }
 
 void fleet_pause(void) {
+    qa_close();
 #ifdef EDITH_UPDATES
     update_abort();
 #endif
@@ -201,7 +206,7 @@ static bool answer(uint32_t now) {
     return !r && sendto(fd, reply, n + 16, 0, (struct sockaddr *)&peer, peer_size) == (int)n + 16;
 }
 
-void fleet_tick(uint32_t now, bool busy) {
+void fleet_tick(uint32_t now, bool busy, uint32_t assignment_ms) {
     int64_t t = esp_timer_get_time();
     if (until && until <= t) {
         until = 0;
@@ -232,6 +237,13 @@ void fleet_tick(uint32_t now, bool busy) {
                 return;
             }
         } else {
+            if (!p->rest && !update_locked()) {
+                uint64_t end = (uint64_t)p->expires / 1000;
+                uint64_t returned = (uint64_t)t / 1000 + assignment_ms;
+                if (qa_tick(address, assignment_ms ? assignment_voice() : NULL,
+                            returned < end ? returned : end, session.voice_in, session.voice_out))
+                    fleet_answered(p, esp_timer_get_time());
+            }
             if (t < session.poll) return;
             session.poll = t + 50000;
             if (answer(now)) fleet_answered(p, esp_timer_get_time());
@@ -256,7 +268,7 @@ static bool configure(const char *args) {
     unsigned ttl, rest;
     if (!sep || sep >= end || sscanf(args, "%5u %3u", &ttl, &rest) != 2 ||
         ttl < 60 || ttl > 86400 || (rest && (rest < 15 || rest > 120))) return false;
-    uint8_t raw[32], request[32], response[32];
+    uint8_t raw[32], request[32], response[32], voice_in[32], voice_out[32];
     char message[256], tag[65];
     wifi_config_t wifi = {0};
     wifi.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
@@ -275,6 +287,10 @@ static bool configure(const char *args) {
     ok = ok && sign(root, message, n, request);
     n = snprintf(message, sizeof message, "edith-reply-v1\n%s", challenge);
     ok = ok && sign(root, message, n, response);
+    n = snprintf(message, sizeof message, "edith-voice-in-v1\n%s", challenge);
+    ok = ok && sign(root, message, n, voice_in);
+    n = snprintf(message, sizeof message, "edith-voice-out-v1\n%s", challenge);
+    ok = ok && sign(root, message, n, voice_out);
     if (ok) {
         fleet_clear();
         session.wifi = wifi;
@@ -282,10 +298,14 @@ static bool configure(const char *args) {
         fleet_begin(&session.policy, esp_timer_get_time(), ttl, rest);
         memcpy(session.request, request, sizeof request);
         memcpy(session.response, response, sizeof response);
+        memcpy(session.voice_in, voice_in, sizeof voice_in);
+        memcpy(session.voice_out, voice_out, sizeof voice_out);
     }
     venue_erase(&wifi, sizeof wifi);
     venue_erase(request, sizeof request);
     venue_erase(response, sizeof response);
+    venue_erase(voice_in, sizeof voice_in);
+    venue_erase(voice_out, sizeof voice_out);
     venue_erase(tag, sizeof tag);
     venue_erase(raw, sizeof raw);
     return ok;

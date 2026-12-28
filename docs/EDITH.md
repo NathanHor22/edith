@@ -7,7 +7,7 @@ from simulations and remaining release tests. Batches identify areas of work. A 
 number does not certify the earlier physical trials.
 
 **What runs today.** The [compact badge](../firmware/edith/) displays a temporary name,
-supports on-demand BLE discovery and runs supervised Q&A. A [local pilot](../pilot/) hosts check-in,
+supports on-demand BLE discovery and runs [wireless Q&A](../pilot/README.md#wireless-qa). A [local pilot](../pilot/) hosts check-in,
 voice admission and moderation. A [separate rehearsal](../integration/) runs the contact
 flow through a local Cloudflare Worker using synthetic guests. The trusted laptop verifies
 the signed assignment. An enrolled badge authenticates the venue's authorization for one
@@ -52,8 +52,9 @@ flowchart TB
     F -.->|Local failure and event opt-in| G[Agora RTC and Real-Time STT]
     G -.-> M[Local speaker and moderation view]
     F --> M
-    V <-->|Local Wi-Fi for sessions and sync| B[Badge A]
-    V <-->|Local Wi-Fi for sessions and sync| P[Badge B]
+    V <-->|Room control, permits and receipts on loopback| W[Room bridge]
+    W <-->|Encrypted Q&A over Wi-Fi| B[Badge A]
+    W <-->|Encrypted Q&A over Wi-Fi| P[Badge B]
     B <-->|Authenticated BLE, no Wi-Fi needed| P
     B -. signed health over Wi-Fi or USB .-> H[Edith desk bridge]
     P -. signed health over Wi-Fi or USB .-> H
@@ -186,11 +187,18 @@ and attendees. Anyone eligible can still connect if a recommendation is missing 
 
 ## 5. Voice Q&A under load
 
-In the [supervised build](../firmware/edith/question/) the operator arms one session over
-USB. The badge keeps one PCM WAV in PSRAM. A second PLUS press, sustained silence
-after speech or the 20-second limit ends capture. MINUS cancels capture or discards
-a waiting clip. The operator chooses USB or [provisioned HTTPS](../firmware/edith/venue_link/)
-for delivery. A power loss or expiry can lose a pending question. The server accepts
+The moderator opens a room in the browser. The [desk bridge](../pilot/README.md#wireless-qa)
+follows that room's local control socket and forwards the remaining window over
+authenticated Wi-Fi. USB is used at setup. Kube32 health runs separately. An unused
+prompt closes after 15 seconds without renewal. A new PLUS press while the prompt
+is visible starts one question. A second press, sustained silence after speech or
+the 20-second limit ends capture. MINUS discards it before transfer.
+
+The badge keeps one PCM WAV in PSRAM. The desk gets an upload permit, fetches and
+checks the clip, then relays the server's matching receipt. A question started
+before closing can finish within the upload grace period. The [USB bench](../firmware/edith/question/)
+and [provisioned HTTPS](../firmware/edith/venue_link/) paths remain available.
+A power loss or expiry can lose a pending question. The server accepts
 Ogg Opus, but the current badge still transmits WAV. Budget about **320 MB** for 500 full
 uncompressed clips. At 10 Mbps that is at least 256 seconds of payload alone. This
 exceeds the pilot window, so keep physical trials small until compression, queue lifetime

@@ -46,9 +46,32 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Online speech | Run the [one-badge Agora trial](../voice/AGORA.md) with synthetic audio first. Confirm a complete final transcript, agent shutdown, offline recovery and a single moderation record before a live comparison. | Live Agora STT transcribed a 2.835 s synthetic question exactly, including its final acronym. The run took 8.5 s including startup, replay and shutdown. No agents remained active. The 20 s replay and outage tests ran offline. One wearer trial had no settled Agora caption and used the local fallback. A quiet 11.875 s synthetic clip returned zero updates before the replay level change and three final sentences with it. On 0.26.0 the same 16.02 s wearer clip reached both engines without a USB retry. Agora returned a final transcript in 19.39 s and local Whisper took 5.50 s. The transcripts differed on the opening and one phrase. A wider accuracy trial remains open. |
 | Reliable handoff | Complete a 20-second clip with one lost block. Confirm a single matching receipt, no submission for corrupt audio and no duplicate after a lost reply. | The physical USB probe verified 640,044 bytes, including a separate run with one dropped chunk and just one block retry. End-to-end acknowledgement and corruption cases also have host coverage. |
 | Storage and restart | Test the receipt journal on an expendable card, then implement protected pending audio. Interrupt power and recover the correct clip and submission ID. | Card probe timed out. Current audio is volatile. The receipt journal has no audio storage. |
-| Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Session control still uses USB. The provisioned HTTPS path needs real association, TLS and reconnection tests. |
+| Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Dashboard control and a generated WAV passed on the local Wi-Fi bridge. Test a live retry on hardware. The separate USB-provisioned HTTPS path still needs physical TLS checks. |
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
+
+**Batch 042.** An enrolled, USB-powered compact badge accepted signed
+0.42.0, passed the Kube32 readiness gate and booted the new slot again.
+The moderator opened [wireless Q&A](../pilot/README.md#wireless-qa) in a
+browser. The badge entered the open state and the fleet view showed an
+active voice link. No question appeared in the silent trial. A generated
+20-second WAV (640,044 bytes) transferred from the badge in 2.61 seconds
+on one attempt and matched the expected digest. USB supplied power, check-in,
+Wi-Fi setup, a diagnostic read and return.
+
+In the first speech trial the test listener stopped during recording.
+We extended the bench listener through upload grace. The laptop lost the
+test network in the next window and the badge returned to idle. Neither
+attempt produced a receipt. A separate simulated radio sent 4.59 seconds
+of synthetic speech over loopback. With the local GPU model already warm,
+the transcript reached private review in 0.70 seconds. This excludes badge
+capture and venue airtime. Automated tests cover a lost acknowledgement,
+reconnection during grace, mismatched receipts and revoked assignments.
+Both signed builds passed verification. The second badge stayed on 0.40.2
+when the test network became unavailable before installation. Both badges
+passed the USB return and reassignment tests and reported health to Kube32.
+Physical speech delivery, simultaneous wireless prompts and a 500-radio
+workload still need validation.
 
 **Batch 041.** The [venue monitor](../pilot/README.md#venue-monitor) showed
 two USB-powered 0.40.2 badges with synthetic assignments and real Kube32
@@ -61,8 +84,7 @@ A separate 500-assignment rehearsal used simulated Wi-Fi health and
 voice state. The browser checks covered filters, pagination, phone width,
 loss and recovery of the local service, and operator token rotation.
 The API tests exercised real local voice control heartbeats, sleep,
-credential expiry and event isolation. A 500-radio event and end-to-end
-wireless Q&A on physical badges remain untested.
+credential expiry and event isolation. This batch used simulated voice links.
 
 **Batch 040.** Both 16 MiB flash backups were checked before migration. On the
 first badge, the 0.40.0 baseline and rollback bootloader passed USB readback.

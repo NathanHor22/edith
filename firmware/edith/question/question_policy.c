@@ -5,6 +5,7 @@ enum { ARM_MS = 60000, LIVE_MS = 300000, RECORD_MS = 20000, BUTTON_MS = 30 };
 static void set_state(question_policy_t *policy, edith_question_state_t next)
 {
     if (policy->state != next) {
+        policy->prompt_at = 0;
         policy->finish_requested = false;
         policy->send_requested = false;
         policy->state = next;
@@ -14,6 +15,15 @@ static void set_state(question_policy_t *policy, edith_question_state_t next)
 
 void question_policy_tick(question_policy_t *policy, uint64_t now)
 {
+    if (policy->wireless) {
+        bool started = policy->state == EDITH_QUESTION_RECORDING ||
+                       policy->state == EDITH_QUESTION_WAITING || policy->state == EDITH_QUESTION_SENDING;
+        if (policy->state == EDITH_QUESTION_SAVED ? now >= policy->armed_until :
+            started ? now >= policy->upload_until :
+            now >= policy->armed_until || now >= policy->control_until)
+            question_policy_disarm(policy);
+        return;
+    }
     // Let the last live question finish and start its transfer. The wired
     // bench retains its original hard stop even during a recording.
     if (policy->live && now < policy->armed_until + RECORD_MS + 5000 &&
@@ -44,11 +54,32 @@ bool question_policy_live(question_policy_t *policy, uint64_t now)
     return true;
 }
 
+// The caller checks the session and assignment. Repeated offers can renew
+// connectivity but never extend a window or interrupt a capture.
+bool question_policy_open(question_policy_t *policy, uint64_t now, uint64_t deadline, uint64_t finish)
+{
+    question_policy_tick(policy, now);
+    if (deadline <= now || deadline - now > 3600000 || finish <= deadline ||
+        finish - deadline > 120000) return false;
+    if (policy->state == EDITH_QUESTION_IDLE) {
+        question_policy_arm(policy, now);
+        policy->wireless = policy->live = true;
+        policy->armed_until = deadline;
+        policy->upload_until = finish;
+    } else if (!policy->wireless || policy->state == EDITH_QUESTION_SAVED) {
+        return false;
+    }
+    policy->control_until = now + 15000;
+    return true;
+}
+
 void question_policy_disarm(question_policy_t *policy)
 {
     // The uploader owns the WAV until its completion callback. A sent question
     // cannot be recalled by the wearer or a serial disarm.
-    if (policy->state == EDITH_QUESTION_SENDING) return;
+    if (policy->state == EDITH_QUESTION_SENDING && !policy->wireless) return;
+    policy->wireless = false;
+    policy->control_until = policy->upload_until = 0;
     policy->armed_at = policy->armed_until = 0;
     policy->live = false;
     policy->recording_at = policy->recording_until = 0;
@@ -79,12 +110,13 @@ void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus,
                       policy->state == EDITH_QUESTION_RECORDING ||
                       policy->state == EDITH_QUESTION_WAITING)) {
         set_state(policy, EDITH_QUESTION_CANCELLED);
-    } else if (new_plus && !minus && policy->live && policy->state == EDITH_QUESTION_WAITING) {
+    } else if (new_plus && !minus && policy->live && !policy->wireless && policy->state == EDITH_QUESTION_WAITING) {
         policy->send_requested = true;
     } else if (new_plus && !minus && policy->state == EDITH_QUESTION_RECORDING &&
                policy->plus_changed > policy->recording_at) {
         policy->finish_requested = true;
-    } else if (new_plus && !minus &&
+    } else if (new_plus && !minus && (!policy->wireless ||
+               (policy->prompt_at && policy->plus_changed > policy->prompt_at)) &&
                (policy->state == EDITH_QUESTION_ARMED || policy->state == EDITH_QUESTION_WEAK ||
                 policy->state == EDITH_QUESTION_CANCELLED || policy->state == EDITH_QUESTION_ERROR)) {
         set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
@@ -107,7 +139,7 @@ void question_policy_finish(question_policy_t *policy, uint64_t now,
     question_policy_tick(policy, now);
     if (policy->state == EDITH_QUESTION_RECORDING && policy->generation == generation) {
         set_state(policy, state);
-        policy->send_requested = policy->live && state == EDITH_QUESTION_WAITING;
+        policy->send_requested = policy->live && !policy->wireless && state == EDITH_QUESTION_WAITING;
     }
 }
 
@@ -145,6 +177,7 @@ edith_question_view_t question_policy_view(question_policy_t *policy, uint64_t n
         .state = policy->send_requested ? EDITH_QUESTION_SENDING : policy->state,
         .generation = policy->generation,
         .live = policy->live,
+        .wireless = policy->wireless,
         .seconds_left = end > now ? (unsigned)((end - now + 999) / 1000) : 0,
     };
 }
