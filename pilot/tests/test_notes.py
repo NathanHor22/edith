@@ -51,6 +51,36 @@ def test_directory_decisions(text, key):
     assert (person.key if person else None) == key
 
 
+@pytest.mark.parametrize("text,key", [
+    ("Tadi saya borak dengan Encik Muhammad Amir bin Ismail. Send demo esok.", "amir"),
+    ("I just met Mohd Amir bin Ismail from Maju Tech. Hantar pricing.", "amir"),
+    ("Sembang dengan Puan Nur dari Cahaya. Follow up minggu depan.", "nur"),
+    ("I jumpa Nur dekat Maju Tech", None),
+    ("Jumpa Nur tadi", None),
+    ("Saya jumpa dengan Dr. Lim Wei Jian dari Maju Tech Sdn. Bhd.", "lim"),
+    ("我刚和陈伟聊了十分钟。明天联系。", "chen"),
+    ("刚认识了来自星辰科技的陈伟。Send demo tomorrow.", "chen"),
+    ("我刚见到陈伟先生。", "chen"),
+    ("认识了陈伟和李梅。", None),
+    ("我刚认识了陈威。", None),
+    ("I met Chen Wei", None),
+])
+def test_local_names_and_switches(text, key):
+    people = [Person("amir", "Mohd Amir bin Ismail", "Maju Tech Sdn Bhd", True, False),
+              Person("nur", "Nur Aina binti Salleh", "Cahaya Sendirian Berhad", True, False),
+              Person("other", "Nur Aliya", "Damai", True, False),
+              Person("lim", "Lim Wei Jian", "Maju Tech", True, False),
+              Person("chen", "陈伟", "星辰科技", True, False)]
+    person = resolve(text, people)
+    assert (person.key if person else None) == key
+
+
+def test_name_normalisation_cannot_force_a_match():
+    people = [Person("1", "Muhammad Amir", "Daya", True, False),
+              Person("2", "Mohd Amir", "Daya Sdn Bhd", True, False)]
+    assert resolve("Saya jumpa Muhammad Amir dari Daya", people) is None
+
+
 @pytest.fixture
 def notebook(rig, tmp_path):
     client, admin, clock = rig

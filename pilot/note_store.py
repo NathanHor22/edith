@@ -32,40 +32,57 @@ def words(text):
 
 def company(text):
     # Whisper can render ABC as A.B.C. or A B C.
-    return re.sub(r"\b[a-z](?: [a-z]\b)+", lambda m: m[0].replace(" ", ""), text)
+    text = re.sub(r"\b(?:sdn bhd|sendirian berhad)\b", " ", text)
+    return re.sub(r"\b[a-z](?: [a-z]\b)+", lambda m: m[0].replace(" ", ""), " ".join(text.split()))
+
+
+def spoken_name(text):
+    text = re.sub(r"^(?:mr|mrs|ms|dr|encik|puan|cik|dato sri|dato|datuk|tan sri|prof|doctor)\s+", "", text)
+    return re.sub(r"^(?:mohd|muhd|muhammad|mohamad|mohammad)\b", "muhammad", text)
+
+
+def mandarin(line):
+    # Keep the written name. Never infer a romanisation or translate a company.
+    line = re.sub(r"^(?:我)?(?:刚才|刚刚|刚)?(?:认识了?|见到|遇到|碰到|见了)\s*", "met ", line)
+    line = re.sub(r"^(?:我)?(?:刚才|刚刚|刚)?(?:跟|和)\s*(.+?)\s*聊(?:了|过)?.*$", r"met \1", line)
+    line = re.sub(r"^met 来自(.+?)的(\S+)", r"met \2 from \1", line)
+    return re.sub(r"(?<=[\u3400-\u9fff])(?:先生|女士)(?= |$)", "", line)
 
 
 def resolve(text, people):
     """Match the person introduced in the note, never a best-effort nearest name."""
-    line = words(text)
-    cue = re.compile(r"\b(?:spoke (?:to|with)|talked to|met|jumpa|berbual dengan|kenal)\b")
+    line = mandarin(words(text))
+    cue = re.compile(r"\b(?:spoke (?:to|with)|talked (?:to|with)|met(?: with)?|"
+                     r"jumpa(?: dengan)?|(?:sembang|berbual|borak|bercakap) dengan|"
+                     r"berkenalan dengan|kenal|bertemu(?: dengan)?)\b")
     mentions = cue.split(line)
-    if len(mentions) > 2 or re.search(r"\b(?:not|never|bukan|tak|tidak)\b", line):
+    if len(mentions) > 2 or re.search(r"\b(?:not|never|bukan|tak|tidak)\b|不是|或者", line):
         return None
-    subject = re.sub(r"^(?:mr|mrs|ms|dr|encik|puan) ", "", mentions[-1].strip())
+    subject = spoken_name(mentions[-1].strip())
     first, _, rest = subject.partition(" ")
     if not first:
         return None
+    names = [(p, spoken_name(words(p.name))) for p in people]
     others = re.findall(r"\b(?:and|or|dan|atau) (\w+)", subject)
-    if others and any(words(p.name).split(" ", 1)[0] in others for p in people):
+    if others and any(name.split(" ", 1)[0] in others for _, name in names):
         return None
     # Keep namesakes in the ambiguity check, even if one opted out.
-    people = [p for p in people if words(p.name).split(" ", 1)[0] == first]
-    full = [p for p in people if " " in words(p.name)
-            and (subject + " ").startswith(words(p.name) + " ")]
+    people = [p for p, name in names if name.split(" ", 1)[0] == first]
+    full = [(p, name) for p, name in names if (" " in name or re.search(r"[\u3400-\u9fff]", name))
+            and (subject + " ").startswith(name + " ")]
     if full:
-        people = full
-        rest = subject[len(words(full[0].name)):].strip()
+        people = [p for p, name in full]
+        rest = subject[len(full[0][1]):].strip()
     if not people:
         return None
-    workplace = re.match(r"^(?:from|at|dari|daripada|di) (.+)", rest)
+    workplace = re.match(r"^(?:from|at|dari|daripada|dekat|di|来自) (.+)", rest)
     if workplace:
         spoken = company(workplace[1]) + " "
-        people = [p for p in people if words(p.company)
+        people = [p for p in people if company(words(p.company))
                   and spoken.startswith(company(words(p.company)) + " ")]
     elif not full:
         # A stray first name in a reminder or a contradictory surname is weak evidence.
-        if rest and not re.match(r"^(?:send|follow|remind|about|he|she|they|i|we|hantar|dia|saya)\b", rest):
+        if rest and not re.match(r"^(?:send|follow|remind|about|he|she|they|i|we|hantar|dia|saya|tadi|nak|tolong)\b", rest):
             return None
         if len(mentions) == 1:
             people = [p for p in people if p.met]

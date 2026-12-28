@@ -73,7 +73,9 @@ press. The trial lasts five minutes by default. Use `--once` for one note.
 The laptop checks the speaker's assignment, validates the clip and runs
 local Whisper. The resolver uses the spoken name, company and existing
 two-sided meeting approvals in the same event. It recognises a limited set
-of English and Malay phrases. A first name alone can be ambiguous. Unclear
+of English, Malay and Mandarin phrases. It compares common Malaysian titles,
+some Mohd spellings and company suffixes, and can match a Chinese name in
+its original script. It does not invent transliterations. A first name alone can be ambiguous. Unclear
 notes keep their transcript without a link or a confirmation prompt.
 The resolver never creates a meeting or shares contact details.
 
