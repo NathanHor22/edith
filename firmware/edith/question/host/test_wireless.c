@@ -110,7 +110,68 @@ static void resume(const recovery_t *r, const char *metadata) {
     assert(bench.policy.state == EDITH_QUESTION_WAITING && !bench.policy.recording_at);
 }
 
+static void test_private_note(void) {
+    reset_badge();
+    assert(ask("NOTE OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
+    assert(edith_question_view().note && bench.policy.state == EDITH_QUESTION_ARMED);
+    assert(!ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
+    assert(!ask("POLL"));
+    // A press while the display sleeps may only wake it.
+    ticks += 50;
+    edith_question_buttons(true, false);
+    ticks += 50;
+    edith_question_buttons(true, false);
+    assert(bench.policy.state == EDITH_QUESTION_ARMED);
+    edith_question_prompt(bench.policy.generation, true);
+    for (int i = 0; i < 3; ++i) {
+        ticks += 50;
+        edith_question_buttons(false, false);
+        ticks += 50;
+        edith_question_buttons(false, false);
+        ticks += 50;
+        edith_question_buttons(true, false);
+        ticks += 50;
+        edith_question_buttons(true, false);
+        assert(bench.policy.state == EDITH_QUESTION_SHOW_RECORDING);
+        edith_question_visible(bench.policy.generation);
+        assert(bench.policy.state == EDITH_QUESTION_RECORDING);
+        ticks += 3000;
+        capture(bench.policy.generation);
+        assert(ask("NOTE POLL") && !strncmp(response, "CLIP ", 5));
+        assert(bench.clip && !recovery_pending() && !edith_question_view().backed);
+        if (i == 0) {
+            edith_question_buttons(false, true);
+            ticks += 50;
+            edith_question_buttons(false, true);
+            assert(bench.policy.state == EDITH_QUESTION_CANCELLED && !bench.clip);
+            edith_question_prompt(bench.policy.generation, true);
+        } else if (i == 1) {
+            sprintf(command, "NOTE GET %s %s", sid, bench.id);
+            assert(ask(command) == 50128);
+            sprintf(command, "NOTE EMPTY %s %s %s", sid, bench.id, bench.hash);
+            assert(!ask(command + 5));
+            assert(ask(command) && !strcmp(response, "UNHEARD"));
+            assert(bench.policy.state == EDITH_QUESTION_WEAK && !bench.clip);
+            edith_question_prompt(bench.policy.generation, true);
+        }
+    }
+    sprintf(command, "NOTE GET %s %s", sid, bench.id);
+    assert(!ask(command + 5));
+    assert(ask(command) == 50128 && !memcmp(response, "RIFF", 4));
+    assert(ask(command) == 50128);
+    sprintf(command, "NOTE ACK %s %s %s", sid, bench.id, bench.hash);
+    assert(!ask(command + 5));
+    assert(ask(command) && !strcmp(response, "SAVED") && !bench.clip);
+    assert(edith_question_view().note && !recovery_pending());
+    ticks += 3100;
+    assert(ask("POLL") && !strcmp(response, "IDLE") && !edith_question_view().note);
+    assert(ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
+    assert(!ask("NOTE POLL") && !edith_question_view().note);
+    puts("Private note prompt, cancel, retry, isolated transfer and receipt passed");
+}
+
 void test_wireless(void) {
+    test_private_note();
     network = (recovery_wifi_t){0, "test-network", "test-only-passphrase",
                                 "00001111222233334444555566667777", 11, {0}};
     recovery_wifi_t claimed;
@@ -128,6 +189,7 @@ void test_wireless(void) {
         char metadata[180];
         strcpy(metadata, response + 5);
         reset_badge();
+        assert(!ask("NOTE POLL") && !ask("NOTE OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
         assert(recovery_claim_wifi(&claimed));
         assert(claimed.remaining_ms == 101400 && !strcmp(claimed.seed, network.seed));
         assert(claimed.channel == network.channel);

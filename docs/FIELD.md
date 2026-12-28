@@ -19,6 +19,27 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Fleet | Two badges passed signed Wi-Fi updates, restart and offline Bluetooth. The first rejected a bad signature and recovered automatically from a failed trial. Earlier checks covered seven sleep cycles per badge, independent rejoin, Lease expiry and controller restart. | Physical AP outage, address changes, full-day load, battery-side current and loss of power during an update |
 | Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use and Kube32 at scale |
 
+## Batch 072 · Private notes
+
+The compact 0.47.0 firmware compiled with rollback enabled and a synthetic
+unit identity. The host exercised the visible prompt, new physical press,
+cancel, empty-transcript retry, RAM-only transfer and acknowledgement.
+Normal room commands could neither retrieve nor acknowledge a private clip.
+
+In a one-badge simulation, four synthetic English voice notes passed through
+the host build of the badge Opus encoder, an encrypted loopback radio,
+local Malaysian Faster-Whisper and an imported test roster with two Daniels.
+The full name and company examples selected the intended person three times.
+The first name alone stayed unlinked. The private preview held all four
+transcripts, with zero questions and zero exported contacts. Clearing the
+assignment removed the notes from the preview.
+
+This is an initial functional check. Test the [private note trial](../pilot/README.md#private-notes)
+on one enrolled badge before relying on the controls, radio timing or speech
+recognition. Repeat with local names, mixed speech and room noise. Check
+for wrong-person links as well as missed names. No badge was flashed for
+this software test.
+
 ## Software rehearsals
 
 **Decision after Batch 071** — keep the 25-person physical trial pending.

@@ -45,6 +45,7 @@ static struct {
     bool exporting, exported, capturing;
     char checking[SESSION_LEN + 1];
     char delivered[SESSION_LEN + 1];
+    bool note, delivered_note;
 } bench;
 
 static uint64_t now_ms(void)
@@ -108,6 +109,7 @@ static void sync_policy(void)
         discard_clip();
     }
     if (bench.policy.state == EDITH_QUESTION_IDLE) {
+        bench.note = false;
         if (bench.reconnect.seed[0]) secure_clear(&bench.reconnect, sizeof bench.reconnect);
         bench.session[0] = 0;
         bench.id[0] = 0;
@@ -284,6 +286,7 @@ static void capture(uint32_t generation)
         if (expected == EDITH_QUESTION_PREPARING) {
             xSemaphoreTake(bench.lock, portMAX_DELAY);
             sync_policy();
+            bool note = bench.note;
             const char *owner = assignment_voice();
             if (owner && bench.policy.state == expected && bench.policy.generation == generation) {
                 strcpy(staged.owner, owner);
@@ -293,7 +296,9 @@ static void capture(uint32_t generation)
             }
             xSemaphoreGive(bench.lock);
             staging = now_ms();
-            if (staged.bytes) written = recovery_stage(&staged, clip);
+            // The recovery slot can be read by the room relay after restart.
+            // A personal note stays in RAM until the private relay acknowledges it.
+            if (staged.bytes && !note) written = recovery_stage(&staged, clip);
         }
     }
     uint64_t staged_at = now_ms();
@@ -688,6 +693,7 @@ edith_question_view_t edith_question_view(void)
     sync_policy();
     edith_question_view_t view = question_policy_view(&bench.policy, now_ms());
     view.backed = recovery_pending() != NULL;
+    view.note = bench.note;
     xSemaphoreGive(bench.lock);
     return view;
 }
@@ -737,6 +743,7 @@ static size_t pending_locked(const recovery_t *r, const char *command, uint64_t 
         if (strcmp(sid, r->session) || strcmp(id, r->id) || strcmp(hash, r->hash) || !retire())
             return 0;
         strcpy(bench.delivered, sid);
+        bench.delivered_note = false;
         question_policy_notice(&bench.policy, now, true);
         return snprintf(reply, capacity, "SAVED");
     } else if (sscanf(command, "EXPIRE %24s %32s %c", sid, id, &extra) == 2) {
@@ -756,10 +763,18 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
     uint64_t now = now_ms();
     if (capacity < 192 || now >= expires_ms || bench.export_requested || bench.exporting ||
         bench.checking[0] || (!p->wireless && p->state != EDITH_QUESTION_IDLE)) return 0;
+    // Purpose is inside the authenticated command. A room client cannot poll,
+    // fetch or acknowledge a private clip, even with the correct IDs.
+    bool note = !strncmp(command, "NOTE ", 5);
+    if (note) {
+        if (recovery_pending() || !assignment_voice()) return 0;
+        command += 5;
+    }
+    if (p->state != EDITH_QUESTION_IDLE && note != bench.note) return 0;
     if (!bench.clip && recovery_pending())
         return pending_locked(recovery_pending(), command, now, challenge_ms, expires_ms,
                               (char *)reply, capacity);
-    if (!strcmp(command, "PROBE") && p->state == EDITH_QUESTION_IDLE && !bench.capturing &&
+    if (!note && !strcmp(command, "PROBE") && p->state == EDITH_QUESTION_IDLE && !bench.capturing &&
         capacity >= EDITH_AUDIO_WAV_CAPACITY) {
         probe_bytes(reply, 0, EDITH_AUDIO_WAV_CAPACITY);
         return EDITH_AUDIO_WAV_CAPACITY;
@@ -774,16 +789,25 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
     if (sscanf(command, "OPEN %24s %u %u %c", sid, &duration, &grace, &extra) == 3 &&
         strlen(sid) == 24 && identifier(sid) && duration <= 3600000 && grace >= 20000 && grace <= 120000) {
         uint64_t deadline = challenge_ms + duration;
-        if (!strcmp(sid, bench.delivered))
+        if (note == bench.delivered_note && !strcmp(sid, bench.delivered))
             return snprintf((char *)reply, capacity, "SAVED");
         if (bench.capturing && !p->wireless) return 0;
         bool new_offer = p->state == EDITH_QUESTION_IDLE;
         if ((!p->wireless || !strcmp(sid, bench.session)) && deadline > now &&
             deadline + grace <= expires_ms &&
             question_policy_open(p, now, deadline, deadline + grace)) {
-            if (new_offer) fleet_snapshot(&bench.reconnect);
+            if (new_offer) {
+                bench.note = note;
+                if (!note) fleet_snapshot(&bench.reconnect);
+            }
             strcpy(bench.session, sid);
         } else if (!p->wireless || strcmp(sid, bench.session)) return 0;
+    } else if (note && sscanf(command, "EMPTY %24s %32s %64s %c", sid, id, hash, &extra) == 3) {
+        if (p->state != EDITH_QUESTION_SENDING || !bench.clip || strcmp(sid, bench.session) ||
+            strcmp(id, bench.id) || strcmp(hash, bench.hash)) return 0;
+        discard_clip();
+        question_policy_unheard(p, now);
+        return snprintf((char *)reply, capacity, "UNHEARD");
     } else if (sscanf(command, "GET %24s %32s %c", sid, id, &extra) == 2) {
         if (!p->wireless || strcmp(sid, bench.session) || strcmp(id, bench.id) || !bench.clip ||
             capacity < bench.clip_bytes ||
@@ -796,6 +820,7 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
             !bench.clip || strcmp(sid, bench.session) || strcmp(id, bench.id) ||
             strcmp(hash, bench.hash) || !retire()) return 0;
         strcpy(bench.delivered, sid);
+        bench.delivered_note = note;
         if (p->state == EDITH_QUESTION_WAITING) question_policy_send(p);
         question_policy_complete(p, now, true);
         discard_clip();
@@ -814,6 +839,7 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
 size_t edith_question_reply_capacity(const char *command)
 {
     if (!strcmp(command, "PROBE")) return EDITH_AUDIO_WAV_CAPACITY;
+    if (!strncmp(command, "NOTE ", 5)) command += 5;
     size_t capacity = 192;
     if (bench.lock && !strncmp(command, "GET ", 4)) {
         xSemaphoreTake(bench.lock, portMAX_DELAY);

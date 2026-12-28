@@ -15,7 +15,7 @@ typedef struct {
     edith_question_state_t state;
     uint32_t generation;
     unsigned seconds_left;
-    bool live, wireless, backed;
+    bool live, wireless, backed, note;
 } edith_question_view_t;
 
 typedef struct {
@@ -42,6 +42,7 @@ void question_policy_finish(question_policy_t *policy, uint64_t now,
 void question_policy_saved(question_policy_t *policy);
 bool question_policy_send(question_policy_t *policy);
 void question_policy_complete(question_policy_t *policy, uint64_t now, bool delivered);
+void question_policy_unheard(question_policy_t *policy, uint64_t now);
 edith_question_view_t question_policy_view(question_policy_t *policy, uint64_t now);
 
 #endif

@@ -7,7 +7,7 @@ recommendation. They should leave with a private email containing only the conta
 each person agreed to share. A separate, deliberate action lets them ask the speaker a
 question. Networking never records a conversation.
 
-**Current stage — compact firmware 0.46.0 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.47.0 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 supports [verified check-in and return](pilot/README.md#enrolled-badges), lift and button wake,
 six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. Two physical badges authenticated in both directions.
@@ -33,6 +33,12 @@ The [wireless encoder](firmware/edith/audio/README.md#wireless-compression)
 compresses audio on the badge while the wearer speaks. Only a completed
 question can be saved or uploaded. A 20-second test clip takes 51,714 bytes
 in Opus. Speech quality and latency in a crowded room still need measurement.
+
+**Private notes.** In a separate [one-badge trial](pilot/README.md#private-notes),
+the wearer records their own reminder after a conversation. Local Whisper
+and the event directory can associate the text with one guest. When a
+name is ambiguous Edith saves the words alone. Notes stay outside Q&A,
+meeting receipts and contact emails. Hardware validation is pending.
 
 **One badge first.** Run the [USB check and local voice trial](firmware/edith/question/README.md#one-badge-voice-check).
 The [HTTPS rehearsal](pilot/README.md#one-badge-https-rehearsal) runs the compiled

@@ -253,11 +253,12 @@ static void test_card(void) {
 
     for (int state = EDITH_QUESTION_IDLE; state <= EDITH_QUESTION_EXPIRED; ++state) {
         edith_question_view_t v = {(edith_question_state_t)state, 0, 20, false, false, false};
-        for (int mode = 0; mode <= 7; ++mode) {
+        for (int mode = 0; mode <= 9; ++mode) {
             int discovery = mode % 2;
             v.live = mode >= 2;
             v.wireless = mode >= 4;
-            v.backed = mode >= 6;
+            v.backed = mode == 6 || mode == 7;
+            v.note = mode >= 8 && state != EDITH_QUESTION_IDLE;
             card_compact(full, 0, CARD_H, v, discovery != 0, NULL);
             CHECK(full[0] == paper && full[CARD_W * CARD_H - 1] == ink);
             CHECK(count(30, 40, 180, 28, ink) > 25);

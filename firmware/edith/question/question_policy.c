@@ -191,6 +191,13 @@ void question_policy_complete(question_policy_t *policy, uint64_t now, bool deli
     question_policy_tick(policy, now);
 }
 
+void question_policy_unheard(question_policy_t *policy, uint64_t now)
+{
+    if (!policy->wireless || policy->state != EDITH_QUESTION_SENDING) return;
+    set_state(policy, EDITH_QUESTION_WEAK);
+    question_policy_tick(policy, now);
+}
+
 edith_question_view_t question_policy_view(question_policy_t *policy, uint64_t now)
 {
     question_policy_tick(policy, now);

@@ -11,6 +11,17 @@ pending question has a one-use recovery profile. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The identity card works
 without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 072 · Private notes
+
+On an enrolled compact badge the [private pilot](../../pilot/README.md#private-notes)
+can offer an exclusive note window. The screen must be awake and show
+**Private / Note** before a fresh + press. The 20-second limit, mic indicator,
+stop and discard controls use the existing audio policy. The authenticated
+command prefix `NOTE ` selects this purpose. The normal room commands are
+blocked throughout, including reads and acknowledgements. An outstanding
+Q&A recovery slot also blocks notes. A note uses RAM only and never enters
+the card recovery path. Keep the badge connected until **Saved**.
+
 ## Batch 046 · Encoding during capture
 
 The wireless path compresses complete frames while the wearer speaks.

@@ -47,6 +47,54 @@ and replay, expiry, revocation during an upload, and refusal of stale
 credentials after verified return. It uses temporary state and synthetic WAV
 bytes. Local transcription is a separate [voice worker](../voice/README.md#local-transcription).
 
+## Private notes
+
+Batch 072 is a supervised, single-badge trial with synthetic guests. Use an
+enrolled 0.47.0 compact badge, an active assignment and an active Wi-Fi
+profile from the [wireless setup](#wireless-health). Leave enough time on
+both leases for the window and 90 seconds of transfer grace. Finish any
+outstanding question and stop the room relay for this badge first.
+
+Use the launcher's private data directory, the same `EDITH_VENUE_SECRET`,
+the event's `EDITH_OPERATOR_TOKEN` and an existing local Faster-Whisper
+model. Replace the placeholders. CUDA needs the local runtime on PATH.
+
+```powershell
+$badge = @('--data-dir', "$env:LOCALAPPDATA\Edith\Pilot", '--event', 'EVENT_ID', '--assignment', 'ASSIGNMENT_ID')
+uv --project pilot run --locked --extra trial python -m pilot.notes @badge capture --state STATE --model LOCAL_FOLDER --device cuda
+```
+
+Lift to wake. At **Private / Note**, tap **+**, wait for **Recording**,
+then say “I met Daniel from Alpha Labs. Send the drawings on Tuesday.”
+Tap **+** to finish or **−** to discard during recording. A pause can
+finish a clip, with a hard limit of 20 seconds. A new note requires another
+press. The trial lasts five minutes by default. Use `--once` for one note.
+
+The laptop checks the speaker's assignment, validates the clip and runs
+local Whisper. The resolver uses the spoken name, company and existing
+two-sided meeting approvals in the same event. It recognises a limited set
+of English and Malay phrases. A first name alone can be ambiguous. Unclear
+notes keep their transcript without a link or a confirmation prompt.
+The resolver never creates a meeting or shares contact details.
+
+Only the encrypted note payload goes to `notes.sqlite3` on this laptop.
+Event, assignment and clip IDs are visible in the index. The venue operator
+with the local secret can read the active badge's notes. The capture log
+omits their contents. The explicit preview below writes private text to
+the terminal. No audio is retained on disk. The badge shows **Saved**
+after the laptop commits. A power loss before that can lose the recording.
+If delivery is interrupted, check the preview before repeating the note.
+The Q&A worker, Agora, cloud export and contact emails do not receive notes.
+
+```powershell
+uv --project pilot run --locked --extra trial python -m pilot.notes @badge show
+uv --project pilot run --locked --extra trial python -m pilot.notes @badge clear
+```
+
+Preview before return. Clear test data when finished. The clear command
+deletes only this assignment's notes and remains available after return.
+There is no automatic cleanup or attendee delivery in this trial.
+
 ## Wireless Q&A
 
 Update the pilot first. Its base install includes the Opus decoder, and

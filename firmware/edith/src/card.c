@@ -208,7 +208,7 @@ static void compact_identity(strip_t s, const name_card_t *card) {
     label(s, mark, "OFFLINE", 120, 157, 1, MUTED);
 }
 
-static void counter(strip_t s, int seconds, bool live) {
+static void counter(strip_t s, int seconds, bool live, bool note) {
     label(s, mark, "RECORDING", 129, 58, 2, INK);
     disk(s, 62 * 4, 53 * 4, 18, RED);
     for (int i = 0; i < 2; ++i) {
@@ -219,10 +219,10 @@ static void counter(strip_t s, int seconds, bool live) {
         char digit[] = {(char)('0' + (i ? seconds % 10 : seconds / 10)), 0};
         label(s, wheel, digit, x + 25, 122, 0, PAPER);
     }
-    label(s, body, "Seconds left", 120, 163, 0, MUTED);
+    label(s, body, note ? "Private note" : "Seconds left", 120, 163, 0, MUTED);
     action(s, 60, '-', "Cancel");
     rect(s, 119, 205, 1, 24, RGB(104, 106, 99));
-    action(s, 180, '+', live ? "Send" : "Finish");
+    action(s, 180, '+', note ? "Save" : live ? "Send" : "Finish");
 }
 
 typedef struct {
@@ -230,8 +230,8 @@ typedef struct {
     char button;
 } message_t;
 
-static void message(strip_t s, bool discovery, message_t m) {
-    label(s, mark, discovery ? "DISCOVERY" : "Q&A", 120, 63, 3, INK);
+static void message(strip_t s, const char *section, message_t m) {
+    label(s, mark, section, 120, 63, 3, INK);
     label(s, title, m.heading, 120, 116, -1, INK);
     label(s, body, m.detail, 120, 153, 0, MUTED);
     action(s, 120, m.button, m.hint);
@@ -247,7 +247,7 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
     rect(s, 0, 194, CARD_W, 46, INK);
     dial(s, recording ? seconds * 3 : 30);
     if (recording) {
-        counter(s, seconds, view.live);
+        counter(s, seconds, view.live, view.note);
     } else if (view.state == EDITH_QUESTION_IDLE && !discovery) {
         compact_identity(s, card);
         if (view.backed) {
@@ -279,7 +279,19 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
             msg = (message_t){"Unsent", "- to discard", "Retry", '+'};
         if (view.wireless && view.state == EDITH_QUESTION_WAITING)
             msg = (message_t){"Queued", view.backed ? "On card" : "RAM only", "Discard", '-'};
-        message(s, view.state == EDITH_QUESTION_IDLE, msg);
+        if (view.note) {
+            if (view.state == EDITH_QUESTION_ARMED)
+                msg = (message_t){"Note", "Name and reminder", "Record", '+'};
+            if (view.state == EDITH_QUESTION_WAITING)
+                msg = (message_t){"Queued", "Keep badge on", "Discard", '-'};
+            if (view.state == EDITH_QUESTION_SENDING)
+                msg = (message_t){"Saving", "Mic off", "Please wait", 0};
+            if (view.state == EDITH_QUESTION_SAVED)
+                msg = (message_t){"Saved", "Private note", "Done", 0};
+            if (view.state == EDITH_QUESTION_CANCELLED)
+                msg = (message_t){"Discarded", "Mic off", "Retry", '+'};
+        }
+        message(s, view.note ? "PRIVATE" : view.state == EDITH_QUESTION_IDLE ? "DISCOVERY" : "Q&A", msg);
     }
 }
 
