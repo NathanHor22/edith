@@ -50,3 +50,13 @@ preserves the two sent jobs and the four private R2 objects. The rehearsal
 also checks that credentials are required to fetch inbox entries and that
 the entries cannot be fetched through a different event path. After the previews,
 retirement removes the Worker artifacts and blocks replay of that version.
+
+## Synthetic room
+
+Run `python -B -m integration.scale 25` from the repository root using the
+venue environment. This checks a simulated fleet outage, the talk and a
+room in which each guest meets two others. One in five connections is
+cancelled. The desk must identify each missing approval before accepting
+the final sync and signed return. The rehearsal compares every address,
+contact and shared field in the private export with an independent list.
+The export stays in a temporary database. No messages are sent.

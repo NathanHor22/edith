@@ -111,7 +111,7 @@ def sync(venue, path, badge, receipt, expected="accepted"):
     assert result["status"] == expected, result
 
 
-def sync_and_return(venue, path, headers, badge, receipts):
+def sync_and_return(venue, path, headers, badge, receipts, *, missing=()):
     assignment = badge["assignment_id"]
     operation = f"return-{assignment}"
     url = f"{path}/assignments/{assignment}/return"
@@ -119,7 +119,11 @@ def sync_and_return(venue, path, headers, badge, receipts):
         "operation_id": operation,
         "journal_receipt_ids": [record["receipt_id"] for record in receipts],
     }
-    check(venue.post(url, headers=headers, json=request), 422)
+    refused = check(venue.post(url, headers=headers, json=request), 409 if missing else 422)
+    if missing:
+        error = refused.json()["error"]
+        assert error["code"] == "unaccounted_receipts"
+        assert sorted(error["details"]["missing"]) == sorted(missing)
     key = bytes.fromhex(badge["credentials"]["receipt_key"])
     proof = mac_hex(key, wipe_message(badge["event_id"], assignment, badge["device_id"], operation))
     request.update(wipe_proof=proof, receipts=receipts)
