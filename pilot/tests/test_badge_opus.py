@@ -39,6 +39,38 @@ def encode():
     return convert
 
 
+def test_progressive_encoder_reads_only_published_pcm(encode):
+    stream = c.CDLL(os.environ["EDITH_OPUS_LIBRARY"]).edith_voice_opus_stream
+    ready_type = c.CFUNCTYPE(c.c_size_t, c.c_void_p, c.c_size_t)
+    stream.argtypes = (c.c_void_p, c.c_uint32, c.c_void_p, c.c_size_t, ready_type, c.c_void_p)
+    stream.restype = c.c_size_t
+    for samples in (1, 319, 320, 321, 15896, 15897, 320000):
+        pcm = (bytes(range(256)) * 2500)[:2 * samples]
+        reference = encode(pcm)
+        assert reference
+        live = c.create_string_buffer(len(pcm))
+        out = c.create_string_buffer(len(reference) + 16)
+        requested = []
+
+        @ready_type
+        def publish(_, need):
+            requested.append(need)
+            start = need - 640
+            live[start:need] = pcm[start:need]
+            return min(len(pcm), need)
+
+        n = stream(live, 43, out, len(reference), publish, None)
+        assert n == len(reference) and out.raw == reference + bytes(16)
+        assert requested == list(range(640, requested[-1] + 1, 640))
+
+    # Cancellation during the final drain and inconsistent producer lengths
+    # must not produce a valid clip.
+    for values in ([640, 0], [641], [640, 638], [638, 640], [639]):
+        replies = iter(values)
+        invalid = ready_type(lambda *_: next(replies, 0))
+        assert stream(live, 43, out, len(reference), invalid, None) == 0
+
+
 @pytest.mark.parametrize("samples", [320, 321, 15896, 15897, 16000, 48800, 319999, 320000])
 def test_duration_and_both_ends(encode, samples):
     # A short signal at either end makes a dropped final packet observable.

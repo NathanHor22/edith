@@ -8,7 +8,9 @@
 typedef enum {
     EDITH_AUDIO_CONTINUE, EDITH_AUDIO_FINISH, EDITH_AUDIO_CANCEL, EDITH_AUDIO_LIMIT
 } edith_audio_action_t;
-typedef edith_audio_action_t (*edith_audio_control_fn)(void *context);
+// pcm_bytes excludes the WAV header. This prefix is append-only, including
+// the burst of pre-roll frames published once the channel has been chosen.
+typedef edith_audio_action_t (*edith_audio_control_fn)(void *context, size_t pcm_bytes);
 
 /* Call at boot to hold GPIO7 low. Does not configure the codec or I2S. */
 esp_err_t edith_audio_hold_amplifier_off(void);

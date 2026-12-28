@@ -125,6 +125,7 @@ void fleet_snapshot(recovery_wifi_t *out) {
     memcpy(out->ssid, session.wifi.sta.ssid, sizeof out->ssid);
     memcpy(out->password, session.wifi.sta.password, sizeof out->password);
     memcpy(out->seed, session.recovery_seed, sizeof out->seed);
+    out->channel = session.wifi.sta.channel;
 }
 
 static bool voice_keys(const char *seed, uint8_t in[32], uint8_t out[32]) {
@@ -147,6 +148,8 @@ void fleet_resume_pending(void) {
         session.wifi.sta.pmf_cfg.capable = true;
         memcpy(session.wifi.sta.ssid, saved.ssid, sizeof saved.ssid);
         memcpy(session.wifi.sta.password, saved.password, sizeof saved.password);
+        // 0.45 left this byte unused. Unknown values request a normal scan.
+        if (saved.channel >= 1 && saved.channel <= 13) session.wifi.sta.channel = saved.channel;
         fleet_recover(&session.policy, esp_timer_get_time(), saved.remaining_ms);
     } else fleet_clear();
     venue_erase(&saved, sizeof saved);
@@ -186,10 +189,11 @@ static bool listen_station(void) {
     if (esp_netif_get_ip_info(station, &info) != ESP_OK || !info.ip.addr) return false;
     // Receive link-local address resolution during the short wake window.
     // After two misses return to modem sleep and the normal outage policy.
-    if (session.policy.expected_poll && session.policy.backoff < 2 &&
+    if (((session.policy.expected_poll && session.policy.backoff < 2) ||
+         (session.policy.recovery_until && session.policy.attempts == 1)) &&
         esp_wifi_set_ps(WIFI_PS_NONE) != ESP_OK) return false;
     // A channel hint starts the next scan here without pinning a BSSID.
-    // Keep it in this RAM session only. A failed join clears the hint.
+    // Only an opted-in pending question can carry it across a restart.
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) session.wifi.sta.channel = ap.primary;
     snprintf(address, sizeof address, IPSTR, IP2STR(&info.ip));
@@ -279,6 +283,13 @@ void fleet_tick(uint32_t now, bool busy, uint32_t assignment_ms) {
             }
         } else {
             if (p->recovery_until) {
+                if (fleet_sleep_due(p, t)) {
+                    if (esp_wifi_set_ps(WIFI_PS_MIN_MODEM) != ESP_OK) {
+                        fleet_pause();
+                        return;
+                    }
+                    p->awake_until = 0;
+                }
                 if (qa_tick(address, assignment_voice(), (uint64_t)p->expires / 1000,
                             session.voice_in, session.voice_out, true))
                     fleet_answered(p, esp_timer_get_time());

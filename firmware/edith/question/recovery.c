@@ -117,7 +117,7 @@ static bool persist(const checkpoint_t *next) {
     if (!seal_audio(true, wrapping_key, marker.iv, marker.tag, (const uint8_t *)next,
                     marker.data, bytes) ||
         nvs_set_blob(handle, "pending", &marker, total) != ESP_OK ||
-        nvs_commit(handle) != ESP_OK || !load(false) || memcmp(&current, next, sizeof current))
+        nvs_commit(handle) != ESP_OK || !load(false) || memcmp(&current, next, bytes))
         return false;
     atomic_store(&healthy, true);
     return true;

@@ -33,7 +33,9 @@ typedef struct { size_t wav_bytes; int weak; } edith_audio_result_t;
 #define EDITH_AUDIO_WAV_HEADER 44
 #define EDITH_OPUS_CAPACITY 640044
 #define edith_audio_capture(b, buf, n, cb, gen, result) synthetic(buf, result)
-#define pack_wireless(...) NULL
+typedef struct { uint32_t generation; } encode_job_t;
+#define begin_encode(...) ((void)0)
+#define finish_encode(...) NULL
 #define probe_bytes(...) assert(0)
 
 static int synthetic(uint8_t *out, edith_audio_result_t *result) {
@@ -110,7 +112,7 @@ static void resume(const recovery_t *r, const char *metadata) {
 
 void test_wireless(void) {
     network = (recovery_wifi_t){0, "test-network", "test-only-passphrase",
-                                "00001111222233334444555566667777"};
+                                "00001111222233334444555566667777", 11, {0}};
     recovery_wifi_t claimed;
     missing = true;
     record();
@@ -128,6 +130,7 @@ void test_wireless(void) {
         reset_badge();
         assert(recovery_claim_wifi(&claimed));
         assert(claimed.remaining_ms == 101400 && !strcmp(claimed.seed, network.seed));
+        assert(claimed.channel == network.channel);
         assert(!recovery_claim_wifi(&claimed));
         assert(bench.policy.state == EDITH_QUESTION_IDLE && !bench.policy.recording_at);
         assert(ask("POLL") && !strncmp(response, "PENDING ", 8) && !strcmp(response + 8, metadata));

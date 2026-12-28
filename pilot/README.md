@@ -120,6 +120,14 @@ For automatic recovery on 0.45.0 or later, reserve the badge's DHCP
 address, use a dedicated event network and opt in at [wireless setup](#wireless-health).
 Keep the original room bridge running. The laptop initiates transfers.
 
+Firmware 0.46 tries the previous channel first without pinning the access
+point. On the first recovery join it listens continuously for up to eight
+seconds after IP acquisition. An unanswered join retries with normal power
+saving and backoff. The bridge staggers its first link retry and a second
+timeout retry by 250–750 ms each, then returns to two-second intervals. It
+reconciles a pending question before offering a new window, and checks
+once 200 ms after requesting the card read. The normal upload limit applies.
+
 ```powershell
 uv --project pilot run --locked --extra card python -m pilot.wireless --state PRIVATE_FOLDER setup --port PORT_A --recover
 ```

@@ -17,7 +17,10 @@ typedef struct {
     uint32_t remaining_ms;
     uint8_t ssid[32], password[64];
     char seed[33];
+    uint8_t channel; // optional scan hint in the former trailing padding
+    uint8_t reserved[2]; // keep the serialized representation free of implicit padding
 } recovery_wifi_t;
+_Static_assert(sizeof(recovery_wifi_t) == 136, "preserve the 0.45 checkpoint size");
 
 bool recovery_open(char owner[33], const uint8_t secret[32], const uint8_t seed[16]);
 bool recovery_healthy(void);

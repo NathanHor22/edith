@@ -14,11 +14,19 @@ Only use the first `result.wav_bytes` on `ESP_OK` with usable speech. USB and th
 
 ## Wireless compression
 
-After the ADC and I²S receiver close, a separate task runs the fixed-point
+During wireless capture a separate task on core 1 runs the fixed-point
 [78/esp-opus 1.0.5](https://components.espressif.com/components/78/esp-opus/versions/1.0.5/readme)
 encoder. The task requests 96 KiB of external stack and a 52,000-byte
 output buffer. It requests the configured maximum CPU clock only during
-encoding and checks cancellation and expiry between frames.
+encoding. The capture worker publishes the length of the immutable PCM
+prefix under the question lock, including pre-roll once a channel is
+selected. Only the encoder waits for frames. Capture retains priority and
+the entire WAV. USB and the separate HTTPS trial keep their WAV path.
+
+When the microphone closes the worker publishes the final length and
+joins the encoder before reading or freeing either buffer. Only a valid
+capture can proceed. No partial audio is written to the card or network.
+An error, cancellation or weak recording releases the encoder too.
 
 The codec takes 320 mono samples per packet at 16 kHz. It uses voice mode,
 complexity 3 and constant 20 kbit/s. Each 20 ms packet is 50 bytes. The

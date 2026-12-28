@@ -256,8 +256,34 @@ def test_permit_before_bytes_receipt_recovery_and_room_binding(rig, media):
         asyncio.run(run())
 
 
-@pytest.mark.parametrize("rebooted", [False, True])
-def test_desk_reconnects_after_close_and_collects_during_grace(rig, monkeypatch, rebooted):
+@pytest.mark.parametrize("error,delays", [
+    (TimeoutError, [0.75, 0.75, 2]),
+    (ConnectionRefusedError, [0.75, 2, 2]),
+    (InvalidTag, [2, 2, 2]),
+])
+def test_bounded_reconnect_delays(monkeypatch, error, delays):
+    from types import SimpleNamespace
+    sleeps, states = [], []
+
+    async def pause(seconds):
+        sleeps.append(seconds)
+
+    async def request(command):
+        assert command == "POLL"
+        if len(sleeps) == 3:
+            raise q.LinkExpired()
+        raise error()
+
+    monkeypatch.setattr(q, "asyncio", SimpleNamespace(sleep=pause, IncompleteReadError=asyncio.IncompleteReadError))
+    monkeypatch.setattr(q, "secrets", SimpleNamespace(randbelow=lambda n: n - 1))
+    http = SimpleNamespace(base_url=SimpleNamespace(port=1234))
+    asyncio.run(q.watch_badge(http, SimpleNamespace(request=request), {}, "event", "room", None, states.append))
+    assert sleeps == delays
+    assert states == ["unavailable"] * 3 + ["badge link expired"]
+
+
+@pytest.mark.parametrize("rebooted,still_open", [(False, False), (True, False), (True, True)])
+def test_desk_reconnects_and_collects_once(rig, monkeypatch, rebooted, still_open):
     client, admin, clock = rig
     operator, badge = new_event(client, admin, "conference", "offline-badge")
     voice = provision(client, operator, badge)
@@ -272,13 +298,13 @@ def test_desk_reconnects_after_close_and_collects_during_grace(rig, monkeypatch,
             command = operation() if callable(operation) else operation
             attempts.append(command.split()[0])
             if len(attempts) == 1:
-                # The first unicast fails just before close.
-                clock[0] += 3
+                # Reconnect either during the window or during upload grace.
+                clock[0] += 0 if still_open else 3
                 raise TimeoutError()
             if rebooted and command == "POLL" and "RESUME" not in attempts:
                 return f"PENDING {sid} {qid} {digest} {len(wav)} 4000".encode()
             if command.startswith("RESUME "):
-                assert command == f"RESUME {sid} {qid} 18000"
+                assert command == f"RESUME {sid} {qid} {21000 if still_open else 18000}"
                 with client.app.state.voice_store.transaction() as db:
                     assert db.execute("SELECT count(*) FROM leases").fetchone()[0] == 0
                 return f"READING {sid} {qid} {digest} {len(wav)} 4000".encode()

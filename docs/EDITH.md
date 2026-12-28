@@ -195,9 +195,10 @@ is visible starts one question. A second press, sustained silence after speech o
 the 20-second limit ends capture. MINUS discards it before transfer.
 
 The badge keeps one question in PSRAM. The [wireless encoder](../firmware/edith/audio/README.md#wireless-compression)
-starts after microphone teardown. It replaces usable PCM with Ogg Opus, retaining
-WAV as a fallback on encoder failure. Cancellation and expiry apply during
-preparation. Only the completed payload is hashed and announced. The desk gets
+reads complete frames while the microphone is active. The badge retains
+the original WAV until Opus succeeds. Cancellation and expiry apply during
+capture and preparation. Only after microphone teardown and quality checks
+can the completed payload be hashed, saved and announced. The desk gets
 an upload permit, checks the clip, then relays the server's matching receipt. A question started
 before closing can finish within the upload grace period. The [USB bench](../firmware/edith/question/)
 and [provisioned HTTPS](../firmware/edith/venue_link/) paths remain available.

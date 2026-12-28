@@ -167,7 +167,7 @@ static void test_one_use_network(void) {
                     "0123456789abcdef0123456789abcdef",
                     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"};
     recovery_wifi_t wifi = {60211, "test-access-point", "test-only-password",
-                            "00001111222233334444555566667777"};
+                            "00001111222233334444555566667777", 0, {0}};
     recovery_wifi_t readback, empty = {0};
     char owner[33] = {0};
     assert(boot(owner) && !recovery_claim_wifi(&readback));

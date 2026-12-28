@@ -5,7 +5,7 @@
 // One provision lasts at most 24 hours. Use monotonic microseconds for
 // deadlines and accumulated station time, including init and teardown.
 typedef struct {
-    int64_t begin, expires, wake, deadline, nap, started, active, recovery_until;
+    int64_t begin, expires, wake, deadline, nap, started, active, recovery_until, awake_until;
     uint32_t attempts, faults, join_ms;
     unsigned rest, backoff;
     bool running, expected_poll;
@@ -36,6 +36,7 @@ static inline void fleet_start(fleet_policy_t *p, int64_t t) {
 static inline void fleet_stop(fleet_policy_t *p, int64_t t) {
     if (p->running) p->active += t - p->started;
     p->running = false;
+    p->awake_until = 0;
     // Preserve a scheduled rest even when a Bluetooth session or Q&A
     // preempts the short transmit grace period.
     if (p->nap) p->expected_poll = true;
@@ -46,10 +47,20 @@ static inline void fleet_stop(fleet_policy_t *p, int64_t t) {
 
 static inline void fleet_joined(fleet_policy_t *p, int64_t t) {
     p->join_ms = (uint32_t)((t - p->started) / 1000);
+    // Listen continuously for ARP and the desk only on the first recovery
+    // join. A silent association gets a second chance before the 90 s cap.
+    if (p->recovery_until && p->attempts == 1) {
+        p->awake_until = p->deadline = t + 8000000;
+        return;
+    }
     // After a scheduled rest we already have a poller. If DHCP succeeds
     // but communication does not resume, retry within the current Lease.
     // Never spin through short joins while the desk is absent.
     p->deadline = t + (p->expected_poll && p->backoff < 2 ? 4000000 : 40000000);
+}
+
+static inline bool fleet_sleep_due(const fleet_policy_t *p, int64_t t) {
+    return p->awake_until && t >= p->awake_until;
 }
 
 static inline void fleet_answered(fleet_policy_t *p, int64_t t) {

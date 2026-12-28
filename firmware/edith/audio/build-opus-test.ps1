@@ -29,7 +29,7 @@ try {
     cl /nologo /std:c11 /O2 /LD /MP4 /FI"malloc.h" /DFIXED_POINT=1 /DDISABLE_FLOAT_API /DUSE_ALLOCA /DOPUS_BUILD `
         /I"$componentRoot" /I"$componentRoot/include" /I"$componentRoot/celt" /I"$componentRoot/silk" `
         /I"$componentRoot/silk/fixed" /I"$componentRoot/src" '@sources.rsp' "$PSScriptRoot/voice_opus.c" `
-        /link /OUT:voice_opus.dll /EXPORT:edith_voice_opus
+        /link /OUT:voice_opus.dll /EXPORT:edith_voice_opus /EXPORT:edith_voice_opus_stream
     if ($LASTEXITCODE) { throw 'Host codec build failed.' }
     $env:EDITH_OPUS_LIBRARY = (Resolve-Path -LiteralPath 'voice_opus.dll').Path
 } finally {

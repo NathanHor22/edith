@@ -598,6 +598,13 @@ static void test_fleet_power(void) {
     CHECK(!p.rest && p.expires == t + 105000000);
     fleet_start(&p, t);
     fleet_joined(&p, t + 1000000);
+    CHECK(p.deadline == t + 9000000 && !fleet_sleep_due(&p, t + 8999999));
+    fleet_answered(&p, t + 3000000);
+    CHECK(p.deadline == t + 43000000 && fleet_sleep_due(&p, t + 9000000));
+    fleet_stop(&p, t + 10000000);
+    fleet_start(&p, t + 11000000);
+    fleet_joined(&p, t + 12000000);
+    CHECK(!p.awake_until && p.deadline == t + 52000000);
     fleet_answered(&p, t + 89000000);
     CHECK(!fleet_recovery_done(&p, t + 89000000, true, false));
     CHECK(!fleet_recovery_done(&p, t + 89000000, false, true)); // flush last ACK

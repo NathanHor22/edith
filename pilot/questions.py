@@ -175,6 +175,7 @@ def state(reply):
 
 async def watch_badge(http, radio, voice, event, room, slots, report):
     address = f"ws://127.0.0.1:{http.base_url.port}/voice/v1/events/{event}/control"
+    failures = 0
     while True:
         try:
             # A socket must never claim voice presence for a silent badge.
@@ -188,9 +189,10 @@ async def watch_badge(http, radio, voice, event, room, slots, report):
                     if len(schedule) > 1:
                         raise ValueError("Ambiguous session")
                     window = schedule[0] if schedule else None
-                    # Reuse the latest poll when the room is closed. While open
-                    # the authenticated offer also serves as the next poll.
-                    if reply is None or (window and window["deadline"] > time.time()):
+                    # Handle an interrupted question before offering a window.
+                    # A cold badge already told us which session to reconcile.
+                    if reply is None or (window and window["deadline"] > time.time()
+                                         and not reply.startswith((b"PENDING ", b"READING ", b"CLIP "))):
                         reply = await radio.request(lambda: offer(window))
                     status = state(reply)
                     clip = CLIP.fullmatch(reply.decode("ascii"))
@@ -199,7 +201,16 @@ async def watch_badge(http, radio, voice, event, room, slots, report):
                         status = await recover(http, radio, voice, room, window, pending)
                     elif clip:
                         status = await collect(http, radio, voice, window, clip, slots)
+                    failures = 0
                     report(status)
+                    if pending and status == "recovering":
+                        # One early check after RESUME. A slow or missing card
+                        # returns to the usual cadence. Keep upload permits intact.
+                        await asyncio.sleep(0.2)
+                        reply = await radio.request("POLL")
+                        state(reply)
+                        await socket.send('{"type":"heartbeat"}')
+                        continue
                     if window and window["deadline"] > time.time():
                         # Publish only after a successful round trip. Delay the
                         # next command, never use a timer as a badge heartbeat.
@@ -214,9 +225,15 @@ async def watch_badge(http, radio, voice, event, room, slots, report):
         except LinkExpired:
             report("badge link expired")
             return
-        except RETRY:
+        except RETRY as exc:
             report("unavailable")
-            await asyncio.sleep(2)
+            # Two 3 s poll timeouts plus two staggered retries still leave
+            # a chance to reach a newly joined badge during its 8 s wake.
+            # Don't accelerate repeated immediate refusals or API errors.
+            failures += 1
+            fast = ((failures == 1 and isinstance(exc, (OSError, asyncio.IncompleteReadError)))
+                    or (failures == 2 and isinstance(exc, TimeoutError)))
+            await asyncio.sleep((250 + secrets.randbelow(501)) / 1000 if fast else 2)
 
 
 async def targets(http, operator, event, folder, master):

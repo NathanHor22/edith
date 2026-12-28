@@ -120,7 +120,9 @@ slot, state and digest. This command never sends an install or confirmation.
 uv --project pilot run --locked --extra card python -m pilot.rollout --verify-installed --verifier VERIFY/edith_verifier.h --target PORT_A APP_A.bin
 ```
 
-Only a matching, valid image passes. After a lost acknowledgement, reconcile
+If the confirmation reply times out, the desk requests a fresh signed
+boot proof without repeating the grant. Only a matching, valid image
+passes. If that proof is unavailable, reconcile
 the result with the expected release or the saved baseline before retrying.
 Stop on a mismatch or missing proof. A repeat attempt requires fresh wireless
 setup. Clear leftover profiles on any skipped or interrupted badges once idle.

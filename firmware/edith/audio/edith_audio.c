@@ -116,7 +116,8 @@ static esp_err_t read_clip(i2s_chan_handle_t rx, edith_audio_policy_t *policy,
     esp_err_t status = ESP_OK;
     const char *stop = NULL;
     while (!policy->done) {
-        edith_audio_action_t action = control ? control(context) : EDITH_AUDIO_CONTINUE;
+        size_t published = policy->written * EDITH_AUDIO_FRAME * 2;
+        edith_audio_action_t action = control ? control(context, published) : EDITH_AUDIO_CONTINUE;
         if (action == EDITH_AUDIO_CANCEL) {
             status = ESP_ERR_NOT_FINISHED;
             break;
@@ -178,7 +179,7 @@ esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t 
     bool running = false;
     bool deadline_hit = false;
     esp_err_t err = ESP_ERR_NOT_FINISHED;
-    if (control && control(context) == EDITH_AUDIO_CANCEL) {
+    if (control && control(context, 0) == EDITH_AUDIO_CANCEL) {
         goto cleanup;
     }
     err = edith_audio_hold_amplifier_off();
@@ -199,7 +200,7 @@ esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t 
     if (err != ESP_OK) {
         goto cleanup;
     }
-    if (control && control(context) == EDITH_AUDIO_CANCEL) {
+    if (control && control(context, 0) == EDITH_AUDIO_CANCEL) {
         err = ESP_ERR_NOT_FINISHED;
         goto cleanup;
     }
@@ -236,7 +237,8 @@ cleanup:
             err = ESP_FAIL;
         }
     }
-    if (err == ESP_OK && control && control(context) == EDITH_AUDIO_CANCEL) {
+    if (err == ESP_OK && control &&
+        control(context, policy->written * EDITH_AUDIO_FRAME * 2) == EDITH_AUDIO_CANCEL) {
         err = ESP_ERR_NOT_FINISHED;
     }
     if (err == ESP_OK) {

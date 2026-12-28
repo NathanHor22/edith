@@ -11,6 +11,21 @@ pending question has a one-use recovery profile. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The identity card works
 without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 046 · Encoding during capture
+
+The wireless path compresses complete frames while the wearer speaks.
+The microphone still requires a visible prompt and a physical **+**.
+The badge finishes and checks the recording before any storage or transfer.
+While idle, send `Q PACED probe` over USB to supply a generated frame
+every 20 ms. The reply `Q PACED 51714 <input_ms> <tail_ms>` separates
+the simulated speaking time from the remaining encoding time. Use
+`Q OPUS probe` for the same input supplied all at once. Neither probe
+activates the microphones, writes the card or sends audio over Wi-Fi.
+
+Real wireless captures log elapsed milliseconds for final encoding,
+buffer cleanup and hashing, card staging, and the commit decision.
+Check the Opus and backup flags before interpreting those timings.
+
 ## Batch 045 · One automatic reconnect
 
 Use [wireless setup](../../pilot/README.md#recovering-a-question) with
@@ -113,13 +128,14 @@ initialization. A reboot before acceptance restores the previous application.
 ## Batch 039 · Power and repeated reconnection
 
 The compact build uses [ESP-IDF dynamic frequency scaling](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32s3/api-reference/system/power_management.html)
-with an 80 MHz minimum and the existing 160 MHz maximum. The RTOS and
+with an 80 MHz minimum and a 240 MHz maximum as of 0.46. The RTOS and
 drivers can request higher clocks. Automatic chip light sleep stays off
 to preserve USB, touch-free wake and key handling. The six-second display
 timeout stays the same.
 
 While rejoining, the station tries its last successful channel first.
-The hint lives in RAM and clears on a failed association or a new session.
+The hint clears on a failed association or a new session. From 0.46,
+an opted-in pending question can retain it in the sealed one-use profile.
 The bridge waits for the requested rest plus a short rejoin allowance
 before polling. A sleeping station with a poll due keeps its receiver
 available for address resolution for up to four seconds after rejoining.
@@ -541,8 +557,9 @@ These follow the Waveshare schematic. The LCD pins are the ones confirmed on the
 
 The microSD pins come from Waveshare's ESP32-S3-LCD-1.54 documentation and its SD example
 (`SD_MMC.setPins(16, 15, 17, 18, 13, 14)`). One compact badge successfully
-wrote and recovered a question with this mapping. The second timed out
-during card initialization. See [field results](../../docs/FIELD.md).
+wrote and recovered a question with this mapping. A replacement card on
+the second badge passed the synthetic journal restart and duplicate checks.
+See [field results](../../docs/FIELD.md).
 
 GPIO45 and GPIO46 are strapping pins. The board wires them to the LCD, and the firmware drives them
 only after boot. The USB pins are untouched.

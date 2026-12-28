@@ -96,7 +96,8 @@ def test_pause_duplicate_and_stop_on_first_failure():
     assert log == [("send", 1)]
 
 
-@pytest.mark.parametrize("fault", ["none", "rollback", "missed", "wrong-slot", "changed-image"])
+@pytest.mark.parametrize("fault", ["none", "rollback", "missed", "wrong-slot", "changed-image",
+                                   "lost-reply", "lost-grant", "wrong-proof"])
 def test_trial_requires_continuous_confirmed_readiness(tmp_path, monkeypatch, fault):
     clock = [1]
     monkeypatch.setattr(r.time, "monotonic", lambda: clock[0])
@@ -120,19 +121,28 @@ def test_trial_requires_continuous_confirmed_readiness(tmp_path, monkeypatch, fa
     grants = []
 
     def inspect(*args):
+        if grants and fault == "lost-grant":
+            return boot
+        if grants and fault == "wrong-proof":
+            return replace(boot, state="valid", digest="3"*64)
         return replace(boot, digest="3"*64) if fault == "changed-image" else (
             replace(boot, state="valid") if grants else boot)
 
+    def exchange(wire, command, expected):
+        grants.append(command)
+        if fault in ("lost-reply", "lost-grant", "wrong-proof"):
+            raise TimeoutError()
+
     monkeypatch.setattr(r, "inspect", inspect)
-    monkeypatch.setattr(r, "exchange", lambda wire, command, expected: grants.append(command))
-    if fault == "none":
+    monkeypatch.setattr(r, "exchange", exchange)
+    if fault in ("none", "lost-reply"):
         target.confirm()
         assert checks[-1] - checks[0] >= 30
         assert grants == ["A CONFIRM " + r.mac_hex(KEY, b"edith-confirm-v1\n" + boot.challenge.encode())]
     else:
         with pytest.raises(r.Hold):
             target.confirm()
-        assert not grants
+        assert len(grants) == int(fault in ("lost-grant", "wrong-proof"))
 
 
 def test_boot_proof_requires_fresh_nonce_and_unit_key(monkeypatch):

@@ -172,7 +172,12 @@ class Target:
                 if (current.state, current.digest, current.slot) != ("trial", boot.digest, boot.slot):
                     raise Hold("Image changed before acceptance")
                 grant = mac_hex(self.key, b"edith-confirm-v1\n" + current.challenge.encode())
-                exchange(wire, "A CONFIRM " + grant, b"A CONFIRMED")
+                try:
+                    exchange(wire, "A CONFIRM " + grant, b"A CONFIRMED")
+                except TimeoutError:
+                    # The write may already be durable. Never repeat a grant.
+                    # Require the same fresh signed boot proof as on success.
+                    pass
                 final = inspect(wire, self.key)
             if (final.state, final.digest, final.slot) != ("valid", boot.digest, boot.slot):
                 raise Hold("Boot acceptance unverified")
