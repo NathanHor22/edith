@@ -144,6 +144,10 @@ async def collect(http, radio, voice, window, match, slots):
             audio = await radio.request(f"GET {sid} {qid}", int(length))
             if len(audio) != int(length) or hashlib.sha256(audio).hexdigest() != digest:
                 raise ValueError("Clip digest mismatch")
+            # A slow card read or a stalled radio may outlive the admission
+            # slot. Keep the badge's copy and obtain fresh authority on retry.
+            if permit["expires"] <= time.time():
+                return "queued"
             if audio.startswith(b"OggS"):
                 media = "audio/ogg"
             elif audio.startswith(b"RIFF") and audio[8:12] == b"WAVE":
