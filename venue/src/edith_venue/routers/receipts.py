@@ -28,6 +28,12 @@ def submit_receipts(
     if len(body.receipts) > ctx.settings.max_receipts_per_request:
         raise ApiError(413, "too_many_receipts", f"at most {ctx.settings.max_receipts_per_request} per request")
     with transaction(conn):
+        if principal.kind == "device" and not conn.execute(
+            "SELECT 1 FROM assignments WHERE event_id = ? AND assignment_id = ?"
+            " AND status = 'active' AND credential_expires_at > ?",
+            (principal.event_id, principal.assignment_id, ctx.now()),
+        ).fetchone():
+            raise ApiError(403, "forbidden", "valid device or operator credential for this event required")
         results = process_batch(conn, ctx, principal.event_id, principal, body.receipts)
     return {"results": results}
 

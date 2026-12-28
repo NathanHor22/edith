@@ -166,10 +166,22 @@ def process_batch(
     principal: Principal,
     records: Iterable[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    return [
-        process_receipt(conn, ctx, event_id, principal, raw if isinstance(raw, dict) else {})
-        for raw in records
-    ]
+    results = []
+    acknowledged = []
+    for raw in records:
+        result = process_receipt(conn, ctx, event_id, principal, raw if isinstance(raw, dict) else {})
+        results.append(result)
+        if "encounter_state" in result:
+            acknowledged.append((raw["encounter_id"], result))
+
+    states = {}
+    for encounter_id, result in acknowledged:
+        if encounter_id not in states:
+            states[encounter_id] = encounter_view(conn, event_id, encounter_id).state
+        # A batch can carry both approvals and an undo. Report its committed
+        # outcome consistently, even for a duplicate preceding the undo.
+        result["encounter_state"] = states[encounter_id]
+    return results
 
 
 def _views(conn: sqlite3.Connection, event_id: str, encounter_id: str | None) -> list[EncounterView]:
@@ -214,10 +226,10 @@ def _derive_state(enc: sqlite3.Row, rows: list[sqlite3.Row]) -> EncounterView:
         view.held_reasons.append("party_conflict")
     if any(i["status"] == "held" for items in approvals.values() for i in items) and not released:
         view.held_reasons.append("inactive_signer")
-    if all(p in approvals for p in parties):
-        view.state = "held" if view.held_reasons else "saved"
-    elif view.conflict and not released:
+    if view.held_reasons:
         view.state = "held"
+    elif all(p in approvals for p in parties):
+        view.state = "saved"
     return view
 
 
