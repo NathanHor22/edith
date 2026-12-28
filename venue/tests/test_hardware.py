@@ -59,9 +59,9 @@ def test_link_trials_require_two_live_badges_in_this_event(venue, event, setting
 
     a, b = peer(first, key), peer(second, other_key)
 
-    def send(left=a, right=b, headers=op, name=e):
+    def send(left=a, right=b, headers=op, name=e, meeting=False):
         return venue.client.post(f"/v1/events/{name}/link-trials", headers=headers,
-                                 json={"central": left, "peripheral": right})
+                                 json={"central": left, "peripheral": right, "meeting": meeting})
 
     assert send(headers={}).status_code == 401
     assert send(headers={"Authorization": f"Bearer {first.token}"}).status_code == 403
@@ -80,7 +80,15 @@ def test_link_trials_require_two_live_badges_in_this_event(venue, event, setting
     for role, who, secret in (("C", a, key), ("P", b, other_key)):
         msg = "\n".join(("edith-link-v1", who["nonce"], who["assignment_id"], role, ticket))
         assert trial[role] == mac_hex(secret, msg.encode())
-    clock.advance(settings.credential_ttl_seconds - 89)
+    meet = send(meeting=True).json()
+    for role, who, secret in (("C", a, key), ("P", b, other_key)):
+        msg = "\n".join(("edith-meet-v1", who["nonce"], who["assignment_id"], role, meet["ticket"]))
+        assert meet[role] == mac_hex(secret, msg.encode())
+        assert meet[role] != mac_hex(secret, msg.replace("meet-v1", "link-v1").encode())
+    clock.advance(settings.credential_ttl_seconds - 154)
+    assert send(meeting=True).status_code == 409
+    assert send().status_code == 200
+    clock.advance(65)
     assert send().status_code == 409
 
 

@@ -107,7 +107,7 @@ uv --project pilot run --locked --extra card python -m pytest -q -s pilot/tests/
 
 ## Bluetooth trial
 
-Use two separately enrolled compact 0.34.0 badges on private USB cables. Issue
+Use two separately enrolled compact badges (0.34.0 or later) on private USB cables. Issue
 two distinct synthetic assignments in the same event with at least 90 seconds
 remaining. Close other serial tools. With the event operator token set as above,
 run from the repository root.
@@ -128,6 +128,30 @@ If setup stopped before discovery, wait 20 seconds for any staged ticket to expi
 This supervised trial uses no microphone, Wi-Fi, meeting storage or email.
 It requires two physical units to validate the radio. For the host tests, run
 `uv --directory pilot run --locked --extra card python -m pytest -q tests/test_ble_trial.py`.
+
+## Meeting confirmation and undo
+
+For Batch 035, use two 0.35.0 badges with at least 155 seconds left on both
+synthetic assignments. Follow the Bluetooth trial setup above. Run the command
+when both wearers have the badges in hand.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.ble_trial --event EVENT --central PORT_A ASSIGNMENT_A --peripheral PORT_B ASSIGNMENT_B --meet
+```
+
+1. Compare the two four-digit codes. If they differ, press **−** to skip.
+2. Press **+** on one badge. Check that it waits. Press **+** on the other
+   within 30 seconds. Both should say **Connected**.
+3. Press **−** on either badge while the 30-second undo countdown runs.
+   Both should show **Undone**. The desk must report the same result.
+4. Repeat with roles reversed and let the countdown finish to see **Confirmed**.
+   Withhold one approval on a separate run and expect **Skipped**.
+5. Return each assignment. If the desk reports an unconfirmed link, wait for
+   both radios to stop, check the USB connections and request a fresh trial.
+
+The desk only starts the trial and checks outcomes. The buttons and encrypted
+Bluetooth link handle both decisions. The trial ends without saving a contact.
+Keep testing on synthetic assignments until persistent receipts are integrated.
 
 ## Name card
 

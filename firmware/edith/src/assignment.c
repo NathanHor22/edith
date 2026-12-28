@@ -137,18 +137,18 @@ static bool issue(const char *grant, name_card_t *card, bool (*redraw)(void)) {
     return true;
 }
 
-static bool arm_link(const char *args, const name_card_t *card) {
+static bool arm_link(const char *args, const name_card_t *card, bool meeting) {
     const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
     uint32_t elapsed = now - card->started_ms;
     if (!card->visible || !owner[0] || strcmp(owner, pending.id) ||
-        elapsed >= card->lifetime_ms || card->lifetime_ms - elapsed < 70000 ||
+        elapsed >= card->lifetime_ms || card->lifetime_ms - elapsed < (meeting ? 135000 : 70000) ||
         strlen(args) != 2 + EDL_SIZE + 1 + 64 || args[1] != ' ' || args[2 + EDL_SIZE] != ' ')
         return false;
     char message[224], ticket[EDL_SIZE + 1] = {0};
     memcpy(ticket, args + 2, EDL_SIZE);
-    snprintf(message, sizeof message, "edith-link-v1\n%s\n%s\n%c\n%s",
+    snprintf(message, sizeof message, "%s\n%s\n%s\n%c\n%s", meeting ? "edith-meet-v1" : "edith-link-v1",
              pending.nonce, owner, args[0], ticket);
-    bool ok = authorized(message, args + 3 + EDL_SIZE) && radio_arm(args[0], ticket, now);
+    bool ok = authorized(message, args + 3 + EDL_SIZE) && radio_arm(args[0], ticket, now, meeting);
     venue_erase(ticket, sizeof ticket);
     venue_erase(message, sizeof message);
     if (ok) puts("A ARMED");
@@ -193,7 +193,8 @@ void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void
         if (identify(line + 8, card)) return;
     } else if (pending.until > esp_timer_get_time()) {
         if (!strncmp(line, "A SHOW ", 7)) ok = issue(line + 7, card, redraw);
-        else if (!strncmp(line, "A LINK ", 7)) ok = arm_link(line + 7, card);
+        else if (!strncmp(line, "A LINK ", 7)) ok = arm_link(line + 7, card, false);
+        else if (!strncmp(line, "A MEET ", 7)) ok = arm_link(line + 7, card, true);
         else if (!strncmp(line, "A WIPE ", 7)) ok = wipe(line + 7, card, redraw);
     }
     close_challenge(card);

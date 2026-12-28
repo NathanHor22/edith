@@ -433,7 +433,66 @@ static void test_link(void) {
     }
 }
 
+static void test_meeting(void) {
+    meet_flow_t a, b;
+    // Delayed delivery, rapid re-sampling and a clock wrap on the second badge.
+    for (int mode = 0; mode < 6; ++mode) {
+        uint32_t t = 10, u = UINT32_MAX - 500;
+        meet_start(&a, t, 7);
+        meet_start(&b, u, 7);
+        meet_step(&a, t + 20, b.local, true, true, false);
+        meet_step(&b, u + 100, a.local, true, false, false);
+        CHECK(a.view.state == MEET_WAIT && b.view.state == MEET_COMPARE);
+        if (mode == 0) {
+            meet_step(&b, u + 200, a.local, true, true, true);
+            meet_step(&a, t + 400, b.local, true, false, false);
+            meet_step(&b, u + 600, a.local, true, false, false);
+            CHECK(a.view.state == MEET_CANCELLED && b.view.state == MEET_CANCELLED);
+            continue;
+        }
+        if (mode == 1) {
+            meet_step(&a, t + 30000, b.local, true, true, false);
+            meet_step(&b, u + 30000, a.local, true, true, false);
+            CHECK(b.view.state == MEET_CANCELLED);
+            meet_step(&a, t + 33000, 0, false, false, false);
+            CHECK(a.view.state == MEET_LOST);
+            continue;
+        }
+        meet_step(&b, u + 300, a.local, true, true, false);
+        CHECK(b.view.state == MEET_WAIT);
+        meet_step(&a, t + 500, b.local, true, false, false);
+        meet_step(&b, u + 700, a.local, true, false, false);
+        CHECK(a.view.state == MEET_LINKED && b.view.state == MEET_LINKED);
+        CHECK(a.view.seconds == 30 && b.view.seconds == 30);
+        if (mode == 2 || mode == 3) {
+            meet_flow_t *who = mode == 2 ? &a : &b, *other = mode == 2 ? &b : &a;
+            meet_step(who, who->since + 29999, other->local, true, false, true);
+            CHECK(who->view.state == MEET_CANCELLING);
+            meet_step(other, other->since + 30100, who->local, true, false, false);
+            meet_step(who, who->since + 300, other->local, true, false, false);
+            CHECK(a.view.state == MEET_UNDONE && b.view.state == MEET_UNDONE);
+        } else if (mode == 4) {
+            meet_step(&a, a.since + 30000, b.local, true, false, true);
+            meet_step(&b, b.since + 30000, a.local, true, false, false);
+            meet_step(&a, a.since + 30100, b.local, true, false, false);
+            CHECK(a.view.state == MEET_FINISHED && b.view.state == MEET_FINISHED);
+        } else {
+            meet_step(&a, a.since + 20, b.local, false, false, false);
+            meet_step(&b, b.since + 20, 255, true, false, false);
+            CHECK(a.view.state == MEET_LOST && b.view.state == MEET_LOST);
+        }
+    }
+    for (int i = MEET_COMPARE; i <= MEET_LOST; i++) {
+        meet_view_t m = {(meet_state_t)i, 7, 30};
+        card_meeting(full, 0, CARD_H, m);
+        for (int y = 0; y < CARD_H; y += 24)
+            card_meeting(part + y * CARD_W, y, 24, m);
+        CHECK(!memcmp(full, part, sizeof part));
+    }
+}
+
 int main(void) {
+    test_meeting();
     test_link();
     test_display();
     test_lift();

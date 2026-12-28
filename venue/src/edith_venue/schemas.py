@@ -92,6 +92,7 @@ class LinkPeer(BadgeProof):
 class LinkTrial(Strict):
     central: LinkPeer
     peripheral: LinkPeer
+    meeting: bool = False
 
 
 class ResolveIn(Strict):

@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS main.c wake.c card.c name_card.c assignment.c journal.c store.c power.c
-         ../radio/radio.c ../radio/peer_link.c
+         ../radio/radio.c ../radio/peer_link.c ../radio/meet_flow.c ../pair/edith_pair.c
          ../audio/edith_audio.c ../audio/audio_policy.c
          ../question/edith_question.c ../question/question_policy.c
          ../venue_link/venue_link.c ../venue_link/venue_protocol.c

@@ -50,12 +50,13 @@ def link_trial(conn: sqlite3.Connection, ctx: AppContext, event_id: str, request
     # 16-byte confirmations for the encrypted write / read / write exchange.
     ticket = secrets.token_hex(8) + f"{secrets.randbelow(1_000_000):06d}" + secrets.token_hex(48)
     result = {"ticket": ticket}
+    purpose = "edith-meet-v1" if request.meeting else "edith-link-v1"
     for role, peer in (("C", request.central), ("P", request.peripheral)):
         a, key = verify_badge(conn, ctx, event_id, peer.assignment_id, peer)
         if (peer.state != "bound" or a["status"] != "active" or a["return_operation"]
-                or a["credential_expires_at"] - ctx.now() < 90):
+                or a["credential_expires_at"] - ctx.now() < (155 if request.meeting else 90)):
             raise ApiError(409, "link_unavailable", "both badges must have live assignments")
-        message = "\n".join(("edith-link-v1", peer.nonce, peer.assignment_id, role, ticket))
+        message = "\n".join((purpose, peer.nonce, peer.assignment_id, role, ticket))
         result[role] = mac_hex(key, message.encode())
     return result
 

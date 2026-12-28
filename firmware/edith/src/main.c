@@ -117,10 +117,15 @@ static esp_err_t lcd_init(void) {
 
 static edith_question_view_t view;
 static bool discovering, peer_verified;
+static meet_view_t meeting;
 static name_card_t name_card;
 static unsigned plus_count, minus_count;
 
 static void draw_rows(int y) {
+    if (meeting.state != MEET_IDLE && view.state == EDITH_QUESTION_IDLE) {
+        card_meeting(strip, y, STRIP_H, meeting);
+        return;
+    }
     card_discovery_t state = peer_verified ? CARD_VERIFIED : discovering ? CARD_DISCOVERY : CARD_IDLE;
     card_compact(strip, y, STRIP_H, view, state, &name_card);
 }
@@ -342,7 +347,7 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B34 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B35 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "empty card, offline. Bluetooth on demand only. Audio off");
 
@@ -379,6 +384,7 @@ void app_main(void) {
     button_init(&minus_button, now, gpio_get_level(PIN_MINUS) == 0);
     button_init(&power, now, gpio_get_level(PIN_POWER) == 0); // still held from power-on
     wake_init(&wake, now);
+    bool meeting_shown = false, released = false;
     for (;;) {
         now = now_ms();
         assignment_tick(&name_card);
@@ -394,7 +400,8 @@ void app_main(void) {
             ++plus_count;
             wake_request(&wake, now, WAKE_BUTTON);
         }
-        if (button_feed(&minus_button, now, minus) == BUTTON_PRESS) ++minus_count;
+        int minus_action = button_feed(&minus_button, now, minus);
+        if (minus_action == BUTTON_PRESS) ++minus_count;
         if (action == BUTTON_LONG && view.state == EDITH_QUESTION_IDLE && !edith_question_checking()) radio_find(now);
         if (button_feed(&power, now, gpio_get_level(PIN_POWER) == 0) == BUTTON_LONG) power_off();
         unsigned char c;
@@ -402,7 +409,11 @@ void app_main(void) {
         for (int n = 0; n < 96 && read(STDIN_FILENO, &c, 1) == 1; n++) { // bounded per loop pass
             usb_input(c, now);
         }
-        radio_tick(now);
+        // A held discovery key or a press before the prompt was drawn cannot consent.
+        if (meeting_shown && !plus && !minus && !button.down && !minus_button.down) released = true;
+        bool accept = released && action == BUTTON_PRESS && !minus;
+        bool decline = released && minus_action == BUTTON_PRESS;
+        radio_tick(now, accept, decline);
         power_tick(now, lit);
         if (now - last_imu >= IMU_PERIOD_MS) {
             last_imu = now;
@@ -416,8 +427,14 @@ void app_main(void) {
         wake_update(&wake, now);
         edith_question_view_t next = edith_question_view();
         bool verified = radio_verified();
+        meet_view_t prompt = radio_meeting();
+        bool transition = meeting.state != prompt.state;
+        if (transition) {
+            meeting_shown = released = false;
+            ESP_LOGI(TAG, "meeting state %d", (int)prompt.state);
+        }
         bool changed = next.generation != view.generation || discovering != radio_active() ||
-            verified != peer_verified ||
+            verified != peer_verified || transition || meeting.seconds != prompt.seconds ||
             (next.state == EDITH_QUESTION_RECORDING && next.seconds_left != view.seconds_left);
         if (next.generation != view.generation)
             ESP_LOGI(TAG, "question state %d", (int)next.state);
@@ -426,13 +443,19 @@ void app_main(void) {
         view = next;
         if (verified && !peer_verified) wake_request(&wake, now, WAKE_SERIAL);
         peer_verified = verified;
+        meeting = prompt;
         discovering = radio_active();
         bool live_wait = view.live && view.state == EDITH_QUESTION_ARMED;
-        bool should_light = wake.on || (view.state != EDITH_QUESTION_IDLE && !live_wait);
+        bool should_light = wake.on || meeting.state != MEET_IDLE || (view.state != EDITH_QUESTION_IDLE && !live_wait);
         bool drew = false;
         if (should_light != lit) drew = display(should_light) && should_light;
         else if (lit && changed && lcd_ok) {
             drew = lcd_draw() && gpio_set_level(PIN_LCD_BL, 1) == ESP_OK;
+        }
+        if (meeting.state != MEET_IDLE && (changed || !meeting_shown)) {
+            meeting_shown = drew && view.state == EDITH_QUESTION_IDLE;
+            if (!meeting_shown) released = false;
+            else if (transition) ESP_LOGI(TAG, "meeting prompt drawn %d", (int)meeting.state);
         }
         if (view.state == EDITH_QUESTION_SHOW_RECORDING && drew)
             edith_question_visible(view.generation);

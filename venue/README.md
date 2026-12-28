@@ -157,6 +157,11 @@ Never log the body. Each badge checks its own current nonce and consumes it.
 Offline revocations cannot recall an already issued ticket. The trial neither
 records a meeting nor grants permission to share details.
 
+For a manual meeting rehearsal, set `meeting` to `true` and allow 155 seconds of
+remaining assignment lifetime. The venue authorizes `edith-meet-v1` separately
+from `edith-link-v1`. Swapping modes invalidates the authorization. No button
+decisions are accepted through this endpoint.
+
 ### Return
 
 For [enrolled devices](../pilot/README.md#enrolled-badges), the reserved `ed33-` prefix

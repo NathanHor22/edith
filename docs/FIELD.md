@@ -11,8 +11,8 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Compact board | One Waveshare ESP32-S3-LCD-1.54 booted from the second slot. Original image recovery, readback, panel sleep and USB wake passed. Both physical keys registered. The IMU reported zero errors in the 30-second smoke test. The app found 8 MiB of PSRAM. | Battery-only runtime, enclosure ergonomics and repeatable recovery on other boards |
 | Touch comparison | Separate ES3C28P target compiled. Host tests exercised touch debounce and panel timeout. | Display, touch, sleep current and wake latency on the actual board |
 | Storage | Host journal survived 576 simulated interruptions over 64 write boundaries. Missing-card probes left the device usable. | Physical card write, reboot, power loss, protected meeting storage and audio recovery |
-| Discovery | The laptop read rotating aliases on one badge. Two simulated peers exercised the one-use link trial. | Run the [Bluetooth trial](../pilot/README.md#bluetooth-trial) on two physical badges, reverse roles and repeat with a third bystander. |
-| Meetings | Portable C peers exercised timing ambiguity, two approvals, reboot, signed receipt replay, changed signatures and undo against FastAPI. | Real BLE transport, wearer confirmation, undo after restart, and a policy for the current 21-encounter limit |
+| Discovery | The laptop read rotating aliases. Two physical compact badges authenticated and stopped discovery in both directions. | Repeat with a third bystander, then two pairs. Measure range and power. |
+| Meetings | Two physical badges exercised temporary confirmation and undo with simulated button inputs. Separately, portable C peers exercised signed receipt replay and revocation against FastAPI. | Wearers comparing codes and pressing keys, durable receipts over BLE, undo after restart and a policy for the 21-encounter limit |
 | Check-in and contact email | Four synthetic guests, two agreed contacts, one cancelled pair, returns, replay, two consent-filtered CSVs and two messages in isolated Miniflare inboxes | Provisioning contact exchange keys, live provider configuration and retention enforcement |
 | Matching | Offline ranking ran with 500 synthetic attendees. OpenAI and ticketing adapters used fixtures. | Human usefulness, event-specific strategy review, opt-in provider checks and delivery to each badge |
 | Q&A | On compact firmware 0.24.2 one spoken question reached the local FastAPI test venue over USB with zero block retries. The badge confirmed receipt. Two local Faster-Whisper models transcribed the same recording. Separately the C client recovered a lost response in simulation. Repeated moderator approval produced one dashboard entry. | Transcript fidelity, end-to-end venue Wi-Fi with real TLS, on-device Opus and persistent clips, noisy-room accuracy |
@@ -49,12 +49,28 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 033 passed for the compact badge's RAM-only attendee state. Test real meeting reconciliation and protected storage before enabling either on hardware. |
 
+**Batch 035.** Two enrolled compact badges with synthetic assignments ran the
+[meeting trial](../pilot/README.md#meeting-confirmation-and-undo) against a
+local desk. A temporary bench build fed simulated button presses into the
+normal debounce logic. Both devices used their own Bluetooth radios and
+displays. Both reported **Undone** when either side cancelled, **Skipped**
+when one declined and **Confirmed** after an uninterrupted 30-second undo
+window. We restored the regular 0.35.0 images and verified both by readback.
+Without any input both badges skipped the meeting after 30 seconds, stopped
+Bluetooth and returned to an empty state. Two wearers still need to compare
+the codes and press the physical keys. This trial stores no meeting history
+and exports no contact details.
+
 **Batch 034.** Both 0.34.0 firmware variants built. Portable C tests covered both
 roles, incomplete exchanges, incorrect proofs, replay, timeout and minimum link
 security. A separate host simulation fed discovery and security events into the
 radio callbacks. The pilot test used two simulated USB endpoints against FastAPI.
-The desk rejected a one-sided confirmation. Physical radio pairing, range, power
-and coexistence are unverified. The trial has no contact or meeting side effects.
+The desk rejected a one-sided confirmation. Two physical badges subsequently
+authenticated in 8.92 and 8.06 seconds with reversed roles on 0.34.0. The same
+two trials on 0.35.0 took 4.03 and 3.64 seconds. Timings run from the USB start
+command to the second peer verification report. Both radios stopped cleanly in
+each run. These are individual bench observations. Range, power and coexistence
+still need testing.
 
 **Batch 033.** One enrolled 0.33.1 badge accepted two synthetic check-ins in the same
 event. The first took 1.91 s from the desk issue command through verified readback.

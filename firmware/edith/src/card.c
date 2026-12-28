@@ -117,6 +117,50 @@ static void action(strip_t s, int cx, char button, const char *text) {
     label(s, body, text, cx, 222, 0, PAPER);
 }
 
+void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting) {
+    strip_t s = {buf, y0, y0 + rows};
+    rect(s, 0, y0, CARD_W, rows, PAPER);
+    rect(s, 0, 194, CARD_W, 46, INK);
+    int seconds = meeting.seconds > 30 ? 30 : meeting.seconds;
+    dial(s, seconds * 2);
+    if (meeting.state == MEET_COMPARE || meeting.state == MEET_WAIT) {
+        bool waiting = meeting.state == MEET_WAIT;
+        label(s, mark, waiting ? "WAITING" : "MATCH CODE", 120, 63, 2, INK);
+        unsigned value = meeting.code;
+        for (int i = 3; i >= 0; --i, value /= 10) {
+            int x = 40 + i * 40;
+            char digit[] = {(char)('0' + value % 10), 0};
+            rect(s, x, 75, 38, 58, INK);
+            label(s, wheel, digit, x + 19, 124, 0, PAPER);
+        }
+        label(s, body, waiting ? "For the other badge" : "Same on both?", 120, 162, 0, MUTED);
+        if (waiting) action(s, 120, '-', "Cancel");
+        else {
+            action(s, 56, '-', "Skip");
+            rect(s, 119, 205, 1, 24, RGB(104, 106, 99));
+            action(s, 178, '+', "Connect");
+        }
+        return;
+    }
+    label(s, mark, "MEETING", 120, 63, 2, INK);
+    if (meeting.state == MEET_LINKED) {
+        label(s, title, "Connected", 120, 116, -1, INK);
+        char remaining[] = "00 s left";
+        remaining[0] = (char)('0' + seconds / 10);
+        remaining[1] = (char)('0' + seconds % 10);
+        label(s, body, seconds ? remaining : "Checking", 120, 153, 0, MUTED);
+        action(s, 120, seconds ? '-' : 0, seconds ? "Undo" : "Please wait");
+        return;
+    }
+    const char *heading = meeting.state == MEET_CANCELLED ? "Skipped" :
+                          meeting.state == MEET_UNDONE ? "Undone" :
+                          meeting.state == MEET_CANCELLING ? "Cancelling" :
+                          meeting.state == MEET_FINISHED ? "Confirmed" : "Link lost";
+    label(s, title, heading, 120, 116, -1, INK);
+    label(s, body, "Test only", 120, 153, 0, MUTED);
+    action(s, 120, 0, "No details shared");
+}
+
 static void compact_identity(strip_t s, const name_card_t *card) {
     label(s, mark, "EDITH", 120, 63, 4, INK);
     if (card && card->visible) {

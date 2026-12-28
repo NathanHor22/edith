@@ -12,6 +12,30 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 035 · Meeting confirmation and undo
+
+The [meeting trial](../../pilot/README.md#meeting-confirmation-and-undo) uses a
+separate `A MEET` authorization on top of the two-badge procedure below.
+An ordinary discovery or `A LINK` command cannot request confirmation.
+Only the assigned two badges can use the ticket. This bench version still needs
+the desk to choose the pair before each trial. The 45-second discovery limit
+applies to finding and authenticating the peer. A separate timer covers the
+subsequent confirmation and undo exchange.
+
+After mutual authentication, both badges display the same four-digit code
+derived from the ticket's first private proof using `edp_code`. The code helps
+people check that they have the expected peer. Each wearer has 30 seconds to
+choose. A fresh **+** press approves, **−** skips or cancels, and a held discovery
+key cannot approve. Both badges must acknowledge both approvals before the
+30-second undo countdown starts. Either wearer can press **−** to undo.
+
+The badge loop owns the temporary decisions. The central exchanges them with
+the peripheral over the encrypted characteristic every 160 ms. The screen stays
+awake during the choice and undo windows. Link loss or a missing acknowledgement
+leaves the exchange unconfirmed. Shutdown erases trial state. The desk checks
+both displayed outcomes and clean shutdowns. The signed meeting journal remains
+separate. No meeting survives shutdown and no contact information is delivered.
+
 ## Batch 034 · Two-badge Bluetooth trial
 
 Use a fresh build directory and a fresh SDK configuration from `sdkconfig.defaults`.

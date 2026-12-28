@@ -19,6 +19,7 @@ class Badge:
         self.lines = deque()
         self.ticket = None
         self.confirm = True
+        self.result = 7
 
     def write(self, data):
         assert len(data) < 224
@@ -28,10 +29,12 @@ class Badge:
             self.nonce = secrets.token_hex(16)
             msg = "\n".join(("edith-id-v1", self.device, self.assignment, challenge, self.nonce, "bound"))
             self.lines.append(f"A ID {self.nonce} bound {mac_hex(self.key, msg.encode())}\n".encode())
-        elif parts[:2] == ["A", "LINK"]:
+        elif parts[:2] in (["A", "LINK"], ["A", "MEET"]):
             side, ticket, grant = parts[2:]
             assert side == self.side and len(ticket) == 118
-            msg = "\n".join(("edith-link-v1", self.nonce, self.assignment, side, ticket))
+            self.meeting = parts[1] == "MEET"
+            purpose = "edith-meet-v1" if self.meeting else "edith-link-v1"
+            msg = "\n".join((purpose, self.nonce, self.assignment, side, ticket))
             assert grant == mac_hex(self.key, msg.encode())
             self.ticket = ticket
             self.lines.append(b"A ARMED\n")
@@ -40,6 +43,10 @@ class Badge:
             self.lines.append(b"radio: discovery link open\n")
             if self.confirm:
                 self.lines.append(b"radio: peer verified\n")
+            if self.meeting:
+                if self.result != 5:
+                    self.lines.append(b"meeting prompt drawn 3\n")
+                self.lines.append(f"meeting prompt drawn {self.result}\n".encode())
             self.lines.append(b"radio: discovery ended, deinit 0\n")
         return len(data)
 
@@ -79,6 +86,16 @@ def test_two_bound_badges_and_incomplete_confirmation(tmp_path):
         with pytest.raises(ValueError, match="Both badges"):
             run_trial(a, b)
         assert old_ticket != a.port.ticket == b.port.ticket
+        b.port.confirm = True
+        for state, expected in ((5, "skipped"), (6, "undone"), (7, "confirmed")):
+            a.port.result = b.port.result = state
+            assert run_trial(a, b, meeting=True) == expected
+        b.port.result = 6
+        with pytest.raises(ValueError, match="Both badges"):
+            run_trial(a, b, meeting=True)
+        a.port.result = b.port.result = 8
+        with pytest.raises(ValueError, match="Both badges"):
+            run_trial(a, b, meeting=True)
         assert a.authorize()["status"] == b.authorize()["status"] == "active"
 
 

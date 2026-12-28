@@ -1,5 +1,6 @@
 #include "radio.h"
 #include "peer_link.h"
+#include "../pair/edith_pair.h"
 #include <stdatomic.h>
 #include <inttypes.h>
 #include <string.h>
@@ -39,6 +40,15 @@ static edl_role_t role;
 static atomic_bool verified, failed;
 static bool connecting, passkey_used, showing_result;
 static uint16_t proof_handle;
+// Only the badge loop owns the meeting. The BLE host exchanges one monotonic
+// decision in each direction on the verified connection. No USB approval path.
+static meet_flow_t flow;
+static bool meeting;
+static uint16_t match_code;
+static uint32_t next_poll;
+static atomic_bool polling;
+static atomic_uchar local_vote, peer_vote;
+enum { VOTE_FRAME = 0x35 };
 static int gap_event(struct ble_gap_event *event, void *arg);
 static struct sighting {
     uint8_t id[8], count;
@@ -52,7 +62,7 @@ static int read_alias(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
 }
 
 static void fail_trial(void) {
-    if (!atomic_load(&verified) && !atomic_exchange(&failed, true))
+    if ((meeting || !atomic_load(&verified)) && !atomic_exchange(&failed, true) && !atomic_load(&verified))
         ESP_LOGW(TAG, "link unconfirmed");
 }
 
@@ -77,8 +87,24 @@ static bool receive(struct os_mbuf *om) {
            edl_receive(&trial, token, sizeof token);
 }
 
+static bool receive_vote(struct os_mbuf *om) {
+    uint8_t vote[2];
+    if (!om || OS_MBUF_PKTLEN(om) != sizeof vote ||
+        os_mbuf_copydata(om, 0, sizeof vote, vote) || vote[0] != VOTE_FRAME ||
+        vote[1] < atomic_load(&peer_vote)) return false;
+    atomic_store(&peer_vote, vote[1]);
+    return true;
+}
+
 static int access_proof(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctx, void *arg) {
     if (role != EDL_PERIPHERAL || !secure(conn)) return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
+    if (meeting && atomic_load(&verified)) {
+        uint8_t vote[] = {VOTE_FRAME, atomic_load(&local_vote)};
+        if (ctx->op == BLE_GATT_ACCESS_OP_WRITE_CHR && receive_vote(ctx->om)) return 0;
+        if (ctx->op == BLE_GATT_ACCESS_OP_READ_CHR && !os_mbuf_append(ctx->om, vote, sizeof vote)) return 0;
+        fail_trial();
+        return BLE_ATT_ERR_UNLIKELY;
+    }
     if (ctx->op == BLE_GATT_ACCESS_OP_WRITE_CHR && receive(ctx->om)) {
         complete();
         return 0;
@@ -98,6 +124,18 @@ static const struct ble_gatt_chr_def chars[] = {
 static const struct ble_gatt_svc_def services[] = {
     {.type=BLE_GATT_SVC_TYPE_PRIMARY, .uuid=&service.u, .characteristics=chars}, {0}
 };
+
+static int read_vote(uint16_t conn, const struct ble_gatt_error *error, struct ble_gatt_attr *attr, void *arg) {
+    if (error->status || !secure(conn) || !attr || !receive_vote(attr->om)) fail_trial();
+    atomic_store(&polling, false);
+    return 0;
+}
+
+static int wrote_vote(uint16_t conn, const struct ble_gatt_error *error, struct ble_gatt_attr *attr, void *arg) {
+    if (error->status || !secure(conn) || ble_gattc_read(conn, proof_handle, read_vote, NULL))
+        fail_trial();
+    return 0;
+}
 
 static int wrote(uint16_t conn, const struct ble_gatt_error *error, struct ble_gatt_attr *attr, void *arg);
 
@@ -155,8 +193,12 @@ static void sighting(const struct ble_gap_disc_desc *p) {
         ESP_LOGI(TAG, "nearby badge, three sightings (no contact saved)");
         if (role == EDL_CENTRAL) {
             connecting = true;
+            const struct ble_gap_conn_params params = {
+                .scan_itvl=48, .scan_window=48, .itvl_min=12, .itvl_max=16,
+                .supervision_timeout=300, .max_ce_len=0x100
+            };
             if (ble_gap_disc_cancel() ||
-                ble_gap_connect(BLE_OWN_ADDR_RANDOM, &p->addr, 6000, NULL, gap_event, NULL))
+                ble_gap_connect(BLE_OWN_ADDR_RANDOM, &p->addr, 6000, &params, gap_event, NULL))
                 fail_trial();
         }
     }
@@ -226,13 +268,20 @@ static void host(void *arg) {
 bool radio_active(void) { return atomic_load(&running); }
 bool radio_verified(void) { return radio_active() && atomic_load(&verified); }
 
-bool radio_arm(char side, const char *ticket, uint32_t now) {
-    return !radio_active() && edl_arm(&trial, side, ticket, now);
+meet_view_t radio_meeting(void) { return flow.view; }
+
+bool radio_arm(char side, const char *ticket, uint32_t now, bool meet) {
+    if (radio_active() || !edl_arm(&trial, side, ticket, now)) return false;
+    meeting = meet;
+    return true;
 }
 
 bool radio_clear_idle(void) {
     if (radio_active()) return false;
     edl_clear(&trial);
+    meeting = false;
+    match_code = 0;
+    flow = (meet_flow_t){0};
     memset(alias, 0, sizeof alias);
     memset(peers, 0, sizeof peers);
     return true;
@@ -251,6 +300,11 @@ void radio_find(uint32_t now) {
     connecting = passkey_used = showing_result = false;
     proof_handle = 0;
     role = edl_begin(&trial, now);
+    meeting = meeting && role != EDL_NONE;
+    match_code = meeting ? edp_code(trial.proof[0]) : 0;
+    atomic_store(&polling, false);
+    atomic_store(&local_vote, 0);
+    atomic_store(&peer_vote, 0);
     if (nimble_port_init() != ESP_OK) {
         edl_clear(&trial);
         ESP_LOGE(TAG, "BLE init failed");
@@ -280,7 +334,32 @@ void radio_find(uint32_t now) {
     nimble_port_freertos_init(host);
 }
 
-void radio_tick(uint32_t now) {
+static void meeting_tick(uint32_t now, bool plus, bool minus) {
+    if (flow.view.state == MEET_IDLE) {
+        meet_start(&flow, now, match_code);
+        next_poll = now;
+        // Reserve a full approval window and a full undo window even after
+        // slow discovery. The signed assignment must outlive both.
+        deadline = now + 65000;
+        plus = minus = false;
+    }
+    int conn = atomic_load(&connection);
+    bool live = conn != BLE_HS_CONN_HANDLE_NONE && !atomic_load(&failed);
+    meet_step(&flow, now, atomic_load(&peer_vote), live, plus, minus);
+    atomic_store(&local_vote, flow.local);
+    if (meet_terminal(&flow) && !showing_result) {
+        showing_result = true;
+        deadline = now + 2500;
+    }
+    if (live && role == EDL_CENTRAL && (int32_t)(now - next_poll) >= 0 &&
+        !atomic_exchange(&polling, true)) {
+        uint8_t vote[] = {VOTE_FRAME, flow.local};
+        next_poll = now + 160;
+        if (ble_gattc_write_flat(conn, proof_handle, vote, sizeof vote, wrote_vote, NULL)) fail_trial();
+    }
+}
+
+void radio_tick(uint32_t now, bool plus, bool minus) {
     if (!radio_active()) {
         edl_expire(&trial, now);
         return;
@@ -288,12 +367,14 @@ void radio_tick(uint32_t now) {
     if (stopping) {
         if (!atomic_load(&host_returned)) return;
         int rc=nimble_port_deinit();
-        edl_clear(&trial);
         atomic_store(&running, false);
+        radio_clear_idle();
         ESP_LOGI(TAG, "discovery ended, deinit %d", rc);
         return;
     }
-    if (!showing_result && (atomic_load(&failed) || atomic_load(&verified))) {
+    if (meeting && atomic_load(&verified) && (int32_t)(deadline - now) > 0) {
+        meeting_tick(now, plus, minus);
+    } else if (!showing_result && (atomic_load(&failed) || atomic_load(&verified))) {
         showing_result = true;
         uint32_t hold = atomic_load(&verified) ? 5000 : 0;
         if ((int32_t)(deadline - now) > (int32_t)hold) deadline = now + hold;
@@ -323,7 +404,7 @@ void radio_tick(uint32_t now) {
     memcpy(ad+21,alias,8);
     const struct ble_gap_adv_params adv = {
         .conn_mode=BLE_GAP_CONN_MODE_UND, .disc_mode=BLE_GAP_DISC_MODE_GEN,
-        .itvl_min=480, .itvl_max=640
+        .itvl_min=role == EDL_PERIPHERAL ? 160 : 480, .itvl_max=role == EDL_PERIPHERAL ? 200 : 640
     };
     int rc=0;
     if (role != EDL_CENTRAL) {

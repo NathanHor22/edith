@@ -6,14 +6,15 @@ This is the target architecture. The [field checklist](FIELD.md) separates resul
 from simulations and remaining release tests. Batches identify areas of work. A later batch
 number does not certify the earlier physical trials.
 
-**What runs today.** One [compact badge](../firmware/edith/) displays a temporary name,
+**What runs today.** The [compact badge](../firmware/edith/) displays a temporary name,
 supports on-demand BLE discovery and runs supervised Q&A. A [local pilot](../pilot/) hosts check-in,
 voice admission and moderation. A [separate rehearsal](../integration/) runs the contact
 flow through a local Cloudflare Worker using synthetic guests. The trusted laptop verifies
 the signed assignment. An enrolled badge authenticates the venue's authorization for one
 rendered name and lifetime. The venue verifies the device's return before reuse. The
-[Bluetooth trial](../pilot/README.md#bluetooth-trial) tests authentication for one
-desk-selected pair. Live radio verification, wearable contact exchange, protected persistent audio, hosted delivery
+[Bluetooth trial](../pilot/README.md#bluetooth-trial) authenticated one desk-selected
+pair in both directions. The [meeting trial](../pilot/README.md#meeting-confirmation-and-undo)
+adds explicit approvals and undo in RAM. Durable meeting receipts, protected persistent audio, hosted delivery
 and fleet adoption remain work for the pilot.
 
 ## What has to be true
