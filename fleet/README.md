@@ -1,5 +1,18 @@
 # Edith venue fleet tooling
 
+## Compact and touchscreen comparison
+
+`python -m fleet.board_trial pairs.json` checks three or more paired
+12-hour observations with both wearing orders represented. See
+[`example()`](test_board_trial.py) for the input structure. Use
+`source: synthetic` for simulation. For actual observations use
+`source: measured` and report reserve from measured usable capacity,
+rounded down. Each pair must use comparable batteries, content, workload
+and readability. Record read and unaided submit as [successes, attempts].
+Count a read only if the wearer recognises the match code at one metre
+within three seconds. The result screens candidates for further comfort
+and voice trials. It cannot decide physical fit.
+
 ## Three battery measurements
 
 Run `python -m fleet.battery_trial KIND FILE.csv` on separate saved traces.
