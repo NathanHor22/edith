@@ -24,6 +24,7 @@ from edith_venue.app import create_app
 from edith_venue.config import Settings
 from edith_venue.security import mac_hex, receipt_message, wipe_message
 from matches.compiler import compile_event
+from .rehearse_voice import rehearse_talk
 
 
 def bearer(token):
@@ -128,7 +129,7 @@ def sync_and_return(venue, path, headers, badge, receipts):
         assert not returned["forced"]
 
 
-def rehearse_venue(venue, admin, fixture):
+def rehearse_venue(venue, admin, fixture, voice_database):
     event_id = fixture["event_id"]
     attendees = fixture["attendees"]
     path, headers = create_event(venue, admin, event_id, attendees, "Sample")
@@ -141,6 +142,7 @@ def rehearse_venue(venue, admin, fixture):
     ]
     a, b, c, d = badges
     check(venue.get(f"{other_path}/assignments/{a['assignment_id']}/package", headers=other_headers), 404)
+    rehearse_talk(voice_database, event_id, badges)
 
     match_snapshot = {
         **fixture,
@@ -273,7 +275,8 @@ def main():
         with TestClient(create_app(settings)) as venue, httpx.Client(
             base_url=address, headers=bearer(token), trust_env=False,
         ) as worker:
-            rehearse_worker(worker, *rehearse_venue(venue, settings.admin_token, fixture))
+            rehearsed = rehearse_venue(venue, settings.admin_token, fixture, Path(local) / "voice.sqlite3")
+            rehearse_worker(worker, *rehearsed)
 
 
 if __name__ == "__main__":

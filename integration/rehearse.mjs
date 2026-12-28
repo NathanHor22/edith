@@ -62,6 +62,14 @@ try {
   assert.equal(objects.filter(({ key }) => key.endsWith("/contacts.csv")).length, 2);
   assert.equal(objects.filter(({ key }) => key.endsWith("/message.json")).length, 2);
   console.log("D1 and R2 contain exactly two simulated deliveries and two private CSVs.");
+  const event = await db.prepare("SELECT event_id FROM finalisations").first();
+  const statusPath = `${address.origin}/v1/events/${event.event_id}/finalisations/1`;
+  const headers = { Authorization: "Bearer " + token };
+  assert.equal((await fetch(statusPath, { method: "DELETE", headers })).status, 204);
+  assert.equal((await fetch(statusPath, { headers })).status, 410);
+  assert.equal((await bucket.list()).objects.length, 0);
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM delivery_jobs").first()).n, 0);
+  console.log("Retirement removed all simulated inbox artifacts and delivery jobs.");
 } finally {
   await worker.dispose();
 }

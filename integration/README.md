@@ -16,7 +16,7 @@ simulation, Worker type checks, Oxlint, local Worker tests and the private inbox
 rehearsal below. The Worker build uses Wrangler dry-run mode. The script never
 flashes a badge. Build each firmware separately for its physical board.
 
-## Contact delivery only
+## Four-guest event rehearsal
 
 Run from the repository root with Node 22+, Python 3.11+ and uv.
 
@@ -35,7 +35,10 @@ temporary D1, Queue and R2 state. Each run uses a fresh local token and test
 inbox mode. The script shuts down the Worker and discards rehearsal state.
 
 The rehearsal checks in four synthetic attendees using the matches example
-roster. It compiles reciprocal suggestions using venue assignment IDs, then
+roster. During the talk, two simulated badges upload generated WAV test signals.
+The voice worker uses deterministic fixture transcripts. The moderator approves
+one question, rejects another and verifies that retention removes audio and records.
+The rehearsal compiles reciprocal suggestions using venue assignment IDs, then
 submits two independently signed approvals. A separate pair cancels before
 its late approval arrives. Badge return checks include missing wipe proof,
 verified wipe, repeat return and reassigning a returned device in another
@@ -45,4 +48,5 @@ The venue freezes the export and runs its real HTTP outbox. Each contact in
 the two private CSVs contains only the fields that person approved. Replay
 preserves the two sent jobs and the four private R2 objects. The rehearsal
 also checks that credentials are required to fetch inbox entries and that
-the entries cannot be fetched through a different event path.
+the entries cannot be fetched through a different event path. After the previews,
+retirement removes the Worker artifacts and blocks replay of that version.
