@@ -127,6 +127,7 @@ static void notify(edp_engine_t *e, const edp_session_t *s, uint8_t type, uint8_
     if (s) {
         ev.shown = s->shown;
         ev.repeat = s->repeat;
+        ev.bump_hint = s->bump_hint;
         ev.link = s->link;
         memcpy(ev.peer, s->peer_id, EDP_ID_LEN);
         copy_name(ev.peer_name, s->peer_name);
@@ -174,9 +175,9 @@ static bool impact_fresh(const edp_engine_t *e, uint32_t now)
 static uint8_t hello_flags(const edp_engine_t *e, uint32_t now)
 {
     uint8_t f = 0;
-    bool imp = impact_fresh(e, now);
+    bool imp = e->cfg.bump_suggestions && impact_fresh(e, now);
     if (imp || (e->have_button && !elapsed(now, e->button_at, e->cfg.intent_ms))) f |= EDP_HELLO_INTENT;
-    if (imp && e->cfg.auto_dink) f |= EDP_HELLO_DINK;
+    if (imp) f |= EDP_HELLO_DINK;
     return f;
 }
 
@@ -221,15 +222,14 @@ static void end_session(edp_engine_t *e, edp_session_t *s, uint8_t reason, bool 
     if (close && e->cfg.close_link) e->cfg.close_link(e->cfg.ctx, link);
 }
 
-static void go_manual(edp_engine_t *e, edp_session_t *s, uint32_t now)
+static void request_confirmation(edp_engine_t *e, edp_session_t *s, uint32_t now, bool bump_hint)
 {
-    s->manual = true;
+    bool changed_hint = s->bump_hint != bump_hint;
+    s->bump_hint = bump_hint;
     s->decided = true;
-    if (s->mine == EDP_METHOD_DINK) s->mine = 0;
-    if (s->peer == EDP_METHOD_DINK) s->peer = 0;
+    if (s->state != S_CONFIRM) s->deadline = now + e->cfg.confirm_timeout_ms;
     s->state = S_CONFIRM;
-    s->deadline = now + e->cfg.confirm_timeout_ms;
-    if (!s->shown) {
+    if (!s->shown || changed_hint) {
         s->shown = true;
         notify(e, s, EDP_EV_CONFIRM, EDP_REASON_NONE);
     }
@@ -284,7 +284,7 @@ static bool decide_blocked(const edp_engine_t *e)
     return false;
 }
 
-/* Automatic approval only when exactly one peer's corrected impact matches ours. */
+/* Timing can prioritize a prompt. Both wearers still have to compare and approve. */
 static void try_decide(edp_engine_t *e, uint32_t now)
 {
     int i;
@@ -301,21 +301,19 @@ static void try_decide(edp_engine_t *e, uint32_t now)
             send_enc(e, s, EDP_MSG_ABSTAIN, EDP_ABSTAIN_NO_MATCH);
             end_session(e, s, EDP_REASON_NO_MATCH, false, true);
         } else if (e->impact_matches == 1 && !s->slow) {
-            s->mine = EDP_METHOD_DINK;
-            send_enc(e, s, EDP_MSG_APPROVE, EDP_METHOD_DINK);
-            try_commit(e, s, now);
+            request_confirmation(e, s, now, true);
         } else {
             send_enc(e, s, EDP_MSG_ABSTAIN, EDP_ABSTAIN_AMBIGUOUS);
-            go_manual(e, s, now);
+            request_confirmation(e, s, now, false);
         }
     }
-    /* A late extra match makes every unsaved automatic approval ambiguous. */
+    /* A late extra match withdraws any timely-bump hint on this impact. */
     if (e->impact_matches > 1)
         for (i = 0; i < EDP_MAX_SESSIONS; i++) {
             edp_session_t *s = &e->s[i];
-            if (s->used && s->dink && !s->manual && !s->saved && s->mine == EDP_METHOD_DINK) {
+            if (s->used && s->bump_hint && !s->saved) {
                 send_enc(e, s, EDP_MSG_ABSTAIN, EDP_ABSTAIN_AMBIGUOUS);
-                go_manual(e, s, now);
+                request_confirmation(e, s, now, false);
             }
         }
 }
@@ -375,7 +373,7 @@ static void on_hello(edp_engine_t *e, edp_session_t *s, const edp_msg_t *m, uint
         s->deadline = now + e->cfg.hello_timeout_ms;
         send_msg(e, s->link, &p);
     } else {
-        go_manual(e, s, now);
+        request_confirmation(e, s, now, false);
     }
 }
 
@@ -384,13 +382,13 @@ static void on_probe_reply(edp_engine_t *e, edp_session_t *s, const edp_msg_t *m
     uint32_t rtt = now - s->probe_sent;
     if (s->state != S_DECIDE || s->probe_done || m->seq != s->probe_seq) return;
     s->probe_done = true;
-    if (impact_fresh(e, now) && m->age_ms != EDP_AGE_NONE) {
+    if (impact_fresh(e, now) && m->age_ms < e->cfg.impact_fresh_ms) {
         /* Peer impact on our clock: now - one-way delay - peer age. Raw clocks never cross. */
         uint32_t peer_at = now - rtt / 2u - m->age_ms;
-        int32_t d = (int32_t)(peer_at - e->impact_at);
-        if (d < 0) d = -d;
+        uint32_t difference = peer_at - e->impact_at;
+        uint32_t distance = difference <= INT32_MAX ? difference : 0u - difference;
         s->slow = rtt > e->cfg.max_rtt_ms;   /* too slow to prove timing: count it, force manual */
-        s->probe_match = s->slow || (uint32_t)d <= e->cfg.dink_window_ms;
+        s->probe_match = s->slow || distance <= e->cfg.dink_window_ms;
         if (s->probe_match) e->impact_matches++;
     }
     try_decide(e, now);
@@ -431,7 +429,6 @@ void edp_config_defaults(edp_config_t *c)
 {
     memset(c, 0, sizeof *c);
     c->consent_version = 1;
-    c->auto_dink = true;
     c->adv_rotate_ms = 15u * 60u * 1000u;
     c->hello_timeout_ms = 3000;
     c->confirm_timeout_ms = 20000;
@@ -472,7 +469,7 @@ edp_err_t edp_restore(edp_engine_t *e, const edp_record_t *rec)
 
 void edp_impact(edp_engine_t *e, uint32_t now)
 {
-    if (e->have_impact && !elapsed(now, e->impact_at, e->cfg.dink_settle_ms)) return;   /* debounce */
+    if (!e->cfg.bump_suggestions || impact_fresh(e, now)) return;
     e->impact_matches = 0;
     e->have_impact = true;
     e->impact_at = now;
@@ -559,15 +556,15 @@ edp_err_t edp_link_rx(edp_engine_t *e, uint32_t now, uint32_t link, const uint8_
     }
     case EDP_MSG_PROBE_REPLY: on_probe_reply(e, s, &m, now); break;
     case EDP_MSG_APPROVE:
-        if (m.arg != EDP_METHOD_MANUAL && m.arg != EDP_METHOD_DINK) return EDP_ERR_PROTO;
-        if (m.arg == EDP_METHOD_DINK && (s->manual || !s->dink)) break;   /* stale auto approval */
+        if (m.arg != EDP_METHOD_MANUAL) return EDP_ERR_PROTO;
         s->peer = m.arg;
         try_commit(e, s, now);
         break;
     case EDP_MSG_ABSTAIN:
         if (s->saved) break;
         if (m.arg == EDP_ABSTAIN_NO_MATCH) end_session(e, s, EDP_REASON_NO_MATCH, false, true);
-        else go_manual(e, s, now);
+        else if (m.arg == EDP_ABSTAIN_AMBIGUOUS) request_confirmation(e, s, now, false);
+        else return EDP_ERR_PROTO;
         break;
     case EDP_MSG_COMMIT: on_commit(e, s, now); break;
     case EDP_MSG_ABORT: end_session(e, s, EDP_REASON_PEER_ABORT, false, true); break;

@@ -47,6 +47,8 @@ static link_t L[MAXL];
 static pkt_t Q[MAXQ];
 static int nb, nl, nq, fails, checks;
 static uint32_t g_now, rng = 1;
+static unsigned seen_events[MAXB];
+static bool simulate_confirms;
 
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
@@ -121,10 +123,13 @@ static void cb_close(void *ctx, uint32_t link)
 static void sim_reset(int n, uint32_t seed)
 {
     memset(B, 0, sizeof B); memset(L, 0, sizeof L);
+    memset(seen_events, 0, sizeof seen_events);
+    simulate_confirms = true;
     nb = n; nl = 0; nq = 0; g_now = 1000; rng = seed ? seed : 1;
     for (int i = 0; i < n; i++) {
         edp_config_t c;
         edp_config_defaults(&c);
+        c.bump_suggestions = true;
         memset(c.event_id, 0xE1, EDP_ID_LEN);
         c.assignment_id[0] = (uint8_t)(i >> 8); c.assignment_id[1] = (uint8_t)i;
         memset(c.assignment_id + 2, 0xA5, EDP_ID_LEN - 2);
@@ -172,6 +177,13 @@ static void run(uint32_t ms)
     for (uint32_t t = 0; t < ms; t++) {
         deliver_due();
         if (g_now % 10 == 0) for (int i = 0; i < nb; i++) edp_tick(&B[i].eng, now_of(i));
+        if (simulate_confirms) for (int i = 0; i < nb; i++) {
+            for (; seen_events[i] < (unsigned)B[i].nev; ++seen_events[i]) {
+                const edp_event_t *ev = &B[i].ev[seen_events[i]];
+                if (ev->type == EDP_EV_CONFIRM && ev->bump_hint)
+                    edp_approve(&B[i].eng, now_of(i), ev->link);
+            }
+        }
         g_now++;
     }
     deliver_due();
@@ -274,7 +286,7 @@ static void test_100_pairs(void)
 {
     uint32_t start[MAXB], ta[100], tb[100], tl[100];
     int within = 0, wrong = 0, prompts = 0;
-    printf("100 ideal dink pairs (random clock offsets, 5-60 ms latency)\n");
+    printf("100 ideal bump pairs (random clock offsets, 5-60 ms latency, simulated prompt approval)\n");
     sim_reset(200, 12345);
     for (int i = 0; i < 200; i++) B[i].offset = rnd();
     for (int p = 0; p < 100; p++) {   /* pairs dink every ~20 ms; link up 100-250 ms later */
@@ -296,12 +308,12 @@ static void test_100_pairs(void)
         prompts += count(i, EDP_EV_CONFIRM);
         if (saved_peer(i) != partner) { wrong++; continue; }
         if (ev && (uint32_t)(B[i].ev_at[ev - B[i].ev] - start[i]) <= 2000) within++;
-        CHECK(B[i].nj == 2 && B[i].journal[1].status == EDP_REC_CONFIRMED && B[i].journal[0].method == EDP_METHOD_DINK);
+        CHECK(B[i].nj == 2 && B[i].journal[1].status == EDP_REC_CONFIRMED && B[i].journal[0].method == EDP_METHOD_MANUAL);
         CHECK(!memcmp(B[i].journal[1].encounter, B[partner].journal[1].encounter, EDP_ID_LEN));
         CHECK(ev && ev->code == B[partner].ev[0].code);
     }
     printf("  saved within 2 s: %d/200 badges, wrong or missing: %d, prompts: %d\n", within, wrong, prompts);
-    CHECK(within == 200 && wrong == 0 && prompts == 0);
+    CHECK(within == 200 && wrong == 0 && prompts == 200);
 }
 
 static void test_manual(void)
@@ -426,7 +438,10 @@ static void test_four_person(void)
     link_up(0, 1, 20, 20); link_up(0, 2, 20, 20);
     run(2000);
     for (int i = 0; i < 3; i++) CHECK(count(i, EDP_EV_SAVED) == 0 && B[i].nj == 0);
-    CHECK(count(1, EDP_EV_CONFIRM) == 1 && count(2, EDP_EV_CONFIRM) == 1);
+    for (int i = 1; i <= 2; ++i) {
+        CHECK(B[i].nev > 0 && B[i].ev[B[i].nev - 1].type == EDP_EV_CONFIRM &&
+              !B[i].ev[B[i].nev - 1].bump_hint);
+    }
 
     printf("two pairs 1.5 s apart in one crowd\n");
     sim_reset(4, 23);
@@ -438,17 +453,23 @@ static void test_four_person(void)
     link_up(2, 3, 30, 15); link_up(0, 2, 20, 20); link_up(1, 3, 20, 20); link_up(0, 3, 20, 20);
     run(2000);
     CHECK(saved_peer(0) == 1 && saved_peer(1) == 0 && saved_peer(2) == 3 && saved_peer(3) == 2);
-    for (int i = 0; i < 4; i++) CHECK(count(i, EDP_EV_CONFIRM) == 0 && B[i].nj == 2);
+    for (int i = 0; i < 4; i++) CHECK(count(i, EDP_EV_CONFIRM) == 1 && B[i].nj == 2);
 
-    printf("late third match after an automatic save\n");
+    printf("late third match withdraws an unapproved bump hint\n");
     sim_reset(3, 24);
+    simulate_confirms = false;
     impact(0); impact(1); impact(2);
-    link_up(0, 1, 15, 15);
+    int first = link_up(0, 1, 15, 15);
     run(600);
-    CHECK(saved_peer(0) == 1);
+    const edp_event_t *hint = find_ev(0, EDP_EV_CONFIRM, (uint32_t)first);
+    CHECK(hint && hint->bump_hint && B[0].nj == 0 && B[1].nj == 0);
     link_up(0, 2, 15, 15);
     run(1000);
-    CHECK(saved_peer(0) == 1 && count(2, EDP_EV_SAVED) == 0 && count(2, EDP_EV_CONFIRM) == 1 && B[2].nj == 0);
+    CHECK(saved_peer(0) == -1 && saved_peer(1) == -1 && saved_peer(2) == -1);
+    CHECK(count(0, EDP_EV_CONFIRM) >= 3 && !B[0].ev[B[0].nev - 1].bump_hint);
+    CHECK(edp_approve(&B[0].eng, now_of(0), (uint32_t)first) == EDP_OK);
+    run(1000);
+    CHECK(B[0].nj == 0 && B[1].nj == 0 && B[2].nj == 0);
 }
 
 static void test_clock_and_timing(void)

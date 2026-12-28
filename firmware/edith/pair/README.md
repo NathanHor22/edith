@@ -32,18 +32,15 @@ or take the link down.
      isolated impact alone ends the session silently.
 
    If two links join the same pair of badges, both sides keep the one with the lower encounter id.
-4. **Approval** (`EDP_METHOD_DINK` or `EDP_METHOD_MANUAL`). Both sides must use the same method.
-   - **Dink** applies only when both sides have a fresh impact and `auto_dink` set. A
-     PROBE/PROBE_REPLY round trip gives the RTT and the peer's *impact age*. The peer's impact
-     time on our clock is `now − rtt/2 − age`, so raw clocks never cross the link. After
-     `dink_settle_ms` (400 ms), and once every pending probe has finished, the badge approves
-     automatically only if exactly one peer matches this impact within `dink_window_ms` (250 ms).
-     - More than one match, or an RTT over `max_rtt_ms`, sends ABSTAIN(AMBIGUOUS). Both sides
-       then drop to manual and see the name and code.
-     - A timing mismatch sends ABSTAIN(NO_MATCH) and ends the session silently.
-     - A match that turns up later revokes any automatic approval that hasn't been saved yet.
-       After one automatic save, every other candidate for the same impact goes to manual.
-   - **Manual**: `EDP_EV_CONFIRM` shows the name and code. The wearer calls `edp_approve(link)`.
+4. **Approval.** A Meet button press opens manual confirmation. An event can opt into
+   bump suggestions with `bump_suggestions`, which defaults to off.
+   - Both badges must report fresh impacts before timing can suggest a peer. A PROBE and its
+     reply provide the RTT and the peer's impact age. After the settle window and pending
+     probes, only a unique match within the time window gets a bump hint.
+   - Ambiguous or slow probes fall back to the regular confirmation prompt. Late collisions
+     withdraw a pending hint. A clear timing mismatch closes the bump attempt.
+   - Whether a prompt came from Meet or a bump, both wearers compare the code and confirm
+     on their own badges. Only `edp_approve(link)` can approve an encounter.
 5. **Commit.** With both approvals in hand, the badge calls `cfg.save(PENDING record)`, and sends
    COMMIT only if that call returns true. When the peer's COMMIT arrives, it saves `CONFIRMED`
    and emits `EDP_EV_SAVED`. If the link drops, the commit times out, the peer aborts or a write
@@ -75,7 +72,7 @@ for (each journal receipt, oldest first) edp_restore(&pair, &rec);
 
 | Badge event | Call |
 | --- | --- |
-| QMI8658 impact (debounced in the engine at 400 ms) | `edp_impact(&pair, now_ms)` |
+| Opted-in QMI8658 impact (one per freshness window) | `edp_impact(&pair, now_ms)` |
 | Meet button / no sensor | `edp_meet_button(&pair, now_ms)` |
 | Advertising refresh | `edp_advert(&pair, now_ms, adv)`, then set it as manufacturer data |
 | Encrypted and authenticated link up | `edp_link_open(&pair, now_ms, conn_handle, proven_assignment)` |

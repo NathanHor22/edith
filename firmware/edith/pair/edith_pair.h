@@ -67,7 +67,7 @@ typedef enum {
 } edp_msg_type_t;
 
 #define EDP_HELLO_INTENT 0x01 /* wearer acted: fresh impact or Meet button */
-#define EDP_HELLO_DINK 0x02   /* fresh impact and automatic dink allowed */
+#define EDP_HELLO_DINK 0x02   /* fresh impact and bump suggestions enabled */
 
 #define EDP_ADV_FLAG_INTENT 0x01 /* advertise "ready to meet now" so peers connect */
 
@@ -142,6 +142,7 @@ typedef struct {
     uint8_t reason;      /* edp_reason_t */
     bool shown;          /* FAILED: whether the wearer had seen a prompt for this session */
     bool repeat;         /* SAVED/PENDING: a previous unrevoked record with this peer existed */
+    bool bump_hint;      /* CONFIRM: a unique timely bump suggests this peer */
     uint16_t code;       /* CONFIRM/SAVED: 4-digit code derived from the encounter, both sides equal */
     uint32_t link;
     uint8_t peer[EDP_ID_LEN];
@@ -155,7 +156,7 @@ typedef struct {
     uint8_t assignment_id[EDP_ID_LEN]; /* provisioned */
     char name[EDP_NAME_LEN + 1];       /* shown to the peer over the authenticated link only */
     uint16_t consent_version;
-    bool auto_dink;                    /* allow matching impacts to approve automatically */
+    bool bump_suggestions;             /* opt in to timing hints, always require approval */
 
     uint32_t adv_rotate_ms, hello_timeout_ms, confirm_timeout_ms, commit_timeout_ms;
     uint32_t intent_ms;       /* Meet button keeps intent this long */
@@ -185,7 +186,7 @@ typedef struct {
 
 typedef struct {
     uint8_t state, mine, peer, peer_flags, my_flags, probe_seq;
-    bool used, auth_fixed, have_enc, dink, manual, decided, probe_done, probe_match, slow, shown, saved, repeat;
+    bool used, auth_fixed, have_enc, dink, decided, probe_done, probe_match, slow, shown, saved, repeat, bump_hint;
     uint32_t link, deadline, probe_sent;
     uint8_t auth_peer[EDP_ID_LEN], nonce[EDP_ID_LEN], enc[EDP_ID_LEN], peer_id[EDP_ID_LEN];
     char peer_name[EDP_NAME_LEN + 1];
