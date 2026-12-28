@@ -4,6 +4,8 @@
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_log.h"
+#include "esp_pm.h"
+#include "esp_timer.h"
 #include "esp_random.h"
 
 // Waveshare ESP32-S3-LCD-1.54. GPIO1 senses VBAT through R27/R32 (200k/100k).
@@ -14,7 +16,8 @@ static adc_cali_handle_t calibration;
 static bool ready;
 static int mv = -1, low, reads, last_low, last_reads;
 static uint32_t boot, sample_at, polled_at, edge_at, link_at;
-static bool link;
+static bool link, scaled, previous_lit;
+static uint32_t total_view_ms;
 static int status = -1;
 // USB host absence is only a runtime proxy in a supervised unplugged test.
 // Keep the last interval in RAM for readout after the laptop is reattached.
@@ -23,6 +26,14 @@ static int first_mv = -1, final_mv = -1;
 static int off_start_mv = -1, off_end_mv = -1;
 
 void power_init(void) {
+    // FreeRTOS requests full speed when running tasks. Keep the 80 MHz
+    // peripheral clock and USB, IMU and key sampling alive during idle.
+    const esp_pm_config_t clocks = {
+        .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+        .min_freq_mhz = 80, .light_sleep_enable = false,
+    };
+    scaled = esp_pm_configure(&clocks) == ESP_OK;
+    if (!scaled) ESP_LOGW("power", "idle frequency scaling unavailable");
     boot = esp_random();
     gpio_config_t input = {
         .pin_bit_mask = BIT64(CHG_STAT), .mode = GPIO_MODE_INPUT,
@@ -58,7 +69,14 @@ static int voltage(void) {
 }
 
 void power_tick(uint32_t now, bool lit) {
-    if (!ready || now - polled_at < 50) return;
+    uint32_t elapsed = now - last_tick;
+    if (previous_lit) {
+        total_view_ms += elapsed;
+        if (!link && polled_at) view_ms += elapsed;
+    }
+    previous_lit = lit;
+    last_tick = now;
+    if (now - polled_at < 50) return;
     polled_at = now;
     bool connected = usb_serial_jtag_is_connected();
     if (connected != link) {
@@ -74,8 +92,7 @@ void power_tick(uint32_t now, bool lit) {
         link = connected;
         link_at = now;
     }
-    if (lit && !link && last_tick) view_ms += now - last_tick;
-    last_tick = now;
+    if (!ready) return;
     low += !gpio_get_level(CHG_STAT);
     ++reads;
     if (now - sample_at < 1000) return;
@@ -94,6 +111,15 @@ void power_tick(uint32_t now, bool lit) {
         edge_at = now;
     }
     reads = low = 0;
+}
+
+uint32_t power_view_ms(void) {
+    uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    return total_view_ms + (previous_lit ? now - last_tick : 0);
+}
+bool power_scaling(void) { return scaled; }
+uint32_t power_host_absent_ms(uint32_t now) {
+    return link || !polled_at ? 0 : now - link_at;
 }
 
 void power_snapshot(uint32_t now, int *millivolts, int *charging) {

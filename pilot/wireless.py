@@ -1,5 +1,6 @@
 """Provision over a trusted cable, then monitor enrolled Edith badges over Wi-Fi."""
 import argparse
+from contextlib import ExitStack
 from dataclasses import dataclass
 import hmac
 import ipaddress
@@ -16,6 +17,7 @@ import httpx
 
 from edith_venue.security import mac_hex, unit_key
 from pilot import kube32 as k
+from pilot import endurance
 from pilot.enroll import connected_id
 from pilot.name_card import exchange, usb
 
@@ -107,11 +109,11 @@ def derived(key, label, seed):
     return hmac.digest(key, f"edith-{label}-v1\n{seed}".encode(), "sha256")
 
 
-def request(key, seed):
+def request(key, seed, trace=False):
     # Increasing across normal monitor restarts. The badge retains its high
     # water mark through disconnects and discards the session on reboot.
     nonce = time.time_ns().to_bytes(8, "big") + secrets.token_bytes(8)
-    prefix = b"E38?" + nonce
+    prefix = (b"E39?" if trace else b"E38?") + nonce
     return prefix + hmac.digest(derived(key, "poll", seed), prefix, "sha256")
 
 
@@ -120,27 +122,52 @@ def unpack(key, seed, packet, response):
         body = AESGCM(derived(key, "reply", seed)).decrypt(packet[4:16], response, packet)
     except InvalidTag:
         raise ValueError("Unverified Wi-Fi reply") from None
+    usage = None
+    if packet[:4] == b"E39?":
+        size = endurance.COUNTERS.size
+        if len(body) <= size:
+            raise ValueError("Missing usage report")
+        usage = endurance.Usage(*endurance.COUNTERS.unpack(body[-size:]))
+        body = body[:-size]
     match = k.REPLY.fullmatch(body)
     if not match:
         raise ValueError("Invalid report")
-    return k.verified_health(key, packet[4:20].hex(), *match.groups())
+    health = k.verified_health(key, packet[4:20].hex(), *match.groups())
+    return (health, usage) if usage else health
 
 
-def poll(link, key):
+def poll(link, key, trace=False):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.connect((link.address, PORT))
         sock.settimeout(1.4)
-        packet = request(key, link.seed)
+        packet = request(key, link.seed, trace)
         sock.send(packet)
         return unpack(key, link.seed, packet, sock.recv(273))
 
 
 class WirelessWorker(k.Worker):
     next_poll = 0.0
+    quick_retries = 0
+    trace = None
+
+    def next_check(self, start):
+        # Avoid probing the sleeping station on each five-second tick.
+        if self.next_poll > start:
+            return self.next_poll
+        return super().next_check(start)
 
     def report(self, link, key):
-        health = poll(link, key)
-        self.next_poll = time.monotonic() + link.rest
+        if self.trace is not None:
+            health, usage = poll(link, key, trace=True)
+            endurance.record(self.trace, health, link.rest, usage)
+        else:
+            health = poll(link, key)
+        # Transmission grace, rejoin time and a small stagger for wakeups.
+        self.next_poll = 0
+        self.quick_retries = 0
+        if link.rest:
+            self.next_poll = time.monotonic() + link.rest + 2.5 + secrets.randbelow(250) / 1000
+            self.quick_retries = 2
         self.publish(health, rest=link.rest)
         return health
 
@@ -150,7 +177,14 @@ class WirelessWorker(k.Worker):
         try:
             health = self.report(link, key)
             return health.summary if health.storage else "storage unavailable"
-        except (ValueError, KeyError, TypeError, OSError):
+        except OSError:
+            # Exactly two extra fresh requests after a scheduled wake.
+            # Never republish a cached report or retry a bad signature.
+            if self.quick_retries:
+                self.quick_retries -= 1
+                self.next_poll = time.monotonic() + .3 + secrets.randbelow(250) / 1000
+            return "unverified or unavailable"
+        except (ValueError, KeyError, TypeError):
             return "unverified or unavailable"
         except httpx.HTTPError:
             self.uid = None
@@ -171,6 +205,8 @@ def main():
     p.add_argument("--api-port", type=int, default=6443)
     p.add_argument("--ca", type=Path, required=True)
     p.add_argument("--once", action="store_true")
+    p.add_argument("--trace", action="store_true", help="Save a fresh private activity CSV per 0.39 badge")
+    p.add_argument("--duration", type=int, help="Stop monitoring after this many seconds")
     args = parser.parse_args()
     try:
         master = bytes.fromhex(os.environ["EDITH_VENUE_SECRET"])
@@ -196,15 +232,22 @@ def main():
         links = [Link.read(path, master) for path in sorted(folder.glob("edith-*.wifi"))]
         if not links:
             raise ValueError("No wireless links")
-        with k.client_for(args.api_port, args.ca) as client:
+        if args.duration is not None and (args.once or not 1 <= args.duration <= 86400):
+            parser.error("Use 1 to 86400 seconds without --once")
+        with k.client_for(args.api_port, args.ca) as client, ExitStack() as stack:
             workers = [(WirelessWorker(client, name, (folder / (name + ".token")).read_text().strip()), link, key)
                        for name, link, key in links]
+            if args.trace:
+                for worker, _, _ in workers:
+                    path = folder / ("activity-" + secrets.token_hex(8) + ".csv")
+                    worker.trace = stack.enter_context(endurance.open_trace(path))
+                    print(worker.name, path.name, flush=True)
             if args.once:
                 for worker, link, key in workers:
                     health = worker.report(link, key)
                     print(worker.name, health.summary if health.storage else "storage unavailable")
             else:
-                k.watch(workers)
+                k.watch(workers, args.duration)
     except KeyboardInterrupt:
         return
     except (ValueError, OSError, KeyError, TypeError, httpx.HTTPError):

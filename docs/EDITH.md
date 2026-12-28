@@ -294,11 +294,13 @@ All mutating requests carry an operation ID. Reusing an ID with different conten
 | Kube32 lost | Badge firmware and local venue services continue. Management resumes on reconnect |
 | Lost device | Revoke assignment, reconcile surviving signed evidence and hold unresolved contacts for staff review |
 
-**Fleet status at Batch 038.** The [live bridge](../pilot/README.md#kube32-health-monitor)
+**Fleet status at Batch 039.** The [live bridge](../pilot/README.md#kube32-health-monitor)
 represents each enrolled badge as a separate cordoned Kube32 worker. It authenticates
 a fresh USB or [wireless report](../pilot/README.md#wireless-health) before updating
 that Node. The five-second poll uses a 15-second Lease in active mode. The optional
-radio rest interval extends that Lease. Fleet health cannot establish Q&A availability.
+radio rest interval extends that Lease. [Private activity traces](../firmware/edith/power/README.md#wireless-activity-trial)
+measure Wi-Fi station time, display demand, reconnections and report gaps.
+Fleet health cannot establish Q&A availability.
 The badge runs Edith. The laptop runs the Kube32 host control plane and the bridge.
 No pods, firmware rollout or device commands are enabled. The [offline tools](../fleet/README.md)
 still inspect saved evidence. The meeting queue, BLE decisions, USB return and venue

@@ -12,6 +12,24 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 039 · Power and repeated reconnection
+
+The compact build uses [ESP-IDF dynamic frequency scaling](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32s3/api-reference/system/power_management.html)
+with an 80 MHz minimum and the existing 160 MHz maximum. The RTOS and
+drivers can request higher clocks. Automatic chip light sleep stays off
+to preserve USB, touch-free wake and key handling. The six-second display
+timeout stays the same.
+
+While rejoining, the station tries its last successful channel first.
+The hint lives in RAM and clears on a failed association or a new session.
+The bridge waits for the requested rest plus a short rejoin allowance
+before polling. A sleeping station with a poll due keeps its receiver
+available for address resolution for up to four seconds after rejoining.
+After two failed attempts, normal modem sleep and backoff resume.
+Active mode keeps the five-second interval.
+Use a [wireless activity trial](power/README.md#wireless-activity-trial)
+to compare schedules. Current draw requires a separate meter.
+
 ## Batch 038 · Wireless health
 
 After check-in an enrolled badge can accept a temporary

@@ -45,6 +45,54 @@ the elapsed window and an optional inferred end separately. Never splice
 different packs or sessions. Run `python firmware/edith/power/test_observe.py`
 for the synthetic timestamp, state-change and interruption tests.
 
+## Wireless activity trial
+
+Batch 039 adds an opt-in extension to the [wireless monitor](../../../pilot/README.md#wireless-health).
+Issue and provision each badge first. Set the session lifetime long enough
+to cover setup and the observation. The default lifetime is four hours.
+For a supervised comparison use the same workload twice, once in active
+mode and once with `--rest 15`. Keep the monitor, access point, display
+wakes and badge placement consistent. Separate the runs by clearing the
+session and repeating setup. Run these commands from the checkout root.
+
+```powershell
+uv --project pilot run --locked python -m pilot.wireless --state PRIVATE_FOLDER watch --ca CA_PEM --trace --duration 180
+uv --project pilot run --locked python -m pilot.endurance PRIVATE_FOLDER/activity-EXAMPLE.csv
+```
+
+Replace the example filename with one printed by the monitor. Use a new
+file per badge and trial. Only `--trace` selects the encrypted `E39?`
+response with eight extra big-endian 32-bit counters. Regular `E38?`
+queries keep the earlier format. The monitor writes one row for each
+verified response before attempting the Kube32 update. A row establishes
+badge reachability. Check controller readiness separately.
+
+The summary uses differences between first and last device samples.
+
+- `station_ms` counts station initialization, association, listening and
+  teardown. Divide by `elapsed_ms` for the share of time the station was
+  running. Modem sleep can occur within that time. This excludes Bluetooth
+  and the separate Q&A Wi-Fi transfer.
+- `display_ms` samples the requested lit state. It cannot detect a damaged
+  backlight. `scaling` reports whether the CPU frequency policy was configured.
+- `restarts` counts new station attempts, including planned wakes.
+  `retries` counts fault backoffs. `peak_join_ms` includes initial setup.
+  The bridge waits 2.5–2.75 seconds beyond scheduled rest before its first
+  poll. Two extra requests can follow a wake timeout before the
+  five-second cadence resumes. An unanswered wake gets two short
+  four-second receive windows before normal outage backoff resumes.
+- `gaps_over_lease` counts observed gaps longer than the requested rest
+  plus 15 seconds. No time after the final reply is inferred. A device
+  reset invalidates the session. Keep partial files separate.
+- `host_absent_intervals_ms` adds only short, consecutive intervals where
+  USB host absence covers the gap and both endpoints report inactive
+  charging. Sleeping hosts and independent supplies can look identical.
+  Never infer battery capacity or charge rate from these counters.
+
+Set `--duration` in seconds, up to 86400. An in-flight request may finish
+after the deadline. Stop the monitor and clear both profiles when finished.
+Keep traces private. USB-powered tests cannot establish battery runtime.
+
 ## Separate battery-only trials
 
 1. **Normal use.** After confirming full charge, record the disconnect time

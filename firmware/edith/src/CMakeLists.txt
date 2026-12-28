@@ -9,7 +9,7 @@ idf_component_register(
     PRIV_REQUIRES esp_driver_gpio esp_driver_i2c esp_driver_spi esp_lcd esp_timer esp_app_format vfs
                   esp_driver_sdmmc sdmmc fatfs bt esp_hw_support esp_driver_i2s mbedtls
                   esp_wifi esp_netif esp_event esp_http_client json esp_adc esp_driver_usb_serial_jtag
-                  bootloader_support nvs_flash lwip)
+                  bootloader_support nvs_flash lwip esp_pm)
 
 if(DEFINED ENV{EDITH_UNIT_DIR})
     file(TO_CMAKE_PATH "$ENV{EDITH_UNIT_DIR}" unit_dir)

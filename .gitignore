@@ -12,4 +12,5 @@ edith_unit.h
 *.dpapi
 *.token
 *.wifi
+activity-*.csv
 key.der

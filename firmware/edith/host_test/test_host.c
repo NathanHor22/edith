@@ -2,6 +2,7 @@
 #include "card.h"
 #include "peer_link.h"
 #include "checksum.h"
+#include "fleet_policy.h"
 #include "wake.h"
 #include <stdio.h>
 #include <string.h>
@@ -536,7 +537,63 @@ static void test_meeting(void) {
     }
 }
 
+static void test_fleet_power(void) {
+    // Cross the 32-bit millisecond boundary during a full day of sleeps.
+    fleet_policy_t p;
+    int64_t t = (int64_t)UINT32_MAX * 1000 - 9000000;
+    fleet_begin(&p, t, 86400, 15);
+    CHECK(p.expires - t == 86400000000LL);
+    while (t < p.expires) {
+        fleet_start(&p, t);
+        CHECK(p.deadline == t + 14000000);
+        fleet_joined(&p, t + 1500000);
+        CHECK(p.join_ms == 1500 && p.deadline == t + (p.attempts == 1 ? 41500000 : 5500000));
+        fleet_answered(&p, t + 2500000);
+        CHECK(p.nap == t + 3000000);
+        fleet_stop(&p, p.nap);
+        CHECK(p.wake == t + 18000000);
+        t = p.wake;
+        CHECK(fleet_active_ms(&p, t) == p.attempts * 3000);
+    }
+    CHECK(t == p.expires && p.attempts == 4800 && p.faults == 0);
+    CHECK(fleet_active_ms(&p, t) == 14400000);
+
+    fleet_begin(&p, t, 3600, 0);
+    for (unsigned i = 0; i < 12; i++) {
+        fleet_start(&p, t);
+        fleet_stop(&p, t + 2000000);
+        fleet_retry(&p, t + 2000000, 1999999);
+        CHECK(p.wake == t + 2999999 + (1000000LL << (i < 6 ? i : 6)));
+        t = p.wake;
+    }
+    CHECK(p.faults == 12 && p.backoff == 6);
+    fleet_start(&p, t);
+    fleet_joined(&p, t + 250000);
+    CHECK(p.backoff == 6);
+    fleet_answered(&p, t + 500000);
+    CHECK(p.backoff == 0 && !p.nap);
+    CHECK(fleet_active_ms(&p, t + 500000) == 24500);
+
+    fleet_begin(&p, t, 60, 30);
+    fleet_start(&p, t);
+    fleet_answered(&p, t + 500000);
+    fleet_stop(&p, t + 600000); // BLE preempts transmit grace
+    fleet_stop(&p, t + 800000);
+    CHECK(p.wake == t + 30600000 && fleet_active_ms(&p, t + 800000) == 600);
+    for (int miss = 0; miss < 3; miss++) {
+        t = p.wake;
+        fleet_start(&p, t);
+        fleet_joined(&p, t + 1000000);
+        CHECK(p.deadline == t + (miss < 2 ? 5000000 : 41000000));
+        fleet_stop(&p, p.deadline);
+        fleet_retry(&p, p.deadline, 0);
+    }
+    fleet_answered(&p, p.wake);
+    CHECK(!p.expected_poll && p.backoff == 0);
+}
+
 int main(void) {
+    test_fleet_power();
     test_meeting();
     test_link();
     test_display();

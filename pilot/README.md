@@ -48,7 +48,7 @@ bytes. Local transcription is a separate [voice worker](../voice/README.md#local
 
 ## Enrolled badges
 
-Use the current 0.38.0 enrolled firmware with this desk. Return older badges using
+Use the current 0.39.1 enrolled firmware with this desk. Return older badges using
 their matching desk version before upgrading. Keep the board, cable and
 laptop under staff control. The desk verifies the signed guest record and renders the
 name. The badge verifies the venue's permission to show those pixels. Staff still
@@ -110,7 +110,7 @@ uv --project pilot run --locked --extra card python -m pytest -q -s pilot/tests/
 
 ## Wireless health
 
-Batch 038 reuses the two Kube32 enrollments above. Keep the controller
+Wireless monitoring reuses the [Kube32 enrollments](#kube32-health-monitor). Keep the controller
 on loopback and use its existing CA and private state directory. Stop
 the USB monitor first. Use the venue key without a controller administrator
 token. Never run both monitors against the same Node.
@@ -142,6 +142,11 @@ uv --project pilot run --locked --extra card python -m pilot.wireless --state PR
 ```powershell
 uv --project pilot run --locked python -m pilot.wireless --state PRIVATE_FOLDER watch --ca CA_PEM
 ```
+
+On 0.39.1, add `--trace --duration 180` to collect three minutes of
+[activity counters](../firmware/edith/power/README.md#wireless-activity-trial)
+in a separate private CSV per badge. The monitoring deadline stops polling.
+The independent badge session still expires at its configured lifetime.
 
 The bridge verifies fresh encrypted replies independently before renewing
 each Lease. In rest mode it reports `BadgeResting`, requests a Lease of
@@ -430,5 +435,3 @@ The next valid report restores readiness. Controller restarts require the
 same trust anchor and persisted enrollments. Deleted Nodes, revoked credentials
 and removed cordons require operator attention. The controller cannot tell an
 unplugged USB port from deliberate sleep in this pilot.
-
-## Bluetooth trial

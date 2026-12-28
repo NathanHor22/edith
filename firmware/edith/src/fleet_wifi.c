@@ -5,6 +5,8 @@ void fleet_pause(void) {}
 void fleet_tick(uint32_t now, bool busy) { (void)now; (void)busy; }
 #else
 #include "assignment.h"
+#include "fleet_policy.h"
+#include "power.h"
 #include "venue_protocol.h"
 #include "esp_event.h"
 #include "esp_log.h"
@@ -30,8 +32,9 @@ static char challenge[33];
 static int64_t until;
 static struct {
     wifi_config_t wifi;
-    int64_t expires, wake, deadline, nap, poll;
-    unsigned rest, failures;
+    fleet_policy_t policy;
+    int64_t poll;
+    uint32_t initial_view;
     uint8_t request[32], response[32], last[8];
 } session;
 static esp_netif_t *station;
@@ -90,9 +93,7 @@ void fleet_pause(void) {
     if (initialized) esp_wifi_deinit();
     station = NULL;
     started = initialized = false;
-    session.nap = 0;
-    if (session.expires && session.wake < esp_timer_get_time())
-        session.wake = esp_timer_get_time() + 500000;
+    if (session.policy.expires) fleet_stop(&session.policy, esp_timer_get_time());
 }
 
 void fleet_clear(void) {
@@ -134,6 +135,14 @@ static bool start_station(void) {
 static bool listen_station(void) {
     esp_netif_ip_info_t info;
     if (esp_netif_get_ip_info(station, &info) != ESP_OK || !info.ip.addr) return false;
+    // Receive link-local address resolution during the short wake window.
+    // After two misses return to modem sleep and the normal outage policy.
+    if (session.policy.expected_poll && session.policy.backoff < 2 &&
+        esp_wifi_set_ps(WIFI_PS_NONE) != ESP_OK) return false;
+    // A channel hint starts the next scan here without pinning a BSSID.
+    // Keep it in this RAM session only. A failed join clears the hint.
+    wifi_ap_record_t ap;
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) session.wifi.sta.channel = ap.primary;
     snprintf(address, sizeof address, IPSTR, IP2STR(&info.ip));
     struct sockaddr_in local = {.sin_family = AF_INET, .sin_port = htons(PORT),
                                 .sin_addr.s_addr = info.ip.addr};
@@ -149,7 +158,9 @@ static bool answer(uint32_t now) {
     uint8_t packet[53], expected[32];
     int got = recvfrom(fd, packet, sizeof packet, MSG_DONTWAIT,
                        (struct sockaddr *)&peer, &peer_size);
-    if (got != 52 || memcmp(packet, "E38?", 4) ||
+    if (got != 52) return false;
+    bool trace = !memcmp(packet, "E39?", 4);
+    if ((!trace && memcmp(packet, "E38?", 4)) ||
         memcmp(packet + 4, session.last, 8) <= 0 ||
         !sign(session.request, packet, 20, expected) ||
         mbedtls_ct_memcmp(expected, packet + 20, 32)) return false;
@@ -161,6 +172,20 @@ static bool answer(uint32_t now) {
     if (!assignment_report(nonce, now, body)) return false;
     uint8_t reply[256 + 16];
     size_t n = strlen(body);
+    if (trace) {
+        // Only the encrypted extension carries usage counters. A 038
+        // bridge still gets the original signed health record unchanged.
+        const fleet_policy_t *p = &session.policy;
+        int64_t t = esp_timer_get_time();
+        uint32_t counters[] = {
+            htonl((uint32_t)((t - p->begin) / 1000)), htonl(fleet_active_ms(p, t)),
+            htonl(power_view_ms() - session.initial_view), htonl(power_host_absent_ms(now)),
+            htonl(p->attempts), htonl(p->faults), htonl(p->join_ms), htonl(power_scaling())
+        };
+        if (n + sizeof counters > sizeof body) return false;
+        memcpy(body + n, counters, sizeof counters);
+        n += sizeof counters;
+    }
     mbedtls_gcm_context ctx;
     mbedtls_gcm_init(&ctx);
     int r = mbedtls_gcm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, session.response, 256);
@@ -177,8 +202,9 @@ void fleet_tick(uint32_t now, bool busy) {
         until = 0;
         venue_erase(challenge, sizeof challenge);
     }
-    if (!session.expires) return;
-    if (t >= session.expires) {
+    fleet_policy_t *p = &session.policy;
+    if (!p->expires) return;
+    if (t >= p->expires) {
         fleet_clear();
         return;
     }
@@ -186,39 +212,32 @@ void fleet_tick(uint32_t now, bool busy) {
         if (initialized) fleet_pause();
         return;
     }
-    if (t < session.wake) return;
+    if (t < p->wake) return;
     if (!initialized) {
-        session.deadline = t + 14000000;
+        fleet_start(p, t);
         if (start_station()) return;
-    } else if (session.nap) {
-        if (t >= session.nap) {
-            fleet_pause();
-            session.wake = t + (int64_t)session.rest * 1000000;
-        }
+    } else if (p->nap) {
+        if (t >= p->nap) fleet_pause();
         return;
-    } else if (!(atomic_load(&events) & LOST) && t < session.deadline) {
+    } else if (!(atomic_load(&events) & LOST) && t < p->deadline) {
         if (fd < 0) {
             if (!(atomic_load(&events) & ONLINE)) return;
             if (listen_station()) {
-                session.deadline = t + 40000000;
+                fleet_joined(p, esp_timer_get_time());
                 return;
             }
         } else {
             if (t < session.poll) return;
             session.poll = t + 50000;
-            if (answer(now)) {
-                session.failures = 0;
-                session.deadline = t + 40000000;
-                if (session.rest) session.nap = t + 500000;
-            }
+            if (answer(now)) fleet_answered(p, esp_timer_get_time());
             return;
         }
     }
     // Loss, failed association or a silent controller. Release Wi-Fi during
     // exponential backoff. Only a verified poll resets the failure count.
+    if (fd < 0) session.wifi.sta.channel = 0;
     fleet_pause();
-    session.wake = t + (1000000LL << session.failures) + esp_random() % 1000000;
-    if (session.failures < 6) session.failures++;
+    fleet_retry(p, esp_timer_get_time(), esp_random());
 }
 
 // Trusted USB only. The boot seed and counter survive session cleanup.
@@ -254,8 +273,8 @@ static bool configure(const char *args) {
     if (ok) {
         fleet_clear();
         session.wifi = wifi;
-        session.rest = rest;
-        session.expires = esp_timer_get_time() + (int64_t)ttl * 1000000;
+        session.initial_view = power_view_ms();
+        fleet_begin(&session.policy, esp_timer_get_time(), ttl, rest);
         memcpy(session.request, request, sizeof request);
         memcpy(session.response, response, sizeof response);
     }
@@ -288,7 +307,7 @@ bool fleet_command(const char *line) {
         puts(ok ? "A JOINING" : "A ERR");
     } else if (!strcmp(line, "A NET")) {
         if (fd >= 0) printf("A NET %s\n", address);
-        else if (!session.expires) puts("A NET OFF");
+        else if (!session.policy.expires) puts("A NET OFF");
         else puts(initialized ? "A NET JOINING" : "A NET SLEEP");
     } else if (!strcmp(line, "A REJOIN") && fd >= 0) {
         puts(esp_wifi_disconnect() == ESP_OK ? "A DROPPED" : "A ERR");

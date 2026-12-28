@@ -16,7 +16,7 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Check-in and contact email | Four synthetic guests, two agreed contacts, one cancelled pair, returns, replay, two consent-filtered CSVs and two messages in isolated Miniflare inboxes | Provisioning contact exchange keys, live provider configuration and retention enforcement |
 | Matching | Offline ranking ran with 500 synthetic attendees. OpenAI and ticketing adapters used fixtures. | Human usefulness, event-specific strategy review, opt-in provider checks and delivery to each badge |
 | Q&A | On compact firmware 0.24.2 one spoken question reached the local FastAPI test venue over USB with zero block retries. The badge confirmed receipt. Two local Faster-Whisper models transcribed the same recording. Separately the C client recovered a lost response in simulation. Repeated moderator approval produced one dashboard entry. | Transcript fidelity, end-to-end venue Wi-Fi with real TLS, on-device Opus and persistent clips, noisy-room accuracy |
-| Fleet | Two badges reported to the local Kube32 bridge over Wi-Fi. Forced disconnect, independent rejoin, timed radio rest and offline Bluetooth passed. USB tests also covered Lease expiry and controller restart. | Physical AP outage, address changes, repeated wake cycles, battery-side current and signed OTA rollback on a canary |
+| Fleet | Two badges reported over Wi-Fi through seven sleep cycles each. Forced disconnect, independent rejoin and offline Bluetooth passed. USB tests also covered Lease expiry and controller restart. | Physical AP outage, address changes, full-day load, battery-side current and signed OTA rollback on a canary |
 | Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use and Kube32 at scale |
 
 ## One badge first
@@ -49,6 +49,33 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Session control still uses USB. The provisioned HTTPS path needs real association, TLS and reconnection tests. |
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
+
+**Batch 039.** A 24-hour simulation exercised 4,800 scheduled wake cycles
+in the firmware timing policy across the 32-bit millisecond boundary.
+A separate 16-hour synthetic trace exercised the private activity summary.
+Neither run measured physical runtime. The test badges remained on USB.
+
+The first two-badge trial exposed a silent connection after the first
+successful rest. Both badges had local addresses, but reports were about
+63 seconds apart. The 30-second Kube32 Leases expired. Version 0.39.1
+keeps the receiver awake for a short window after a scheduled rejoin
+and bounds recovery attempts before returning to modem sleep. The desk
+allows two quick retries after a missed wake. An unavailable badge
+cannot renew a Lease.
+
+Both 0.39.1 applications passed flash readback and two serial wake cycles
+each. Both panels returned to sleep in six seconds. Forced disconnects in
+active mode recovered in 4.27 and 4.38 seconds including poll delay.
+
+We then ran the [wireless activity trial](../firmware/edith/power/README.md#wireless-activity-trial)
+for 132 seconds with 15-second rest and 30-second Leases. Each badge
+delivered eight verified reports spanning about 124 seconds and seven
+station restarts. The longest gap was 17.84 seconds. Both Nodes were
+Ready at each 20-second check. Neither badge lit the panel or entered
+fault backoff during the monitored interval. The Wi-Fi station ran for
+15.3% and 15.2% of the respective spans, including joins and teardown.
+These ratios describe station time under a quiet workload. Battery
+current, battery savings and all-day reliability remain unmeasured.
 
 **Batch 038.** Both enrolled 0.38.0 applications passed flash readback,
 check-in and return. A [wireless session](../pilot/README.md#wireless-health)

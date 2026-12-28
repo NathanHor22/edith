@@ -178,6 +178,9 @@ class Worker:
             response = self.client.post(LEASES, json=lease, headers=self.auth)
         response.raise_for_status()
 
+    def next_check(self, start):
+        return start + PERIOD
+
     def tick(self, port, key):
         try:
             health = read_badge(port, key)
@@ -190,7 +193,7 @@ class Worker:
             return "controller unavailable or access refused"
 
 
-def watch(workers):
+def watch(workers, duration=None):
     # One missing badge or timed-out controller request must not stall
     # another node's heartbeat. Never queue missed intervals for catch-up.
     stop = Event()
@@ -199,17 +202,23 @@ def watch(workers):
         while not stop.is_set():
             start = time.monotonic()
             print(worker.name, worker.tick(port, key), flush=True)
-            stop.wait(max(0, start + PERIOD - time.monotonic()))
+            stop.wait(max(0, worker.next_check(start) - time.monotonic()))
 
     with ThreadPoolExecutor(max_workers=len(workers)) as pool:
         try:
+            end = time.monotonic() + duration if duration else None
             tasks = [pool.submit(monitor, *args) for args in workers]
             while not stop.is_set():
-                done, _ = wait(tasks, timeout=0.5, return_when=FIRST_COMPLETED)
+                timeout = min(0.5, end - time.monotonic()) if end else 0.5
+                if timeout <= 0:
+                    break
+                done, _ = wait(tasks, timeout=timeout, return_when=FIRST_COMPLETED)
                 for task in done:
                     task.result()
         finally:
             stop.set()
+    for task in tasks:
+        task.result()
 
 
 def client_for(port, ca):
