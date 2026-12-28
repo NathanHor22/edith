@@ -1,5 +1,6 @@
 #include "card.h"
 #include <stddef.h>
+#include <string.h>
 
 #define RGB(r,g,b) (((r) >> 3) << 11 | ((g) >> 2) << 5 | ((b) >> 3))
 #define PAPER RGB(244, 240, 229)
@@ -293,6 +294,20 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
         }
         message(s, view.note ? "PRIVATE" : view.state == EDITH_QUESTION_IDLE ? "DISCOVERY" : "Q&A", msg);
     }
+}
+
+void card_agenda(uint16_t *buf, int y0, int rows, const session_t *item, bool started) {
+    strip_t s = {buf, y0, y0 + rows};
+    rect(s, 0, y0, CARD_W, rows, PAPER);
+    rect(s, 0, 194, CARD_W, 46, INK);
+    label(s, mark, started ? "NOW" : "UP NEXT", 120, 42, 3, INK);
+    label(s, title, item->time, 120, 92, 1, INK);
+    char text[sizeof item->title];
+    memcpy(text, item->title, sizeof text);
+    size_t n = strlen(text);
+    while (n && width(body, text, 0) > 222) text[--n] = 0;
+    label(s, body, text, 120, 144, 0, INK);
+    label(s, body, item->room, 120, 222, 0, PAPER);
 }
 
 // The touch comparison board has no compact-badge keys.

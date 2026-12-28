@@ -1,5 +1,6 @@
 // One trusted desk, one challenge, one operation.
 #include "assignment.h"
+#include "agenda.h"
 #include "fleet_wifi.h"
 #include "update.h"
 #include "outbox.h"
@@ -202,6 +203,7 @@ static bool identify(const char *args, name_card_t *card) {
 
 static bool clear_idle(void) {
     fleet_clear();
+    agenda_clear();
     venue_erase(&candidate, sizeof candidate);
     venue_erase(&shortlist, sizeof shortlist);
     selected_intro = NULL;

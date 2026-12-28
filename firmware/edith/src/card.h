@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include "name_card.h"
+#include "agenda.h"
 #include "shortlist.h"
 #include "../radio/meet_flow.h"
 #include "../question/question_policy.h"
@@ -11,6 +12,7 @@
 
 // Renders rows y0 .. y0 + rows - 1 into buf (CARD_W * rows pixels, native-endian RGB565).
 void card_render(uint16_t *buf, int y0, int rows);
+void card_agenda(uint16_t *buf, int y0, int rows, const session_t *item, bool started);
 void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting);
 void card_introduction(uint16_t *buf, int y0, int rows, const intro_t *intro);
 

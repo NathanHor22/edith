@@ -1,0 +1,105 @@
+#include "agenda.h"
+#include <stdio.h>
+#include <string.h>
+
+static session_t schedule[AGENDA_LIMIT], draft[AGENDA_LIMIT];
+static unsigned count, expected, received;
+static uint32_t loading_at, visible_until;
+static char batch[13];
+static const session_t *current;
+
+void agenda_clear(void) {
+    memset(schedule, 0, sizeof schedule);
+    memset(draft, 0, sizeof draft);
+    current = NULL;
+    count = received = expected = 0;
+    batch[0] = 0;
+}
+
+static bool valid_label(const char *s) {
+    return s[0] && s[0] != ' ' &&
+        !s[strspn(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -&/")];
+}
+
+static unsigned decimal(const char *p, unsigned length) {
+    unsigned n = 0;
+    while (length--) n = 10 * n + (unsigned)(*p++ - '0');
+    return n;
+}
+
+bool agenda_receive(const char *row, uint32_t now) {
+    // Fixed-width decimal fields keep out signs, overflow and trailing data.
+    session_t next = {0};
+    if (strspn(row, "0123456789abcdef") != 12 || row[12] != ' ') return false;
+    const char *digits = row + 13;
+    if (strspn(digits, "0123456789") != 19 || digits[19] != '|') return false;
+    const char *title = digits + 20, *sep = strchr(title, '|');
+    if (!sep || (size_t)(sep-title) >= sizeof next.title || strlen(sep+1) >= sizeof next.room)
+        return false;
+    memcpy(next.title, title, (size_t)(sep-title));
+    memcpy(next.room, sep+1, strlen(sep+1));
+    if (!valid_label(next.title) || !valid_label(next.room)) return false;
+    unsigned index = decimal(digits,2), total = decimal(digits+2,2);
+    unsigned offset = decimal(digits+4,6), seconds = decimal(digits+10,5);
+    unsigned hour = decimal(digits+15,2), minute = decimal(digits+17,2);
+    if (!total || total > AGENDA_LIMIT || index >= total || offset > 172800 ||
+        !seconds || seconds > 86400 || hour > 23 || minute > 59) return false;
+    if (!index) {
+        received = 0;
+        expected = total;
+        memcpy(batch, row, 12);
+        loading_at = now;
+    }
+    if (index != received || total != expected || memcmp(batch, row, 12) || now - loading_at > 60000)
+        return false;
+    next.start = loading_at + (offset - 86400u) * 1000u;
+    next.end = next.start + seconds * 1000u;
+    if (index && (int32_t)(next.start - draft[index - 1].end) < 0) return false;
+    snprintf(next.time, sizeof next.time, "%.2s:%.2s", digits + 15, digits + 17);
+    draft[received++] = next;
+    if (received == expected) {
+        memcpy(schedule, draft, sizeof schedule);
+        count = received;
+        current = NULL;
+        received = expected = 0;
+    }
+    return true;
+}
+
+bool agenda_started(const session_t *item, uint32_t now) {
+    return (int32_t)(now - item->start) >= 0;
+}
+
+const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake) {
+    *wake = false;
+    if (!free) {
+        current = NULL;
+        return NULL;
+    }
+    if (current && ((int32_t)(now - visible_until) >= 0 || (int32_t)(now - current->end) >= 0))
+        current = NULL;
+    session_t *choice = NULL;
+    for (unsigned i = 0; i < count; ++i) {
+        session_t *item = &schedule[i];
+        if ((int32_t)(now - item->end) >= 0) continue;
+        bool started = agenda_started(item, now);
+        bool due = started ? !item->started && now - item->start < 60000u :
+                   !item->warned && item->start - now <= 300000u;
+        if (due) {
+            item->warned = true;
+            item->started = started;
+            *wake = true;
+            choice = item;
+            break;
+        }
+        // Prefer what's next on a deliberate tap, even during the current talk.
+        choice = item;
+        if (!started) break;
+    }
+    if (choice && (tap || *wake)) {
+        current = choice;
+        visible_until = now + 6000;
+        *wake = true;
+    }
+    return current;
+}

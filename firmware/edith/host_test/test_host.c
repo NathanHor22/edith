@@ -238,6 +238,31 @@ static int count(int x0, int y0, int w, int h, uint16_t c) {
     return n;
 }
 
+static void test_agenda(void) {
+    uint32_t t = UINT32_MAX - 500;
+    bool wake;
+    const session_t *item;
+    agenda_clear();
+    CHECK(!agenda_receive("123456abcdef 0102090000012001300|Robotics|Hall B", t));
+    CHECK(agenda_receive("123456abcdef 0002086100027001155|Lunch|Hall A", t));
+    CHECK(!agenda_view(t,true,true,&wake));
+    CHECK(!agenda_receive("ffffffffffff 0102090000012001300|Robotics|Hall B", t));
+    CHECK(!agenda_receive("123456abcdef 0102086400012001300|Robotics|Hall B", t));
+    CHECK(agenda_receive("123456abcdef 0102090000012001300|Robotics|Hall B", t+30));
+    item = agenda_view(t+40,true,true,&wake);
+    CHECK(wake && item && !strcmp(item->title,"Robotics") && !strcmp(item->time,"13:00"));
+    CHECK(!agenda_view(t+6500,true,false,&wake) && !wake);
+    CHECK(!agenda_view(t+3300000,false,false,&wake) && !wake);
+    item = agenda_view(t+3301000,true,false,&wake);
+    CHECK(wake && item && !strcmp(item->room,"Hall B"));
+    CHECK(!agenda_view(t+3310000,true,false,&wake) && !wake);
+    item = agenda_view(t+3600000,true,false,&wake);
+    CHECK(wake && item && agenda_started(item,t+3600000));
+    CHECK(!agenda_view(t+4800000,true,true,&wake));
+    agenda_clear();
+    CHECK(!agenda_view(t,true,true,&wake));
+}
+
 static void test_card(void) {
     const uint16_t paper = 0xf79c, ink = 0x18e3, red = 0xd9a2;
     for (int i = 0; i < CARD_W * CARD_H + 16; i++) full[i] = 0x1234;
@@ -650,6 +675,7 @@ int main(void) {
     test_lift();
     test_button();
     test_card();
+    test_agenda();
     test_name();
     printf(fails ? "%d FAILED\n" : "all tests passed\n", fails);
     return fails != 0;

@@ -121,6 +121,34 @@ handoff. Keep the original badge and card together. Resolve queued notes
 before the assignment expires and before requesting return. After a reboot,
 reissue the same assignment and renew the Wi-Fi profile before syncing.
 
+### Personal agenda
+
+Batch 076 accepts one chosen track per assignment. Use the same private
+Wi-Fi profile and assignment options as the note trial. Load the agenda
+while the assigned badge is idle, before leaving the desk.
+
+```powershell
+uv --project pilot run --locked python -m pilot.notes @badge agenda --state STATE --file day.csv
+```
+
+Supply the day's actual dates and local UTC offset. Example CSV
+
+```csv
+start,minutes,title,room
+2026-12-29T09:00:00+08:00,45,Opening talk,Hall A
+2026-12-29T12:00:00+08:00,60,Lunch,Level 1
+2026-12-29T13:00:00+08:00,30,Robotics,Hall B
+```
+
+Use 1–24 non-overlapping sessions in order, within 24 hours. Use short
+ASCII display titles (20 characters) and room names (13 characters).
+The desk clock supplies the time. The badge replaces the previous schedule
+only after the complete authenticated transfer. It runs offline in memory
+until restart, reissue or return. Reload after a reboot. A short + press
+shows the next session or the current final session. Visual reminders appear
+five minutes before and at the start, when the badge is free. A missed
+start alert expires after a minute. Q&A, meetings and recording take priority.
+
 ## Wireless Q&A
 
 Update the pilot first. Its base install includes the Opus decoder, and

@@ -121,6 +121,8 @@ static edith_question_view_t view;
 static bool discovering, peer_verified;
 static meet_view_t meeting;
 static const intro_t *introduction;
+static const session_t *session_card;
+static bool session_started;
 static name_card_t name_card;
 static unsigned plus_count, minus_count;
 
@@ -130,6 +132,10 @@ static void draw_rows(int y) {
         return;
     }
     card_discovery_t state = peer_verified ? CARD_VERIFIED : discovering ? CARD_DISCOVERY : CARD_IDLE;
+    if (session_card && name_card.visible && state == CARD_IDLE && view.state == EDITH_QUESTION_IDLE) {
+        card_agenda(strip, y, STRIP_H, session_card, session_started);
+        return;
+    }
     if (introduction && name_card.visible && state == CARD_IDLE && view.state == EDITH_QUESTION_IDLE) {
         card_introduction(strip, y, STRIP_H, introduction);
         return;
@@ -454,6 +460,10 @@ void app_main(void) {
         const intro_t *new_intro = assignment_introduction(&name_card, now, browse_intro,
                                                             !show_intro || (!browse_intro && !wake.on));
         if (browse_intro && new_intro) wake_request(&wake, now, WAKE_BUTTON);
+        bool alert;
+        const session_t *next_card = agenda_view(now, show_intro && name_card.visible && !new_intro,
+                                                 action == BUTTON_PRESS && !minus, &alert);
+        if (alert) wake_request(&wake, now, WAKE_BUTTON);
         uint32_t elapsed = now - name_card.started_ms;
         uint32_t remaining = lcd_ok && name_card.visible && elapsed < name_card.lifetime_ms ?
                              name_card.lifetime_ms - elapsed : 0;
@@ -471,7 +481,9 @@ void app_main(void) {
             meeting_shown = released = false;
             ESP_LOGI(TAG, "meeting state %d", (int)prompt.state);
         }
-        bool changed = next.generation != view.generation || next.backed != view.backed ||
+        bool started = next_card && agenda_started(next_card, now);
+        bool changed = next_card != session_card || started != session_started || alert ||
+            next.generation != view.generation || next.backed != view.backed ||
             discovering != radio_active() ||
             verified != peer_verified || transition || meeting.seconds != prompt.seconds ||
             introduction != new_intro ||
@@ -486,6 +498,8 @@ void app_main(void) {
         meeting = prompt;
         discovering = radio_active();
         introduction = new_intro;
+        session_card = next_card;
+        session_started = started;
         bool live_wait = view.live && view.state == EDITH_QUESTION_ARMED;
         bool should_light = wake.on || meeting.state != MEET_IDLE || (view.state != EDITH_QUESTION_IDLE && !live_wait);
         bool drew = false;

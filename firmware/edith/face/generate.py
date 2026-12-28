@@ -20,7 +20,7 @@ if sha256(path.read_bytes()).hexdigest() != "29160a80ff49ddcab2c97711247e08b1fab
 # Plain ASCII, with only the characters used at each optical size.
 fonts = [
     ("mark", 13, 690, "DEMO / OFFLINE EDITH RECORDING Q&A DISCOVERY SECONDS MATCH CODE MEETING WAITING "
-                      "PRIVATE INTRODUCTION"),
+                      "PRIVATE INTRODUCTION NOW UP NEXT"),
     ("body", 16, 510, "Mic at 5-10 cm Come closer No details shared Venue confirmed Bluetooth on "
                       "Seconds left Wait for venue Try again Ask again Your question Wi-Fi Hold for discovery "
                       "Press to ask Cancel Finish Retry Discard Sending Saved Please wait Thank you "
@@ -28,10 +28,10 @@ fonts = [
                       "For the other badge Same on both? Skip Connect Undo Checking Test only 0123456789 "
                       "Save if codes match On both badges Check at desk Sync at desk "
                       "Name and reminder Record Private note Done Mic off RAM only On card Keep badge on "
-                      "Pricing experiments"),
+                      "Pricing experiments ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz&/"),
     ("title", 32, 570, "Ask now Too quiet Ready Saved Discarded Try again Sending Nearby Open Offline Verified "
                        "Connected Skipped Undone Cancelling Confirmed Link lost Pending Note Saving Queued "
-                       "0123456789"),
+                       "0123456789:"),
     ("name", 47, 565, "Nathan"),
     ("wheel", 56, 540, "0123456789"),
 ]

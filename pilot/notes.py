@@ -19,7 +19,7 @@ from edith_venue.errors import ApiError
 from edith_voice.api import validate_wav
 from edith_voice.opus import validate_opus
 from edith_voice.worker import LocalWhisper
-from pilot import questions, wireless
+from pilot import agenda, questions, wireless
 from pilot.note_store import Notebook
 
 
@@ -156,6 +156,9 @@ def main():
     actions = parser.add_subparsers(dest="command", required=True)
     capture = actions.add_parser("capture", help="Offer private notes on the selected badge")
     drain = actions.add_parser("sync", help="Collect encrypted offline notes without arming the mic")
+    plan = actions.add_parser("agenda", help="Load a personal schedule on the selected badge")
+    plan.add_argument("--state", type=Path, required=True)
+    plan.add_argument("--file", type=Path, required=True)
     for command in (capture, drain):
         command.add_argument("--state", type=Path, required=True)
         command.add_argument("--model", type=Path, required=True)
@@ -189,6 +192,9 @@ def main():
                 if folder.is_relative_to(repo):
                     raise ValueError("Check private profile folder and duration")
                 radio = select_badge(book, folder, master)
+                if args.command == "agenda":
+                    print(asyncio.run(agenda.provision(book, radio, args.file)), "sessions loaded.")
+                    return
                 reader = LocalWhisper(args.model, device=args.device)
                 if args.command == "sync":
                     asyncio.run(sync(book, radio, reader, args.watch))

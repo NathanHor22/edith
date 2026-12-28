@@ -1,6 +1,7 @@
 #include "qa_link.h"
 
 #ifdef EDITH_ENROLLED
+#include "agenda.h"
 #include "edith_question.h"
 #include "venue_protocol.h"
 #include "esp_heap_caps.h"
@@ -65,8 +66,15 @@ static bool prepare(const char *owner, uint64_t expires, const uint8_t request_k
     size_t capacity = edith_question_reply_capacity(operation);
     uint8_t *plain = heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     link_state.sealed = heap_caps_malloc(4 + capacity + TAG, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    size_t n = plain && link_state.sealed ?
-        edith_question_remote(operation, link_state.opened, expires, plain, capacity) : 0;
+    size_t n = 0;
+    if (plain && link_state.sealed) {
+        if (!recovering && !strncmp(operation, "PLAN ", 5)) {
+            if (agenda_receive(operation + 5, (uint32_t)link_state.opened)) {
+                memcpy(plain, "OK", 2);
+                n = 2;
+            }
+        } else n = edith_question_remote(operation, link_state.opened, expires, plain, capacity);
+    }
     venue_erase(command, sizeof command);
     if (!n) {
         free(plain);
