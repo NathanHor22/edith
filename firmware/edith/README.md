@@ -12,6 +12,20 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 043 · Smaller wireless questions
+
+The microphone shuts down before **Preparing** appears. The badge encodes
+one valid question as Ogg Opus in PSRAM. The wearer can press **−** to
+discard it during preparation or before transfer starts. The desk receives
+the same bytes on every retry. If compression fails the badge can send
+the original WAV. Update the pilot with its locked dependencies first.
+
+On an idle badge, send `Q OPUS probe` over trusted USB. The test encodes
+a generated 20-second pattern without a microphone, network session or
+saved question. Expect `Q OPUS 51714 <milliseconds>`. An allocation or
+encoder failure reports `Q ERROR codec`. Measure on the target before
+planning a room trial. See [encoder tests](audio/README.md#wireless-compression).
+
 ## Batch 042 · Wireless Q&A
 
 After check-in and active Wi-Fi setup, a [room bridge](../../pilot/README.md#wireless-qa)
@@ -22,7 +36,7 @@ start capture. A quiet input can be retried while the room is open.
 
 The badge listens on TCP 39342 while eligible. Each request is bound to the
 assignment, Wi-Fi session and a fresh challenge. The encrypted reply carries
-status, a requested WAV or a generated test pattern. The microphone has no
+status, a requested clip or a generated test pattern. The microphone has no
 remote start command. Recording lasts at most 20 seconds. Until a matching
 receipt or expiry, the clip lives only in PSRAM. Start with a short supervised
 trial. Check [field results](../../docs/FIELD.md) before scaling up.

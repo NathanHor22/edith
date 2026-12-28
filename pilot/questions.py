@@ -91,12 +91,18 @@ async def collect(http, radio, voice, window, match, slots):
         if receipt is None:
             if permit["expires"] <= time.time():
                 return "queued"
-            wav = await radio.request(f"GET {sid} {qid}", int(length))
-            if len(wav) != int(length) or hashlib.sha256(wav).hexdigest() != digest:
+            audio = await radio.request(f"GET {sid} {qid}", int(length))
+            if len(audio) != int(length) or hashlib.sha256(audio).hexdigest() != digest:
                 raise ValueError("Clip digest mismatch")
+            if audio.startswith(b"OggS"):
+                media = "audio/ogg"
+            elif audio.startswith(b"RIFF") and audio[8:12] == b"WAVE":
+                media = "audio/wav"
+            else:
+                raise ValueError("Unknown clip format")
             headers = {**voice, "X-Session": sid, "X-Permit": permit["token"],
-                       "X-SHA256": digest, "Content-Type": "audio/wav"}
-            uploaded = await http.put(f"/voice/v1/questions/{qid}/audio", headers=headers, content=wav)
+                       "X-SHA256": digest, "Content-Type": media}
+            uploaded = await http.put(f"/voice/v1/questions/{qid}/audio", headers=headers, content=audio)
             receipt = uploaded.raise_for_status().json()
         if (receipt.get("session"), receipt.get("id"), receipt.get("sha256")) != (sid, qid, digest):
             raise ValueError("Receipt mismatch")

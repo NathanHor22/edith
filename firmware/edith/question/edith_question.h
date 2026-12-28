@@ -19,6 +19,7 @@ edith_question_view_t edith_question_view(void);
 void edith_question_visible(uint32_t generation);
 void edith_question_prompt(uint32_t generation, bool visible);
 // Authenticated staff transport. There is deliberately no recording command.
+size_t edith_question_reply_capacity(const char *command);
 size_t edith_question_remote(const char *command, uint64_t challenge_ms, uint64_t expires_ms,
                              uint8_t *reply, size_t capacity);
 

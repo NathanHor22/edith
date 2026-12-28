@@ -239,6 +239,7 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
             [EDITH_QUESTION_CANCELLED] = {"Discarded", "Ask again", "Retry", '+'},
             [EDITH_QUESTION_ERROR]     = {"Try again", "Capture failed", "Retry", '+'},
             [EDITH_QUESTION_SENDING]   = {"Sending", "Wi-Fi", "Please wait", 0},
+            [EDITH_QUESTION_PREPARING] = {"Preparing", "Mic off", "Discard", '-'},
         };
         message_t msg = messages[view.state];
         if (view.state == EDITH_QUESTION_IDLE && discovery == CARD_VERIFIED)

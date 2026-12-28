@@ -49,6 +49,12 @@ bytes. Local transcription is a separate [voice worker](../voice/README.md#local
 
 ## Wireless Q&A
 
+Update the pilot first. Its base install includes the Opus decoder, and
+the launcher runs validation in a bounded pool so the control loop can
+keep serving the room. The same bridge accepts 0.42.0 WAV and 0.43.0
+Ogg Opus or fallback WAV. The digest and media type refer to the original
+payload. No re-encoding is needed at the desk.
+
 Use enrolled compact firmware 0.42.0 or later, synthetic check-ins and a
 private venue LAN. Run the pilot above. Issue the cards, then follow
 [wireless setup](#wireless-health) without `--rest`. Allow the laptop to
@@ -64,7 +70,9 @@ cover the question window and its upload grace.
    8781. Use `--pilot-port` if needed. For a silent preflight, add
    `--probe` while all badges are idle. It verifies one generated 20-second
    WAV per badge in sequence, then exits. Start the bridge without that
-   flag for the live trial.
+   flag for the live trial. This checks raw transfer capacity. For encoder
+   timing, use the [USB diagnostic](../firmware/edith/README.md#batch-043--smaller-wireless-questions)
+   on an idle 0.43.0 badge before Wi-Fi setup.
 
 ```powershell
 uv --project pilot run --locked --extra card python -m pilot.questions --state STATE --event EVENT_ID --room main
@@ -98,7 +106,7 @@ After 15 seconds without an offer, an unused prompt closes. A capture
 started on time can finish and retry within grace. The bridge requests a
 permit before fetching audio and limits retrieval to 25 at once. A retry
 uses the same question ID and checks the session, ID and SHA-256 before
-confirming receipt. Unsent WAVs expire from RAM and cannot survive a reboot.
+confirming receipt. Unsent clips expire from RAM and cannot survive a reboot.
 Kube32 can monitor health independently. It does not transport questions.
 
 ## Venue monitor

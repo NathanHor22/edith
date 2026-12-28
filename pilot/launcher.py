@@ -22,6 +22,7 @@ from edith_venue.errors import ApiError
 from edith_venue.routers.assignments import AssignmentId
 from edith_venue.security import mac_hex
 from edith_voice import VoiceStore, create_app as create_voice
+from edith_voice.api import opus_pool
 from edith_voice.store import token_digest
 from pilot import fleet
 
@@ -132,7 +133,7 @@ def voice_credentials(settings: Settings, store: PilotVoiceStore) -> APIRouter:
     return router
 
 
-def create_app(settings: Settings, voice_path: Path, *, clock=time.time, screen_token=None) -> FastAPI:
+def create_app(settings: Settings, voice_path: Path, *, clock=time.time, screen_token=None, codecs=None) -> FastAPI:
     settings = replace(settings, cloud_export_url=None, cloud_export_token=None)
     venue_path = Path(settings.database_path).resolve()
 
@@ -158,7 +159,8 @@ def create_app(settings: Settings, voice_path: Path, *, clock=time.time, screen_
                         return False
                 return True
 
-            voice = create_voice(store, staff_authorize=staff_authorize, screen_token=screen_token)
+            voice = create_voice(store, staff_authorize=staff_authorize, screen_token=screen_token,
+                                 codecs=codecs)
             app.mount("/venue", venue)
             app.mount("/voice", voice)
             yield
@@ -187,10 +189,12 @@ def main() -> None:
     if any(path.resolve().parent != data_dir for path in (venue_path, voice_path)):
         parser.error("database paths must stay inside the data directory")
     settings = replace(Settings.from_env(), database_path=str(venue_path))
-    uvicorn.run(
-        create_app(settings, voice_path),
-        host="127.0.0.1", port=args.port, access_log=False, proxy_headers=False,
-    )
+    # Keep Ogg validation off the same loop that renews badge control.
+    with opus_pool() as codecs:
+        uvicorn.run(
+            create_app(settings, voice_path, codecs=codecs),
+            host="127.0.0.1", port=args.port, access_log=False, proxy_headers=False,
+        )
 
 
 if __name__ == "__main__":

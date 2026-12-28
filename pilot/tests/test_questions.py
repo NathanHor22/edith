@@ -148,12 +148,26 @@ def test_selected_radio_only_and_active_voice_presence(rig, tmp_path, monkeypatc
         asyncio.run(run(f"http://127.0.0.1:{port}"))
 
 
-def test_permit_before_bytes_receipt_recovery_and_room_binding(rig):
+@pytest.mark.parametrize("media", ["audio/wav", "audio/ogg"])
+def test_permit_before_bytes_receipt_recovery_and_room_binding(rig, media):
     client, admin, clock = rig
     operator, badge = new_event(client, admin, "conference", "physical-badge")
     voice = provision(client, operator, badge)
     sid = session(client, "conference", operator)
     data = clip()
+    if media == "audio/ogg":
+        import av
+        import io
+        buffer = io.BytesIO()
+        with av.open(buffer, "w", format="ogg") as output:
+            stream = output.add_stream("libopus", rate=16000)
+            stream.codec_context.layout = "mono"
+            frame = av.AudioFrame(format="s16", layout="mono", samples=1600)
+            frame.sample_rate = 16000
+            frame.planes[0].update(data[44:])
+            for packet in stream.encode(frame) + stream.encode(None):
+                output.mux(packet)
+        data = buffer.getvalue()
     qid = secrets.token_hex(16)
     sha = hashlib.sha256(data).hexdigest()
     window = dict(id=sid, opens=clock[0], deadline=clock[0]+60)
@@ -173,8 +187,13 @@ def test_permit_before_bytes_receipt_recovery_and_room_binding(rig):
                 raise TimeoutError("Lost confirmation")
             return b"SAVED"
 
+    async def check_type(request):
+        if request.method == "PUT":
+            assert request.headers["Content-Type"] == media
+
     async def run():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=client.app), base_url="http://pilot") as http:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=client.app), base_url="http://pilot",
+                                     event_hooks={"request": [check_type]}) as http:
             slots = asyncio.Semaphore(1)
 
             async def collect(selected=window):
@@ -193,6 +212,9 @@ def test_permit_before_bytes_receipt_recovery_and_room_binding(rig):
             with client.app.state.voice_store.transaction() as db:
                 rows = db.execute("SELECT audio FROM questions").fetchall()
                 assert len(rows) == 1 and rows[0]["audio"] == data
+            path = f"/voice/v1/sessions/{sid}/questions/{badge['assignment_id']}/{qid}/audio"
+            original = client.get(path, headers=operator).raise_for_status()
+            assert original.headers["content-type"] == media and original.content == data
             checked(client.post(assignment_path(badge)+"/revoke", headers=operator,
                                 json={"operation_id":"revoke-demo", "reason":"Synthetic"}))
             with pytest.raises(httpx.HTTPStatusError):

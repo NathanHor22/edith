@@ -2,7 +2,7 @@
 name = "edith-pilot"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["edith-venue", "edith-voice", "websockets>=14,<18", "cryptography>=43", "httpx>=0.28,<1"]
+dependencies = ["edith-venue", "edith-voice[opus]", "websockets>=14,<18", "cryptography>=43", "httpx>=0.28,<1"]
 
 [project.optional-dependencies]
 card = ["pillow>=11,<14", "fonttools>=4.50,<5", "pyserial>=3.5,<4"]

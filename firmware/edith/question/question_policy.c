@@ -17,6 +17,7 @@ void question_policy_tick(question_policy_t *policy, uint64_t now)
 {
     if (policy->wireless) {
         bool started = policy->state == EDITH_QUESTION_RECORDING ||
+                       policy->state == EDITH_QUESTION_PREPARING ||
                        policy->state == EDITH_QUESTION_WAITING || policy->state == EDITH_QUESTION_SENDING;
         if (policy->state == EDITH_QUESTION_SAVED ? now >= policy->armed_until :
             started ? now >= policy->upload_until :
@@ -108,6 +109,7 @@ void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus,
     }
     if (new_minus && (policy->state == EDITH_QUESTION_SHOW_RECORDING ||
                       policy->state == EDITH_QUESTION_RECORDING ||
+                      policy->state == EDITH_QUESTION_PREPARING ||
                       policy->state == EDITH_QUESTION_WAITING)) {
         set_state(policy, EDITH_QUESTION_CANCELLED);
     } else if (new_plus && !minus && policy->live && !policy->wireless && policy->state == EDITH_QUESTION_WAITING) {
@@ -137,7 +139,8 @@ void question_policy_finish(question_policy_t *policy, uint64_t now,
                             uint32_t generation, edith_question_state_t state)
 {
     question_policy_tick(policy, now);
-    if (policy->state == EDITH_QUESTION_RECORDING && policy->generation == generation) {
+    if ((policy->state == EDITH_QUESTION_RECORDING || policy->state == EDITH_QUESTION_PREPARING) &&
+        policy->generation == generation) {
         set_state(policy, state);
         policy->send_requested = policy->live && !policy->wireless && state == EDITH_QUESTION_WAITING;
     }

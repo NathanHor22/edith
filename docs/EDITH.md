@@ -194,15 +194,18 @@ prompt closes after 15 seconds without renewal. A new PLUS press while the promp
 is visible starts one question. A second press, sustained silence after speech or
 the 20-second limit ends capture. MINUS discards it before transfer.
 
-The badge keeps one PCM WAV in PSRAM. The desk gets an upload permit, fetches and
-checks the clip, then relays the server's matching receipt. A question started
+The badge keeps one question in PSRAM. The [wireless encoder](../firmware/edith/audio/README.md#wireless-compression)
+starts after microphone teardown. It replaces usable PCM with Ogg Opus, retaining
+WAV as a fallback on encoder failure. Cancellation and expiry apply during
+preparation. Only the completed payload is hashed and announced. The desk gets
+an upload permit, checks the clip, then relays the server's matching receipt. A question started
 before closing can finish within the upload grace period. The [USB bench](../firmware/edith/question/)
 and [provisioned HTTPS](../firmware/edith/venue_link/) paths remain available.
-A power loss or expiry can lose a pending question. The server accepts
-Ogg Opus, but the current badge still transmits WAV. Budget about **320 MB** for 500 full
-uncompressed clips. At 10 Mbps that is at least 256 seconds of payload alone. This
-exceeds the pilot window, so keep physical trials small until compression, queue lifetime
-and local recovery have passed together.
+A power loss or expiry can lose a pending question. Each retry reuses the same
+payload and ID. The pilot validates compressed audio in its local process pool.
+The [host rehearsal](FIELD.md) covers 500 transfers with the firmware codec.
+Measure encoding time, receipt latency and battery use on real badges before
+raising the physical pilot size. A fallback WAV still costs up to 640,044 bytes.
 
 The following describes the event target.
 
@@ -211,8 +214,8 @@ The following describes the event target.
 2. Press once to ask. Show a visible recording indicator and a 20-second countdown. Ask the wearer
    to hold the microphone 5–10 cm away. End on a second press, sustained silence after speech or
    the hard deadline. Cancel discards the recording. Weak speech prompts a retry.
-3. Capture 16 kHz, 16-bit mono into a bounded buffer. Benchmark ESP-SR speech detection and encode
-   Opus near 20 kbps. Commit the clip, metadata and submission ID locally before requesting upload.
+3. Capture 16 kHz, 16-bit mono into a bounded buffer. Benchmark ESP-SR speech detection and
+   verify 20 kbit/s Opus on target. Commit the clip, metadata and submission ID locally before requesting upload.
    If the card is unavailable, report volatile storage clearly or decline recording. Never claim
    that a recording will survive a power loss unless the write succeeded.
 4. A local scheduler issues short-lived upload permits. Start with 25 across the whole room.
@@ -261,9 +264,11 @@ The OpenAI experiment stays off for this trial.
 
 ### Capacity targets
 
-At the limit, 500 × 20 seconds is 10,000 seconds of speech. Budget approximately 640 KB of PCM
-or 50 KB of compressed audio per badge, plus headers. A full burst is about 25 MB compressed.
-Even if the venue delivers 10 Mbps of application throughput, the payload alone takes 20 seconds.
+At the limit, 500 × 20 seconds is 10,000 seconds of speech. The 0.43.0 host test
+measured 51,714 bytes per full Opus clip including headers, or 25,857,000 bytes for
+500. At sustained application throughput of 10 Mbps this takes at least 20.69 seconds.
+The same payload in WAV takes 256.02 seconds. Neither estimate covers radio contention,
+encoding or moderation.
 Clearing that speech in 60 seconds requires about 167× aggregate real-time inference. Benchmark the
 actual laptop, provider quotas and access points. Never advertise capacity from a simulation alone.
 

@@ -250,7 +250,7 @@ static void test_card(void) {
     card_render(part, 216, 64);
     CHECK(memcmp(full + CARD_W * 216, part, 24 * CARD_W * sizeof *full) == 0);
 
-    for (int state = EDITH_QUESTION_IDLE; state <= EDITH_QUESTION_SENDING; ++state) {
+    for (int state = EDITH_QUESTION_IDLE; state <= EDITH_QUESTION_PREPARING; ++state) {
         edith_question_view_t v = {(edith_question_state_t)state, 0, 20, false, false};
         for (int mode = 0; mode <= 3; ++mode) {
             int discovery = mode % 2;

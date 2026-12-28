@@ -4,13 +4,45 @@
 
 Allocate `EDITH_AUDIO_WAV_CAPACITY` (640,044 bytes) in PSRAM for the caller-owned output. The policy workspace uses about 25 KiB of PSRAM, and the I²S read frame uses 1,280 bytes on the worker stack. The control callback returns CONTINUE, FINISH or CANCEL. FINISH still requires enough speech. A capture already in progress returns `ESP_ERR_INVALID_STATE`. A cancelled capture returns `ESP_ERR_NOT_FINISHED`. The callback is polled between I²S reads with a 100 ms read timeout, and around setup and teardown. Codec I²C operations have their own timeouts.
 
-Only use the first `result.wav_bytes` on `ESP_OK`. Request a permit at `POST /v1/sessions/{sid}/permits`. Send those bytes to `PUT /v1/questions/{question}/audio` as `audio/wav` using the session, device, digest and lease headers in the [venue voice service](../../../voice/README.md). The caller owns buffer lifetime, transport and prompts.
+Only use the first `result.wav_bytes` on `ESP_OK` with usable speech. USB and the USB-provisioned HTTPS client retain WAV. The [wireless bridge](../../../pilot/README.md#wireless-qa) requests an upload permit for the finished clip before retrieving it. The caller owns buffer lifetime, transport and prompts.
 
 | Result | Caller behavior |
 | --- | --- |
 | `weak` | “I couldn’t hear enough speech. Move closer and try again.” No WAV is available. |
 | `clipping` | “The mic overloaded. Speak more softly or move back.” A WAV is available if `wav_bytes` is nonzero. |
 | `time_limit` | The capture reached its wall-clock deadline or its 20-second sample budget. |
+
+## Wireless compression
+
+After the ADC and I²S receiver close, a separate task runs the fixed-point
+[78/esp-opus 1.0.5](https://components.espressif.com/components/78/esp-opus/versions/1.0.5/readme)
+encoder. The task requests 96 KiB of external stack and a 52,000-byte
+output buffer. It requests the configured maximum CPU clock only during
+encoding and checks cancellation and expiry between frames.
+
+The codec takes 320 mono samples per packet at 16 kHz. It uses voice mode,
+complexity 3 and constant 20 kbit/s. Each 20 ms packet is 50 bytes. The
+[Ogg container](https://www.rfc-editor.org/rfc/rfc7845.html) holds up to
+50 packets per audio page. The encoder queries its lookahead, drains the
+last frame with silence, and declares pre-skip and final position in 48 kHz
+samples. This keeps a question at the original duration even when a packet
+or page is only partially filled.
+
+On success the capture worker clears the WAV before queuing the smaller
+buffer. A failed allocation or encode preserves the original WAV if the
+same capture is still active. Expired and cancelled generations cannot
+publish a result. The receipt digest covers the exact stored bytes.
+
+After a PlatformIO firmware build, run the following from the repo root
+in PowerShell with the MSVC x64 tools. For an out-of-tree build, supply
+`-Component` with the full path to its `managed_components/78__esp-opus`
+directory. This builds a host DLL without Xtensa intrinsics and tests it
+against the venue decoder, including a full question and cancellation.
+
+```powershell
+& ./firmware/edith/audio/build-opus-test.ps1
+uv --project pilot run --locked python -m pytest pilot/tests/test_badge_opus.py pilot/tests/test_questions.py -q
+```
 
 ### Batch 027 · choosing a microphone
 

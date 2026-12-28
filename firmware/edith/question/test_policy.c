@@ -30,7 +30,20 @@ int main(void)
     assert(wifi.state == EDITH_QUESTION_SHOW_RECORDING);
     question_policy_visible(&wifi, 29050, wifi.generation);
     assert(wifi.recording_until == 49050);
-    question_policy_finish(&wifi, 49050, wifi.generation, EDITH_QUESTION_WAITING);
+    question_policy_finish(&wifi, 49050, wifi.generation, EDITH_QUESTION_PREPARING);
+    assert(wifi.state == EDITH_QUESTION_PREPARING && !question_policy_send(&wifi));
+    uint32_t preparing = wifi.generation;
+    question_policy_t cancelled = wifi;
+    question_policy_buttons(&cancelled, 49060, false, true);
+    question_policy_buttons(&cancelled, 49100, false, true);
+    assert(cancelled.state == EDITH_QUESTION_CANCELLED);
+    question_policy_finish(&cancelled, 49200, preparing, EDITH_QUESTION_WAITING);
+    // The room closed during capture. Cancellation cannot reopen it.
+    assert(cancelled.state == EDITH_QUESTION_IDLE && !question_policy_send(&cancelled));
+    question_policy_t expired = wifi;
+    question_policy_finish(&expired, 75000, preparing, EDITH_QUESTION_WAITING);
+    assert(expired.state == EDITH_QUESTION_IDLE && !question_policy_send(&expired));
+    question_policy_finish(&wifi, 51000, preparing, EDITH_QUESTION_WAITING);
     assert(wifi.wireless && !wifi.send_requested && question_policy_send(&wifi));
     question_policy_tick(&wifi, 74999);
     assert(wifi.state == EDITH_QUESTION_SENDING);

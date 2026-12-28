@@ -50,6 +50,28 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
 
+**Batch 043.** We built the stock and two enrolled 0.43.0 images. The
+[fixed-point encoder](../firmware/edith/audio/README.md#wireless-compression)
+ran on Windows with synthetic PCM. The decoder returned the original sample
+duration across packet boundaries, page boundaries and the 20-second limit.
+On two generated speech samples, local Whisper returned the same text from
+WAV and Ogg Opus. Two simulated encrypted radio links recovered from a partial
+transfer and a lost acknowledgement during upload grace. Each original reached
+private review once. Repeating approval produced one dashboard item.
+
+The loopback burst used 500 pre-encoded 20-second questions, a 25-slot bridge
+and a local voice server. Receipts took 20.41 seconds from simultaneous clip
+announcements. Five lost acknowledgements required no second audio fetch.
+After reopening SQLite we found 500 distinct digests across all five shards,
+zero remaining permits and 25,857,000 audio bytes, down from 320,022,000 for
+WAV. The time excludes recording, encoding, Wi-Fi airtime and transcription.
+
+No new firmware was installed in this batch. Next, on one updated badge run
+`Q OPUS probe` while idle, then check actual upload size and time with a
+consented question. Compare the beginning and end against the spoken words.
+Test discard while preparing, memory pressure, radio loss and battery draw.
+No measurement here establishes 500-radio capacity or recovery after reboot.
+
 **Batch 042.** An enrolled, USB-powered compact badge accepted signed
 0.42.0, passed the Kube32 readiness gate and booted the new slot again.
 The moderator opened [wireless Q&A](../pilot/README.md#wireless-qa) in a
@@ -261,7 +283,7 @@ and a full return within a single event still need checking.
 ## Data boundaries
 
 The physical badge still displays a sample identity. The contact exchange test uses
-an in-memory authenticated link. The local voice path holds one WAV in volatile memory.
+an in-memory authenticated link. The badge holds one pending voice clip in volatile memory.
 The health bridge cannot restore a disconnected network. Keep live Luma,
 OpenAI, Agora, Upstash, Cloudflare deployment and outbound email disabled during
 local rehearsals. Apply short retention, access controls and verified deletion before

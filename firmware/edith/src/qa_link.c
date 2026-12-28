@@ -1,7 +1,6 @@
 #include "qa_link.h"
 
 #ifdef EDITH_ENROLLED
-#include "edith_audio.h"
 #include "edith_question.h"
 #include "venue_protocol.h"
 #include "esp_heap_caps.h"
@@ -60,8 +59,7 @@ static bool prepare(const char *owner, uint64_t expires, const uint8_t request_k
     mbedtls_gcm_free(&ctx);
     if (rc || command[FRAME - 1] || memcmp(command, owner, 32) || command[32] != ' ') return false;
     const char *operation = command + 33;
-    size_t capacity = (!strncmp(operation, "GET ", 4) || !strcmp(operation, "PROBE"))
-                      ? EDITH_AUDIO_WAV_CAPACITY : 192;
+    size_t capacity = edith_question_reply_capacity(operation);
     uint8_t *plain = heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     link_state.sealed = heap_caps_malloc(4 + capacity + TAG, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     size_t n = plain && link_state.sealed ?

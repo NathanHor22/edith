@@ -4,20 +4,23 @@
 #include <stdlib.h>
 #include <string.h>
 #include "edith_audio.h"
+#include "voice_opus.h"
 #include "venue_live.h"
 #include "esp_crc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "mbedtls/base64.h"
 #include "mbedtls/sha256.h"
 
 enum { SESSION_LEN = 90, ID_LEN = 32, HASH_LEN = 64, CHUNK = 192, PAGE_BYTES = 32 * CHUNK };
-typedef enum { NONE, STREAM, PAGE, PROBE } export_mode_t;
+typedef enum { NONE, STREAM, PAGE, PROBE, CODEC_PROBE } export_mode_t;
 
 static struct {
     question_policy_t policy;
@@ -47,17 +50,17 @@ static void secure_clear(void *data, size_t size)
         *p++ = 0;
 }
 
-static void erase_wav(uint8_t *clip)
+static void erase_clip(uint8_t *clip, size_t bytes)
 {
     if (clip) {
-        secure_clear(clip, EDITH_AUDIO_WAV_CAPACITY);
+        secure_clear(clip, bytes);
         free(clip);
     }
 }
 
 static void discard_clip(void)
 {
-    erase_wav(bench.clip);
+    erase_clip(bench.clip, bench.clip_bytes);
     bench.clip = NULL;
     bench.clip_bytes = 0;
     bench.export_requested = NONE;
@@ -104,19 +107,110 @@ static edith_audio_action_t capture_control(void *context)
     return action;
 }
 
+typedef struct {
+    SemaphoreHandle_t done;
+    uint32_t generation;
+    const uint8_t *pcm;
+    size_t pcm_bytes;
+    uint8_t *out;
+    size_t written;
+    TickType_t yielded;
+    bool probe;
+} encode_job_t;
+
+static bool still_preparing(void *arg)
+{
+    encode_job_t *job = arg;
+    TickType_t ticks = xTaskGetTickCount();
+    if (ticks - job->yielded >= pdMS_TO_TICKS(100)) {
+        vTaskDelay(1);
+        job->yielded = ticks;
+    }
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    sync_policy();
+    bool active = job->probe ? bench.exporting && bench.policy.state == EDITH_QUESTION_IDLE :
+                  bench.policy.state == EDITH_QUESTION_PREPARING && bench.policy.generation == job->generation;
+    xSemaphoreGive(bench.lock);
+    return active;
+}
+
+static void encode_task(void *arg)
+{
+    encode_job_t *job = arg;
+    job->yielded = xTaskGetTickCount();
+    job->written = edith_voice_opus(job->pcm, job->pcm_bytes, esp_random(),
+                                    job->out, EDITH_OPUS_CAPACITY, still_preparing, job);
+    xSemaphoreGive(job->done);
+    // The capture worker owns all job memory again.
+    vTaskDeleteWithCaps(NULL);
+}
+
+// libopus uses variable-size stack scratch. Keep that off the 6 KiB capture
+// stack and the internal heap. Never hold the UI lock while waiting for it.
+static uint8_t *pack_wireless(const uint8_t *wav, size_t *bytes, uint32_t generation, bool probe)
+{
+    encode_job_t job = {
+        .done = xSemaphoreCreateBinary(), .generation = generation, .probe = probe,
+        .pcm = wav + EDITH_AUDIO_WAV_HEADER, .pcm_bytes = *bytes - EDITH_AUDIO_WAV_HEADER,
+        .out = heap_caps_malloc(EDITH_OPUS_CAPACITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
+    };
+    esp_pm_lock_handle_t speed = NULL;
+    uint64_t start = now_ms();
+    if (job.done && job.out) {
+        if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "voice", &speed) == ESP_OK)
+            esp_pm_lock_acquire(speed);
+        if (xTaskCreateWithCaps(encode_task, "edith_opus", 96 * 1024, &job, 2, NULL,
+                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS)
+            xSemaphoreTake(job.done, portMAX_DELAY);
+        if (speed) {
+            esp_pm_lock_release(speed);
+            esp_pm_lock_delete(speed);
+        }
+    }
+    if (job.done) vSemaphoreDelete(job.done);
+    ESP_LOGI("question", "compression %u bytes, %" PRIu64 " ms", (unsigned)job.written, now_ms() - start);
+    if (job.written && job.written < *bytes) {
+        *bytes = job.written;
+        return job.out;
+    }
+    // A failed encode leaves the complete original available for WAV delivery.
+    erase_clip(job.out, EDITH_OPUS_CAPACITY);
+    return NULL;
+}
+
 static void capture(uint32_t generation)
 {
-    uint8_t *wav = heap_caps_malloc(EDITH_AUDIO_WAV_CAPACITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint8_t *clip = heap_caps_malloc(EDITH_AUDIO_WAV_CAPACITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     edith_audio_result_t result = {0};
-    esp_err_t err = wav ? edith_audio_capture(bench.bus, wav, EDITH_AUDIO_WAV_CAPACITY,
+    esp_err_t err = clip ? edith_audio_capture(bench.bus, clip, EDITH_AUDIO_WAV_CAPACITY,
                                               capture_control, &generation, &result) : ESP_ERR_NO_MEM;
     ESP_LOGI("question", "capture %s, %u bytes, weak %d, clipping %d",
              esp_err_to_name(err), (unsigned)result.wav_bytes, result.weak, result.clipping);
     uint8_t sha[32];
     bool usable = err == ESP_OK && !result.weak && result.wav_bytes > EDITH_AUDIO_WAV_HEADER &&
                   result.wav_bytes <= EDITH_AUDIO_WAV_CAPACITY;
-    if (usable)
-        usable = mbedtls_sha256(wav, result.wav_bytes, sha, 0) == 0;
+    size_t bytes = result.wav_bytes;
+    size_t capacity = EDITH_AUDIO_WAV_CAPACITY;
+    edith_question_state_t expected = EDITH_QUESTION_RECORDING;
+    if (usable) {
+        xSemaphoreTake(bench.lock, portMAX_DELAY);
+        sync_policy();
+        if (bench.policy.wireless && bench.policy.state == expected && bench.policy.generation == generation) {
+            question_policy_finish(&bench.policy, now_ms(), generation, EDITH_QUESTION_PREPARING);
+            expected = EDITH_QUESTION_PREPARING;
+            generation = bench.policy.generation;
+        }
+        xSemaphoreGive(bench.lock);
+        if (expected == EDITH_QUESTION_PREPARING) {
+            uint8_t *ogg = pack_wireless(clip, &bytes, generation, false);
+            if (ogg) {
+                erase_clip(clip, capacity);
+                clip = ogg;
+                capacity = EDITH_OPUS_CAPACITY;
+            }
+        }
+        usable = mbedtls_sha256(clip, bytes, sha, 0) == 0;
+    }
 
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     sync_policy();
@@ -125,22 +219,22 @@ static void capture(uint32_t generation)
         outcome = EDITH_QUESTION_WAITING;
     else if (err == ESP_OK && result.weak)
         outcome = EDITH_QUESTION_WEAK;
-    if (bench.policy.state == EDITH_QUESTION_RECORDING && bench.policy.generation == generation) {
+    if (bench.policy.state == expected && bench.policy.generation == generation) {
         if (usable) {
             uint8_t nonce[16];
             esp_fill_random(nonce, sizeof(nonce));
             hex_encode(nonce, sizeof(nonce), bench.id);
             hex_encode(sha, sizeof(sha), bench.hash);
-            bench.clip = wav;
-            bench.clip_bytes = result.wav_bytes;
+            bench.clip = clip;
+            bench.clip_bytes = bytes;
             bench.started_ms = (unsigned)(bench.policy.recording_at - bench.policy.armed_at);
-            wav = NULL;
+            clip = NULL;
         }
         question_policy_finish(&bench.policy, now_ms(), generation, outcome);
         sync_policy();
     }
     xSemaphoreGive(bench.lock);
-    erase_wav(wav);
+    erase_clip(clip, capacity);
 }
 
 static bool same_export(uint32_t generation)
@@ -160,6 +254,21 @@ static void probe_bytes(uint8_t *raw, size_t offset, size_t count)
     };
     for (size_t i = 0; i < count; ++i, ++offset)
         raw[i] = offset < sizeof header ? header[offset] : (uint8_t)(offset - sizeof header);
+}
+
+// Local USB diagnostic. This never arms a session, exports bytes or starts I2S.
+static void probe_codec(void)
+{
+    size_t bytes = EDITH_AUDIO_WAV_CAPACITY;
+    uint8_t *pattern = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (pattern) probe_bytes(pattern, 0, bytes);
+    uint64_t start = now_ms();
+    uint8_t *ogg = pattern ? pack_wireless(pattern, &bytes, 0, true) : NULL;
+    if (ogg) fprintf(bench.usb, "Q OPUS %u %" PRIu64 "\n", (unsigned)bytes, now_ms() - start);
+    else fputs("Q ERROR codec\n", bench.usb);
+    fflush(bench.usb);
+    erase_clip(pattern, EDITH_AUDIO_WAV_CAPACITY);
+    erase_clip(ogg, EDITH_OPUS_CAPACITY);
 }
 
 static void check_complete(venue_result_t result, void *pattern)
@@ -316,8 +425,10 @@ static void worker(void *arg)
             bench.capturing = false;
             xSemaphoreGive(bench.lock);
         } else if (mode != NONE) {
-            export_clip(generation, mode, first);
+            if (mode == CODEC_PROBE) probe_codec();
+            else export_clip(generation, mode, first);
             xSemaphoreTake(bench.lock, portMAX_DELAY);
+            if (mode == CODEC_PROBE) bench.checking[0] = 0;
             bench.exporting = false;
             xSemaphoreGive(bench.lock);
         }
@@ -441,7 +552,7 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
         if (!p->wireless || strcmp(sid, bench.session) || strcmp(id, bench.id) || !bench.clip ||
             capacity < bench.clip_bytes ||
             (p->state != EDITH_QUESTION_SENDING && !question_policy_send(p))) return 0;
-        // The transport owns its copy. Retain the original until the exact receipt or expiry.
+        // Retries use these exact bytes, including the original Ogg serial and digest.
         memcpy(reply, bench.clip, bench.clip_bytes);
         return bench.clip_bytes;
     } else if (sscanf(command, "ACK %24s %32s %64s %c", sid, id, hash, &extra) == 3) {
@@ -457,7 +568,21 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
     if (bench.clip && (p->state == EDITH_QUESTION_WAITING || p->state == EDITH_QUESTION_SENDING))
         return snprintf((char *)reply, capacity, "CLIP %s %s %s %u %u", bench.session, bench.id, bench.hash,
                         (unsigned)bench.clip_bytes, (unsigned)(p->armed_until - p->recording_at));
-    return snprintf((char *)reply, capacity, "OPEN %s %u", bench.session, (unsigned)p->state);
+    // A 0.42 bridge already understands waiting without a downloadable clip.
+    unsigned status = p->state == EDITH_QUESTION_PREPARING ? EDITH_QUESTION_WAITING : p->state;
+    return snprintf((char *)reply, capacity, "OPEN %s %u", bench.session, status);
+}
+
+size_t edith_question_reply_capacity(const char *command)
+{
+    if (!strcmp(command, "PROBE")) return EDITH_AUDIO_WAV_CAPACITY;
+    size_t capacity = 192;
+    if (bench.lock && !strncmp(command, "GET ", 4)) {
+        xSemaphoreTake(bench.lock, portMAX_DELAY);
+        if (bench.clip_bytes > capacity) capacity = bench.clip_bytes;
+        xSemaphoreGive(bench.lock);
+    }
+    return capacity;
 }
 
 size_t edith_question_remote(const char *command, uint64_t challenge_ms, uint64_t expires_ms,
@@ -510,7 +635,12 @@ bool edith_question_usb_line(const char *line)
                  bench.policy.state == EDITH_QUESTION_IDLE;
     bool read_page = !bench.policy.live && fields == 3 && matches && strcmp(command, "READ") == 0 &&
                      bench.policy.state == EDITH_QUESTION_WAITING;
-    if (fields == 2 && strcmp(command, "CHECK") == 0 && free_to_send &&
+    if (fields == 2 && !strcmp(command, "OPUS") && !strcmp(session, "probe") && free_to_send &&
+        !bench.capturing && !bench.clip && bench.policy.state == EDITH_QUESTION_IDLE) {
+        strcpy(bench.checking, "probe");
+        bench.export_requested = CODEC_PROBE;
+        response = NULL;
+    } else if (fields == 2 && strcmp(command, "CHECK") == 0 && free_to_send &&
         bench.policy.state == EDITH_QUESTION_IDLE) {
         response = start_check(session) ? NULL : "ERROR venue";
     } else if (fields == 2 && strcmp(command, "LIVE") == 0 && free_to_send &&
