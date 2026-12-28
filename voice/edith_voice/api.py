@@ -396,12 +396,14 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
     @app.get("/v1/events/{event}/presence")
     def presence(event: Identifier, authorization: str = Header("")):
         authenticate_staff(authorization, event)
-        now = store.clock()
         with store.transaction() as db:
-            rows = db.execute("SELECT device,seen,sleep_until FROM devices WHERE event=? AND expires>?",
-                              (event, now))
-            return {row["device"]: control_presence(row["seen"], row["sleep_until"], now)
-                    for row in rows}
+            rows = db.execute("SELECT device,seen,sleep_until,expires FROM devices WHERE event=?",
+                              (event,)).fetchall()
+            # A heartbeat can commit while this request is waiting for the
+            # store. Age the actual snapshot so a fresh report isn't in the future.
+            now = store.clock()
+        return {row["device"]: control_presence(row["seen"], row["sleep_until"], now)
+                for row in rows if row["expires"] > now}
 
     @app.websocket("/v1/events/{event}/control")
     async def control(socket: WebSocket, event: str):

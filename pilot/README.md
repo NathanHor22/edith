@@ -114,6 +114,37 @@ again after half a second. It grants up to 25 such shorter waits per
 rolling second across the room. Other badges keep the one-second wait.
 The upload limit and the separate recovery path are unchanged.
 
+## Two badges over USB
+
+Use two idle, unassigned compact test badges on trusted cables, with Wi-Fi
+off. Stop other serial clients. Run from the repo root. The command checks
+both badges before starting two concurrent transfers. Each verifies a
+640,044-byte generated WAV. Neither microphone starts.
+
+```powershell
+uv --project pilot run --locked --extra trial python -m pilot.pair_voice --ports COM13 COM14
+```
+
+For a supervised voice trial, get both wearers' consent. Use the local
+reader paths from the next section and install the same browser.
+
+```powershell
+uv --project pilot run --locked --extra trial python -m pilot.pair_voice --ports COM13 COM14 --live --model LOCAL_WHISPER --device cuda --transducer LOCAL_TRANSDUCER --cpu-slots 2
+```
+
+After the checks, tap **−** on the first port within five minutes. Both
+badges open for 60 seconds. Tap **+** on each, speak at **Recording**
+and tap **+** to finish. Start promptly to allow time for USB transfer.
+**−** during recording cancels that question. Keep both connected.
+
+The test uses two temporary identities, one in-memory voice database and
+three local headless views. **Saved** confirms receipt during this test
+only. No posting, replay file or transcript log is produced. The check
+compares both receipts with the two private drafts and checks the projector
+stays clear. Recording overlap is a lower bound from sampled key status.
+Zero means concurrent capture was unverified. A pair of USB WAV transfers
+does not exercise venue Wi-Fi, wireless Opus or restart recovery.
+
 ## Time one wireless question
 
 Run from the repo root on the same laptop as the local model. Install

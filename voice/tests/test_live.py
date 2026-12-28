@@ -3,6 +3,7 @@ import asyncio
 import io
 import json
 import os
+from pathlib import Path
 import re
 import socket
 import sys
@@ -98,6 +99,59 @@ def enqueue(store, sid, count=1):
             db.execute("""INSERT INTO questions(session,device,id,digest,audio,received,shard)
                           VALUES (?,?,'q1','private-digest',?,?,0)""",
                        (sid, f"private-badge-{i}", b"private-audio", i))
+
+
+def test_private_burst_checks_each_receipt_and_preserves_duplicates(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "bench"))
+    from display import check_private
+
+    rows = [dict(device=f"badge-{i}", id="q1", digest=str(i), received=i, shard=i % 5,
+                 attempts=1, state="review", transcript=f"Test {i // 2}") for i in range(25)]
+    receipts = [dict(session="room", id="q1", sha256=str(i), received=i, shard=i % 5) for i in range(25)]
+    feed = [row["transcript"] for row in reversed(rows)]
+    editors = [[row["device"], "q1", row["transcript"]] for row in rows[:20]]
+    check_private(rows, "room", receipts, feed, editors)
+    for wrong in (receipts[::-1], receipts[:-1], receipts[:24] + receipts[:1]):
+        with pytest.raises(RuntimeError, match="receipt"):
+            check_private(rows, "room", wrong, feed, editors)
+    with pytest.raises(RuntimeError, match="Speaker"):
+        check_private(rows, "room", receipts, feed[:1] + feed[2:], editors)
+    with pytest.raises(RuntimeError, match="Moderator"):
+        check_private(rows, "room", receipts, feed, editors[::-1])
+
+
+@pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1", reason="requires a local browser")
+def test_private_burst_keeps_three_views_consistent(venue, monkeypatch, capsys):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "bench"))
+    from display import report_private, screens
+    from edith_voice.store import receipt
+
+    client, worker = venue
+    sid = open_room(client)
+
+    async def exercise():
+        async with screens(str(client.base_url).rstrip("/"), sid, ADMIN, SCREEN, private=True) as pages:
+            now = time.time()
+            with worker.transaction(write=True) as db:
+                for i in range(23):
+                    db.execute("""INSERT INTO questions
+                        (session,device,id,digest,received,shard,attempts,state,transcript)
+                        VALUES (?,?,'q1',?,?,0,1,'review',?)""",
+                               (sid, f"badge-{i}", str(i), now + i / 100000, f"Hidden test {i % 3}"))
+                receipts = [receipt(row) for row in db.execute("SELECT * FROM questions ORDER BY received")]
+            await report_private(pages, worker.path, sid, receipts, now * 1000)
+            await pages[1].evaluate("""() => {
+                const row = document.createElement("div");
+                row.className = "question";
+                document.getElementById("groups").append(row);
+                row.remove();
+            }""")
+            with pytest.raises(RuntimeError, match="projector"):
+                await report_private(pages, worker.path, sid, receipts, now * 1000)
+
+    asyncio.run(exercise())
+    output = capsys.readouterr().out
+    assert "23 private drafts, 20 editors" in output and "Hidden test" not in output
 
 
 def test_projection_keeps_distinct_amounts_and_technical_terms(venue):

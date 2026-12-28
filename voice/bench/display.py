@@ -1,13 +1,12 @@
-"""Instrument two fresh browser pages only against the synthetic loopback venue."""
+"""Instrument fresh browser pages only against the synthetic loopback venue."""
 import math
 import os
+import sqlite3
 import sys
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
+from pathlib import Path
 
-from playwright.async_api import async_playwright
-
-
-# The two tabs and SQLite writer share the same machine clock. Observe text in
+# The tabs and SQLite writer share the same machine clock. Observe text in
 # the actual DOM. These timestamps do not include physical display scanout.
 OBSERVE = """
 moderate => {
@@ -84,8 +83,85 @@ async def report_all(pages, receipts, finishes):
               f"under 60s {sum(d < 60 for d in delays)}/{len(delays)}", flush=True)
 
 
+# With simultaneous finishes, each new row shares the same start time.
+# Count arrivals without adding identifiers to the speaker's feed. No clicks.
+OBSERVE_PRIVATE = """
+role => {
+    const state = window.measure = {times: [], leaked: false};
+    const el = id => document.getElementById(id);
+    const check = records => {
+        if (role === "stage") {
+            state.leaked ||= Number(el("approved").textContent) > 0 ||
+                Boolean(document.querySelector(".question, #queue textarea")) ||
+                records.some(r => [...r.addedNodes].some(n => n.nodeType === 1 &&
+                    (n.matches(".question, textarea") || n.querySelector(".question, textarea"))));
+            return;
+        }
+        const count = role === "speaker" ? el("groups").childElementCount : Number(el("pending").textContent);
+        const now = Date.now();
+        while (state.times.length < count) state.times.push(now);
+    };
+    new MutationObserver(check).observe(el("display"), {childList:true, subtree:true});
+    check([]);
+}
+"""
+
+
+def check_private(rows, sid, receipts, feed, editors):
+    # Preserve repeated wording. Equality of sets would miss a duplicate
+    # transcript or a dropped badge with the same question as its neighbour.
+    if len(rows) != len(receipts) or not rows:
+        raise RuntimeError("Missing or duplicate receipt")
+    by_device = {row["device"]: row for row in rows}
+    for i, receipt in enumerate(receipts):
+        row = by_device.get(f"badge-{i}")
+        if (row is None or row["state"] != "review" or row["attempts"] != 1 or not (row["transcript"] or "").strip()
+                or receipt["session"] != sid or row["id"] != receipt["id"] or row["digest"] != receipt["sha256"]
+                or row["received"] != receipt["received"] or row["shard"] != receipt["shard"]):
+            raise RuntimeError("Question does not match its first private receipt")
+    if feed != [r["transcript"] for r in reversed(rows)]:
+        raise RuntimeError("Speaker feed differs from the journal")
+    if editors != [[r["device"], r["id"], r["transcript"]] for r in rows[:20]]:
+        raise RuntimeError("Moderator queue differs from the journal")
+
+
+async def report_private(pages, path, sid, receipts, start):
+    moderator, stage, speaker = pages
+    count = len(receipts)
+    for page in (speaker, moderator):
+        await page.wait_for_function("n => measure.times.length >= n", arg=count, timeout=15000)
+    for page in pages:
+        if not await page.locator('#status[data-state="live"]').count():
+            raise RuntimeError("A dashboard disconnected")
+    if await stage.evaluate("measure.leaked"):
+        raise RuntimeError("An unapproved question appeared on the projector")
+    feed = await speaker.locator("#groups .question span").all_text_contents()
+    editors = await moderator.evaluate("""() => {
+        const keys = new Map([...drafts].map(([key, node]) => [node, JSON.parse(key)]));
+        return [...document.getElementById("queue").children].map(row =>
+            [...keys.get(row), row.querySelector("textarea").value]);
+    }""")
+    with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        rows = db.execute("""SELECT device,id,received,digest,shard,state,attempts,transcript
+                             FROM questions WHERE session=? ORDER BY received,device,id""", (sid,)).fetchall()
+    check_private(rows, sid, receipts, feed, editors)
+    print(f"Verified {count} private drafts, {len(editors)} editors, projector clear.", flush=True)
+    for name, stamps in [("Receipt", [r["received"] * 1000 for r in receipts]),
+                         ("Speaker", await speaker.evaluate("measure.times")),
+                         ("Moderator pending count", await moderator.evaluate("measure.times"))]:
+        delays = sorted((t - start) / 1000 for t in stamps)
+        if len(delays) != count or delays[0] < -0.002:
+            raise RuntimeError("Inconsistent burst timing")
+        print(f"{name} from burst: first {delays[0]:.3f}s, p50 {delays[math.ceil(count*.5)-1]:.3f}s, "
+              f"p95 {delays[math.ceil(count*.95)-1]:.3f}s, max {delays[-1]:.3f}s, "
+              f"under 60s {sum(d < 60 for d in delays)}/{count}", flush=True)
+
+
 @asynccontextmanager
-async def screens(url, sid, staff, screen, *, measure_all=False):
+async def screens(url, sid, staff, screen, *, measure_all=False, private=False):
+    from playwright.async_api import async_playwright
+
     if not url.startswith("http://127.0.0.1:"):
         raise ValueError("only the loopback benchmark can approve synthetic questions")
     async with async_playwright() as driver:
@@ -95,15 +171,18 @@ async def screens(url, sid, staff, screen, *, measure_all=False):
             env={k: v for k, v in os.environ.items() if not k.startswith(("AGORA_", "EDITH_", "OPENAI_"))})
         try:
             pages = []
-            for moderate, token in [(True, staff), (False, screen)]:
+            roles = ["moderator", "stage", "speaker"] if private else ["moderator", "stage"]
+            for role in roles:
                 page = await browser.new_page(service_workers="block", permissions=[])
                 await page.goto(url + "/live#" + sid)
-                if moderate:
-                    await page.select_option("#mode", "moderator")
-                await page.fill("#key", token)
+                await page.select_option("#mode", role)
+                await page.fill("#key", screen if role == "stage" else staff)
                 await page.click("#enter")
                 await page.wait_for_selector('#status[data-state="live"]', timeout=8000)
-                await page.evaluate(OBSERVE_ALL if measure_all else OBSERVE, moderate)
+                if private:
+                    await page.evaluate(OBSERVE_PRIVATE, role)
+                else:
+                    await page.evaluate(OBSERVE_ALL if measure_all else OBSERVE, role == "moderator")
                 pages.append(page)
             yield pages
         finally:

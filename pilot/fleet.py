@@ -62,12 +62,11 @@ def router(settings, store):
     @routes.get("/v1/events/{event_id}/fleet")
     def fleet(response: Response, principal: Principal = Depends(require_operator)):
         response.headers["Cache-Control"] = "no-store"
-        now = store.clock()
         try:
-            reports = telemetry.latest(directory, now)
+            reports = telemetry.latest(directory, store.clock())
         except (sqlite3.Error, OSError):
             reports = None
-        event, rows, rooms = store.fleet_snapshot(principal.event_id, now)
+        event, rows, rooms, now = store.fleet_snapshot(principal.event_id)
         badges = [badge(row, reports or {}, settings.master_secret, now) for row in rows]
         return {"name": event["name"], "status": event["status"], "open_rooms": rooms,
                 "monitor": reports is not None, "badges": badges}

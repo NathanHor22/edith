@@ -88,6 +88,24 @@ def test_health_and_voice_are_independent_and_expire(rig, tmp_path):
         assert read()["link"] == "unseen"
 
 
+def test_voice_heartbeat_while_reading_hardware_monitor(rig, monkeypatch):
+    client, admin, clock = rig
+    operator, badge = new_event(client, admin, "field-test", "radio")
+    voice = provision(client, operator, badge)
+    with client.websocket_connect("/voice/v1/events/field-test/control", headers=voice) as control:
+        control.receive_json()
+
+        def concurrent_report(directory, now):
+            clock[0] = now + 0.02
+            control.send_json({"type": "heartbeat"})
+            control.receive_json()
+            return None
+
+        monkeypatch.setattr("pilot.fleet.telemetry.latest", concurrent_report)
+        status = checked(client.get(URL, headers=operator))
+        assert status["badges"][0]["voice"] == "online"
+
+
 def test_return_and_reassignment_do_not_leak_observations(rig, tmp_path):
     client, admin, clock = rig
     operator, badge = new_event(client, admin, "field-test", "radio")

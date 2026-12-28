@@ -43,6 +43,9 @@ Local Whisper goes first. [Agora fallback](voice/AGORA.md) requires event opt-in
 The [live dashboard](voice/README.md#live-dashboard) separates private moderation from the projector.
 The [wireless timing rehearsal](pilot/README.md#time-one-wireless-question) measures
 one question from microphone shutdown to the first private draft on each screen.
+The [two-badge USB check](pilot/README.md#two-badges-over-usb) verifies concurrent
+transfers and supports a private voice trial. The [private burst test](voice/bench/LATENCY.md#concurrent-private-questions)
+measures speaker latency while every submission awaits moderation.
 The [rojak trial](voice/bench/ROJAK.md) checks Malay, English and Mandarin switches.
 The [500-badge rehearsal](voice/bench/README.md) covers admission, sharding, Upstash and GPU decoding.
 See the [microphone policy](firmware/edith/audio/README.md) and [battery trials](firmware/edith/power/README.md)

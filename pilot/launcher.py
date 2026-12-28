@@ -70,7 +70,7 @@ class PilotVoiceStore(VoiceStore):
             """)
             yield conn
 
-    def fleet_snapshot(self, event, now):
+    def fleet_snapshot(self, event):
         # A dashboard refresh must not run the normal credential/lease cleanup
         # or take a write lock on either the venue or voice database.
         with super().transaction() as conn:
@@ -85,10 +85,11 @@ class PilotVoiceStore(VoiceStore):
                 WHERE a.event_id=? AND a.status='active'
                 ORDER BY a.issued_at,a.assignment_id
             """, (event,)).fetchall()
+            now = self.clock()
             rooms = conn.execute("""
                 SELECT count(DISTINCT room) FROM main.sessions WHERE event=? AND opens<=? AND deadline>?
             """, (event, now, now)).fetchone()[0]
-            return info, badges, rooms
+            return info, badges, rooms, now
 
     def register_device(self, event, device, token, expires):
         # Re-reading the same assignment must preserve heartbeat state.

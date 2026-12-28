@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import contextmanager
 import hashlib
 import io
 import os
@@ -53,6 +54,27 @@ def rig(tmp_path):
     for i in range(3):
         store.register_device(EVENT, f"badge-{i}", device_token(i), 9999)
     return store, clock, TestClient(create_app(store, staff_token=STAFF_TOKEN))
+
+
+def test_presence_includes_heartbeat_committed_while_waiting_for_lock(rig, monkeypatch):
+    store, clock, client = rig
+    transaction = store.transaction
+
+    @contextmanager
+    def after_heartbeat(*, write=False):
+        # The request is already authenticated when the last heartbeat
+        # finishes, advancing the clock before the reader gets its lock.
+        with transaction(write=True) as db:
+            clock[0] += 0.01
+            db.execute("UPDATE devices SET seen=? WHERE device='badge-0'", (clock[0],))
+            db.execute("UPDATE devices SET seen=? WHERE device='badge-1'", (clock[0] - 15,))
+            db.execute("UPDATE devices SET expires=? WHERE device='badge-2'", (clock[0],))
+        with transaction(write=write) as db:
+            yield db
+
+    monkeypatch.setattr(store, "transaction", after_heartbeat)
+    result = client.get(f"/v1/events/{EVENT}/presence", headers=STAFF).raise_for_status()
+    assert result.json() == {"badge-0": "online", "badge-1": "offline"}
 
 
 def test_permits_validation_and_reconnect(rig):

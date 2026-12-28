@@ -50,6 +50,22 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
 
+**Batch 048.** Two compact badges concurrently transferred one generated
+640,044-byte test WAV each over USB with no retried blocks. Their checks
+overlapped for 4.20 seconds. In a [two-badge voice trial](../pilot/README.md#two-badges-over-usb),
+two successive questions in the same window produced separate confirmed
+receipts. Both private views agreed with the journal and the projector
+stayed clear. The first pair showed zero measured capture overlap.
+
+In the [simulated private bursts](../voice/bench/LATENCY.md#concurrent-private-questions),
+all 25 and all 100 long questions appeared on the speaker screen within
+a minute. At 500 simultaneous questions, only 99 appeared in that time.
+All 500 receipts were present by 14.54 seconds and all private drafts by
+261.55 seconds. The final presence check passed after fixing a heartbeat
+timing race. Wi-Fi capacity, competing speakers and sustained live use
+remain open. The previous English-only throughput result uses a different
+reader and workload.
+
 **Batch 047.** One enrolled 0.46.0 badge completed the
 [wireless timing rehearsal](../pilot/README.md#time-one-wireless-question).
 An idle 640,044-byte microphone-off transfer verified in 2.91 seconds

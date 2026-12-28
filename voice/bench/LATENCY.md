@@ -96,3 +96,58 @@ on 126 reference units for WAV (15.87%) and 23 for padded Opus (18.25%).
 Six clips matched exactly in each format. The long concatenated clips
 were used only to stress the queue. There is no claim of comparable accuracy
 for a crowded room, different microphones or 500 distinct speakers.
+
+## Concurrent private questions
+
+Batch 048 measures a sudden burst while the moderator is busy. Run from
+the repository root with the [local reader settings](ASR.md#local-worker-and-load-test).
+Use the same 500 numbered long synthetic WAV files as above. The harness
+pads each file to 20 seconds and encodes mono 20 kbps Ogg Opus. No real
+attendee audio is needed.
+
+```powershell
+foreach ($count in 25, 100, 500) {
+    uv --directory voice run --locked --all-extras python bench/burst.py @reader --clips C:/fixtures/long --simultaneous --private --count $count
+    if ($LASTEXITCODE) { throw "Failed rehearsal with $count clients" }
+}
+```
+
+All simulated badges have separate credentials, the same local question ID
+and a five-second heartbeat. At a common start time they request permits.
+An RTX 3060 ran Malaysian Whisper Large v3 Turbo with batches of up to
+12, 16 workers and three Scicom CPU slots. The five shards shared a local
+SQLite journal. Redis and hosted transcription were off. Each run used
+fresh headless speaker, moderator and projector views. No approvals were sent.
+
+The timer includes permit retries, upload, validation, waiting for a worker,
+recognition and the browser update. An observer counts new speaker rows
+and changes to the moderator's pending count. All questions start together,
+so these counts give a latency distribution without identity markers in
+the speaker view. The final check matches every receipt and digest against
+the journal, checks a single attempt per question, compares the complete
+ordered speaker feed and the oldest 20 editable moderator drafts, and
+rejects any question shown on the projector.
+
+| Simultaneous questions | Last receipt | First speaker draft | Speaker median | Speaker p95 | Last speaker draft | Visible within 60 s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 25 | 0.466 s | 1.868 s | 7.621 s | 12.464 s | 12.464 s | 25 |
+| 100 | 3.322 s | 1.630 s | 25.195 s | 44.498 s | 46.991 s | 100 |
+| 500 | 14.537 s | 3.629 s | 136.222 s | 248.987 s | 261.550 s | 99 |
+
+The 500-clip payload was 25,873,500 bytes. The server accepted at most
+25 simultaneous uploads. The client can still count a previous request
+awaiting its reply when another client obtains the released slot.
+The speaker feed remains private even after the Q&A window closes.
+
+The first 500-client run rendered all drafts but failed the final online
+check. A deterministic regression reproduced a race where the status read
+took its time before a heartbeat committed, then read that newer heartbeat
+as a future timestamp. Presence and the pilot monitor now sample time after
+reading the rows. The 500-client results above use the repeat run. The
+25 and 100 runs preceded that timing fix.
+
+This is a loopback capacity test with repeated synthetic speech. It excludes
+radio contention, recording, human moderation and physical display refresh.
+It cannot establish recognition quality, room acoustics or venue capacity.
+The [two-badge USB check](../../pilot/README.md#two-badges-over-usb) covers
+a separate transfer path.
