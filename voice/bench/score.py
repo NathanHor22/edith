@@ -44,6 +44,7 @@ def parse_reference(index, line):
 def evaluate(references, readings):
     total = errors = correct = missing = checked = 0
     missed = []
+    alternative_hits = []
     for index, (line, result) in enumerate(zip(references, readings, strict=True)):
         reference, phrases = parse_reference(index, line)
         candidate = units(result.text if isinstance(result, Drafts) else result or "")
@@ -51,6 +52,10 @@ def evaluate(references, readings):
             checked += 1
             if not any(contains(candidate, phrase) for phrase in phrases):
                 missed.append(index)
+                if isinstance(result, Drafts) and result.alternative:
+                    other = units(result.alternative)
+                    if any(contains(other, phrase) for phrase in phrases):
+                        alternative_hits.append(index)
         edits = distance(reference, candidate)
         missing += int(not candidate)
         correct += int(edits == 0)
@@ -59,7 +64,8 @@ def evaluate(references, readings):
     scores = {"clips": len(references), "exact": correct, "empty": missing,
               "edits": errors, "units": total, "mixed_error_percent": round(100 * errors / total, 2)}
     if checked:
-        scores.update(phrases_checked=checked, missed_clips=missed)
+        scores.update(phrases_checked=checked, missed_clips=missed,
+                      alternative_only=alternative_hits)
     return scores
 
 
@@ -103,8 +109,9 @@ def main():
     with closing(model) if hasattr(model, "close") else nullcontext(), ThreadPoolExecutor(args.workers) as pool:
         results = pool.map(transcribe, range(len(lines)))
         if args.progressive:
-            completed = [result.text if isinstance(result, Drafts) else result for result in results]
-            final = evaluate(lines, completed)
+            readings = list(results)
+            completed = [result.text if isinstance(result, Drafts) else result for result in readings]
+            final = evaluate(lines, readings)
             final["changed_since_preview"] = sum(
                 1 for first, last in zip(previews, completed, strict=True)
                 if first and units(first) != units(last)

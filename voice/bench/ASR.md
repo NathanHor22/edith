@@ -1,5 +1,29 @@
 # Edith speech recognition · Batch 028.3
 
+## Batch 053 · Independent language checks
+
+The scorer now reports `alternative_only` alongside missed phrase indexes.
+These are cases where a reviewer can recover the required words from the
+other complete reading. Never credit them to the primary draft or splice
+two readings. Use the existing score command with `--references
+bench/held-out.tsv` and a separate directory of 12 numbered WAVs.
+The file covers names, amounts, negatives and short endings. The trial used
+local Piper Mandarin and English and eSpeak NG Malay, concatenating
+parts in spoken order and resampling to 16 kHz. These synthetic voices
+are a stress test. Do not infer accuracy for attendees.
+
+With eight jobs, GPU batches of eight and three CPU readers, the deployed
+model pair retained 14 of 20 earlier phrases and 8 of 12 new ones.
+The alternative recovered none of the missed phrases. The six existing
+misses (indexes 7, 9, 11, 13, 15, 16) include omitted openings and
+question particles, a telephone phrase and a payment alternative.
+Expanding speech edges by 625 ms did not recover any of the six and
+increased edits on the new set from 8 to 9 over 86 units. Replacing
+Large with Small lost another original phrase. Forcing Malay on the full
+clips recovered one new negative but increased total errors and sometimes
+translated Mandarin. Keep automatic language selection and both original
+readings. These trials established no general recognition improvement.
+
 Use **automatic speech recognition (ASR)** to turn the question into text.
 [Speech-to-text](https://huggingface.co/tasks/automatic-speech-recognition)
 is another name for it. An English or Malay word and a Mandarin character
