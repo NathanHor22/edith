@@ -48,7 +48,7 @@ bytes. Local transcription is a separate [voice worker](../voice/README.md#local
 
 ## Enrolled badges
 
-Use the current 0.36.0 enrolled firmware with this desk. Return older badges using
+Use the current 0.37.0 enrolled firmware with this desk. Return older badges using
 their matching desk version before upgrading. Keep the board, cable and
 laptop under staff control. The desk verifies the signed guest record and renders the
 name. The badge verifies the venue's permission to show those pixels. Staff still
@@ -157,7 +157,7 @@ Bluetooth link handle both decisions. The trial ends without saving a contact.
 
 ## Saved meetings
 
-Use two enrolled 0.36.0 badges and synthetic assignments. Keep the venue
+Use two enrolled badges running 0.36.0 or later and synthetic assignments. Keep the venue
 database and its secret for the whole trial, including restarts. Follow the
 same setup and timing as the practice flow, then choose `--save` in place of
 `--meet`. The desk still selects the pair. Each attendee compares the code
@@ -329,3 +329,54 @@ loses them even after a receipt. Use the persistent launcher for venue data.
 On normal exit the test roster database and TLS files are removed. Badge credentials
 expire in RAM. If the trial is interrupted, wait for expiry or clear the
 badge using the [provisioning tool](../firmware/edith/venue_link/README.md).
+## Kube32 health monitor
+
+Batch 037 uses the [Kube32 host control plane](https://github.com/NathanHor22/kube32-test-re-version-5/tree/98ce5b58a6c790c2884d0300f566b52afc3da76a)
+and two enrolled compact badges over private USB. Each physical badge signs
+its own health. The laptop operates one Kube32 Node and Lease per badge.
+All Nodes in this trial are cordoned with zero pod capacity. The bridge has
+no inbound listener, pod runtime, update path or access to meeting receipts.
+
+1. Use an isolated test controller on the same laptop with persistent storage,
+   HTTPS, a private administrator token and the API confined to loopback.
+   The tested host options were `--role control-plane --tls --enable-flash
+   --data-dir data --node-name venue-test --ingress-port 0`. Set `--port`
+   on the host and `--api-port` below for a nondefault port. Keep the host
+   data directory and certificate across restarts. Verify the listener before
+   use. The upstream simulator can bind to all interfaces.
+2. Set `EDITH_VENUE_SECRET` as for badge enrollment. Use the controller's
+   trusted public certificate in PEM format for `--ca`. Restrict `--state`
+   to the operator's account outside the checkout. Connect each board on
+   its own native USB port and close serial tools.
+3. Set `KUBE32_API_TOKEN` only for the one-time `enroll` command. It
+   authenticates the unit before creating a cordoned Node and requesting
+   its scoped [worker credential](https://github.com/NathanHor22/kube32-test-re-version-5/blob/98ce5b58a6c790c2884d0300f566b52afc3da76a/docs/api-reference.md#worker-credentials).
+   Keep the resulting token files private. Existing credentials are never
+   rotated automatically. If setup is interrupted, reconcile the corresponding
+   Node and WorkerCredential on the controller before enrolling again.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.kube32 enroll --port PORT_A --port PORT_B --ca CA_PEM --state PRIVATE_FOLDER
+```
+
+4. In a shell with only the venue secret, start monitoring. Add `--once`
+   for a single verified sample per badge. Press Ctrl+C to stop. Stop the
+   monitor before check-in, Bluetooth trials, voice capture or badge return.
+   A busy port cannot renew its lease. Restart monitoring when the ports
+   are available. If Windows renumbers a device, pass the new port.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.kube32 watch --port PORT_A --port PORT_B --ca CA_PEM --state PRIVATE_FOLDER
+```
+
+Every five seconds the bridge asks each board for a fresh signed sample,
+checks its identity and cordon, patches the Node and renews its 15-second
+Lease. The Node's Ready message shows firmware, uptime, battery millivolts,
+charger state and free internal heap. Storage failure reports Ready=False.
+When a badge stops answering the controller marks its readiness Unknown.
+The next valid report restores readiness. Controller restarts require the
+same trust anchor and persisted enrollments. Deleted Nodes, revoked credentials
+and removed cordons require operator attention. The controller cannot tell an
+unplugged USB port from deliberate sleep in this pilot.
+
+## Bluetooth trial

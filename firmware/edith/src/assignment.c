@@ -1,6 +1,9 @@
 // One trusted desk, one challenge, one operation.
 #include "assignment.h"
 #include "outbox.h"
+#include "power.h"
+#include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "checksum.h"
 #include "edith_question.h"
 #include "radio.h"
@@ -20,6 +23,10 @@
 
 #ifndef EDITH_ENROLLED
 void assignment_init(void) {}
+void assignment_health(const char *challenge, uint32_t now) {
+    (void)challenge; (void)now;
+    puts("A LOCKED");
+}
 bool assignment_has_records(void) { return false; }
 void assignment_tick(name_card_t *card) { (void)card; }
 bool assignment_allows(const char *line) { (void)line; return true; }
@@ -31,6 +38,7 @@ void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void
 #include "edith_unit.h"
 
 static bool ready;
+static bool enrolled;
 static char owner[33];
 static approval_t candidate;
 static struct {
@@ -81,8 +89,30 @@ void assignment_init(void) {
     esp_fill_random(boot.seed, sizeof boot.seed);
     esp_fill_random(seed, sizeof seed);
     bootloader_random_disable();
+    enrolled = true;
     ready = outbox_open(owner, unit_key, seed);
     venue_erase(seed, sizeof seed);
+}
+
+// Read-only worker status. Never consume a handoff challenge, access a
+// receipt, start a radio or wake the screen. The desk verifies a fresh nonce.
+void assignment_health(const char *challenge, uint32_t now) {
+    if (!enrolled || strlen(challenge) != 32 || strspn(challenge, "0123456789abcdef") != 32) {
+        puts("A LOCKED");
+        return;
+    }
+    int mv, charging;
+    power_snapshot(now, &mv, &charging);
+    char record[160], tag[65];
+    int n = snprintf(record, sizeof record, "edith-health-v1 %s %.31s %" PRIu32 " %d %d %u %d",
+                     challenge, esp_app_get_description()->version,
+                     (uint32_t)(esp_timer_get_time() / 1000000), mv, charging,
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                     (int)(ready && outbox_healthy()));
+    if (n > 0 && (size_t)n < sizeof record && mac(record, tag))
+        printf("A HEALTH %s %s\n", record, tag);
+    else puts("A ERR");
+    venue_erase(tag, sizeof tag);
 }
 
 bool assignment_has_records(void) {

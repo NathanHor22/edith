@@ -97,6 +97,17 @@ def usb(device):
 
 
 def exchange(port, line, expected):
+    try:
+        return _exchange(port, line, expected)
+    except TimeoutError:
+        # A partial diagnostic buffered while disconnected can share the
+        # first reply's line. Require a clean reply to a new status query.
+        if line != "I STATUS":
+            raise
+        return _exchange(port, line, expected)
+
+
+def _exchange(port, line, expected):
     command = line.encode("ascii") + b"\n"
     if port.write(command) != len(command):
         raise OSError("Short write")

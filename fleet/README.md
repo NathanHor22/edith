@@ -1,5 +1,9 @@
 # Edith venue fleet tooling
 
+For live health on enrolled compact badges see the
+[Kube32 USB bridge](../pilot/README.md#kube32-health-monitor). The commands
+below are separate offline analysis tools.
+
 Use Python 3.9+ from the repository root. The CLI reads saved artifacts and sends no network or
 device commands. Results are JSON. The Python standard library is the only dependency.
 

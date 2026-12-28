@@ -16,7 +16,8 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Check-in and contact email | Four synthetic guests, two agreed contacts, one cancelled pair, returns, replay, two consent-filtered CSVs and two messages in isolated Miniflare inboxes | Provisioning contact exchange keys, live provider configuration and retention enforcement |
 | Matching | Offline ranking ran with 500 synthetic attendees. OpenAI and ticketing adapters used fixtures. | Human usefulness, event-specific strategy review, opt-in provider checks and delivery to each badge |
 | Q&A | On compact firmware 0.24.2 one spoken question reached the local FastAPI test venue over USB with zero block retries. The badge confirmed receipt. Two local Faster-Whisper models transcribed the same recording. Separately the C client recovered a lost response in simulation. Repeated moderator approval produced one dashboard entry. | Transcript fidelity, end-to-end venue Wi-Fi with real TLS, on-device Opus and persistent clips, noisy-room accuracy |
-| Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use, Kube32 worker and OTA rollback on a canary |
+| Fleet | Two USB-connected badges reported independently through the Kube32 host control plane. Lease expiry, rejoin and controller restart passed. | Wireless reporting, deliberate sleep, battery-side current and signed OTA rollback on a canary |
+| Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use and Kube32 at scale |
 
 ## One badge first
 
@@ -48,6 +49,22 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Session control still uses USB. The provisioned HTTPS path needs real association, TLS and reconnection tests. |
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
+
+**Batch 037.** Both compact boards passed firmware readback and reported
+health over USB to the [local bridge](../pilot/README.md#kube32-health-monitor).
+We built Kube32 host revision `98ce5b5` on Windows with Cygwin, OpenSSL,
+loopback-only sockets, no embedded workloads and mDNS announcements disabled.
+The controller rejected anonymous reads and cross-worker access. With one
+heartbeat paused, that worker went Unknown after 15.5 seconds and the other
+remained Ready. A separate test held one USB port open and verified automatic
+recovery when released. With Kube32 stopped both badges authenticated over
+BLE, then returned empty. Restarting the controller recovered the same two
+Node UIDs. This tests a USB bridge and host control plane only.
+
+The enrolled build grew by 468 flash bytes from 0.36.0 with the same static
+RAM count. Reported free internal heap stayed flat for each badge during
+the short polling trial. USB power prevents measuring the extra battery
+drain here. The enrollment and return regression passed on both boards.
 
 **Batch 036.** Two enrolled boards ran the [saved meeting trial](../pilot/README.md#saved-meetings)
 with synthetic assignments and simulated switches. Undo left both queues empty.
@@ -146,7 +163,7 @@ and a full return within a single event still need checking.
 
 The physical badge still displays a sample identity. The contact exchange test uses
 an in-memory authenticated link. The local voice path holds one WAV in volatile memory.
-Kube32 evidence analysis cannot restore a disconnected network. Keep live Luma,
+The health bridge cannot restore a disconnected network. Keep live Luma,
 OpenAI, Agora, Upstash, Cloudflare deployment and outbound email disabled during
 local rehearsals. Apply short retention, access controls and verified deletion before
 using attendee data.

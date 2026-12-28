@@ -12,6 +12,20 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 037 · Kube32 health
+
+The [desk bridge](../../pilot/README.md#kube32-health-monitor) requests
+`A HEALTH` with a fresh 32-character lowercase hex challenge. An enrolled
+board signs a versioned response with its unit key. It includes the challenge,
+firmware version, uptime, last battery voltage estimate, charger flag, free
+internal heap bytes and storage readiness. The USB response contains no
+guest record, radio ticket or hardware ID. An unenrolled build refuses it.
+An active question blocks the request. The query leaves the assignment
+challenge intact and needs no background task, radio, display wake or flash
+write. It reads the existing one-second power sample. Missing or stale
+readings report unknown. An inactive charger alone cannot establish a full
+battery. The Kube32 client and its worker credentials stay on the laptop.
+
 ## Batch 036 · Saved meetings
 
 Use the [save trial](../../pilot/README.md#saved-meetings) on enrolled boards.

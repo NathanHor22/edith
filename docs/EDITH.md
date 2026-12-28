@@ -55,8 +55,9 @@ flowchart TB
     V <-->|Local Wi-Fi for sessions and sync| B[Badge A]
     V <-->|Local Wi-Fi for sessions and sync| P[Badge B]
     B <-->|Authenticated BLE, no Wi-Fi needed| P
-    K[Kube32 on venue laptop, planned] -. maintenance .-> B
-    K -. maintenance .-> P
+    B -. signed USB health .-> H[Edith desk bridge]
+    P -. signed USB health .-> H
+    H -->|Worker credentials, Nodes and Leases over HTTPS| K[Kube32 on venue laptop]
 ```
 
 One event is the unit of identity, permission, storage and deletion. Run a wired venue laptop on
@@ -293,14 +294,16 @@ All mutating requests carry an operation ID. Reusing an ID with different conten
 | Kube32 lost | Badge firmware and local venue services continue. Management resumes on reconnect |
 | Lost device | Revoke assignment, reconcile surviving signed evidence and hold unresolved contacts for staff review |
 
-**Fleet status at Batch 036.** The [fleet tools](../fleet/README.md) inspect captured
-diagnostics, worker events and rollout results. They send no device commands. No live
-Kube32 client is linked into Edith. The meeting queue, BLE decisions, USB return and
-venue reconciliation work independently of the fleet controller. In this pilot the
-desk must still authorize the pair before BLE starts and collect each queue afterward.
+**Fleet status at Batch 037.** The [live bridge](../pilot/README.md#kube32-health-monitor)
+represents each enrolled badge as a separate cordoned Kube32 worker. It authenticates
+a fresh USB report before updating that Node and renewing its 15-second Lease.
+The badge runs Edith. The laptop runs the Kube32 host control plane and the bridge.
+No pods, firmware rollout or device commands are enabled. The [offline tools](../fleet/README.md)
+still inspect saved evidence. The meeting queue, BLE decisions, USB return and venue
+reconciliation are independent of the controller. The desk still selects each pair.
 
-For the management pilot, run Kube32 on the venue laptop and test the badges themselves as workers. Start with health and
-configuration. Measure RAM, wake time and battery impact against a build without the worker.
+Next validate wireless transport and deliberate sleep, then measure RAM, wake time
+and battery impact against a build without the worker.
 Only then add signed, board-specific OTA with two slots and rollback. Always select a board type
 and an explicit cohort. At one device per 30-second readiness check, 500 checks alone take 4 h 10 min.
 Pre-stage updates. Freeze deployments during live sessions. Consider ESP-NOW for short emergency

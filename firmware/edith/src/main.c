@@ -186,7 +186,10 @@ static void name_command(const char *line, uint32_t now) {
     static const char *const replies[] = {
         "I ERR", "I OK BEGIN", "I OK ROW", "I OK SHOW", "I OK CLEAR"
     };
-    if (radio_active() || discovering || view.state != EDITH_QUESTION_IDLE ||
+    if (!strncmp(line, "A HEALTH ", 9) && view.state == EDITH_QUESTION_IDLE &&
+        edith_question_view().state == EDITH_QUESTION_IDLE && !edith_question_checking()) {
+        assignment_health(line + 9, now);
+    } else if (radio_active() || discovering || view.state != EDITH_QUESTION_IDLE ||
         edith_question_view().state != EDITH_QUESTION_IDLE || edith_question_checking()) {
         puts(line[0] == 'A' ? "A BUSY" : "I BUSY");
     } else if (line[0] == 'A') {
@@ -348,7 +351,7 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B36 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B37 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "offline. Bluetooth on demand only. Audio off");
 

@@ -75,6 +75,18 @@ def test_frame_order_time_bound_and_reuse():
     assert port.sent[-HEIGHT - 3] == b"I BEGIN 00000059\n"
 
 
+def test_recheck_after_partial_diagnostic():
+    port = Mock()
+    port.write.side_effect = len
+    port.read_until.side_effect = [b"diag up 90s I EMPTY\n", TimeoutError(), b"I EMPTY\n"]
+    exchange(port, "I STATUS", b"I EMPTY")
+    assert port.write.call_count == 2
+    port.read_until.side_effect = [TimeoutError()]
+    with pytest.raises(TimeoutError):
+        exchange(port, "A WIPE", b"A WIPED")
+    assert port.write.call_count == 3
+
+
 def test_never_echo_usb_diagnostics():
     port = Mock()
     port.write.side_effect = len

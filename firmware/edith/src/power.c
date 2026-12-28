@@ -96,6 +96,12 @@ void power_tick(uint32_t now, bool lit) {
     reads = low = 0;
 }
 
+void power_snapshot(uint32_t now, int *millivolts, int *charging) {
+    bool fresh = ready && sample_at && now - sample_at < 2500;
+    *millivolts = fresh && mv >= 2500 && mv <= 4400 ? mv : -1;
+    *charging = fresh ? status : -1;
+}
+
 void power_interval(void) {
     ESP_LOGI("power", "last host absence ms %u lit %u first mv %d last mv %d",
              (unsigned)offline_ms, (unsigned)off_views, off_start_mv, off_end_mv);
