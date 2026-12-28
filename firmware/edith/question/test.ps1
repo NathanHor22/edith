@@ -25,7 +25,7 @@ $sources = 'aes','block_cipher','cipher','cipher_wrap','constant_time','gcm','md
     ForEach-Object { Join-Path $lib "library/$_.c" }
 cl /nologo /std:c11 /experimental:c11atomics /O2 /I. /I../src /Ihost "/I$lib/include" "/I$lib/library" /D_CRT_SECURE_NO_WARNINGS `
     '/DMBEDTLS_CONFIG_FILE=\"recovery_config.h\"' /Fo.host-build\ /Fe:.host-build\test_recovery.exe `
-    host/test_recovery.c host/test_wireless.c recovery.c question_policy.c @sources
+    host/test_recovery.c host/test_wireless.c recovery.c question_policy.c ../src/wake.c @sources
 if ($LASTEXITCODE) { throw 'Recovery host build failed' }
 $scratch = New-Item -ItemType Directory -Path (Join-Path '.host-build' ([guid]::NewGuid().ToString()))
 Push-Location $scratch.FullName

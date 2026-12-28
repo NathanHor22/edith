@@ -8,6 +8,7 @@ static void set_state(question_policy_t *policy, edith_question_state_t next)
         policy->prompt_at = 0;
         policy->finish_requested = false;
         policy->send_requested = false;
+        policy->ask_pending = false;
         policy->state = next;
         ++policy->generation;
     }
@@ -66,10 +67,32 @@ void question_policy_note(question_policy_t *policy, uint64_t now, bool full)
 {
     if (policy->state != EDITH_QUESTION_IDLE) return;
     policy->wireless = policy->live = true; // isolate from USB, reuse the Opus encoder
+    policy->note_only = true;
     policy->armed_at = now;
     policy->armed_until = policy->control_until = policy->upload_until = now + 30000;
     if (full) question_policy_note_done(policy, now, EDITH_QUESTION_ERROR);
     else set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
+}
+
+bool question_policy_can_start(const question_policy_t *policy)
+{
+    return policy->state == EDITH_QUESTION_ARMED || policy->state == EDITH_QUESTION_CANCELLED ||
+           policy->state == EDITH_QUESTION_WEAK || policy->state == EDITH_QUESTION_ERROR;
+}
+
+bool question_policy_ask(question_policy_t *policy)
+{
+    if (!policy->wireless || policy->note_only || !policy->ask_pending || policy->plus_raw ||
+        policy->minus_raw || !policy->prompt_at || !question_policy_can_start(policy)) return false;
+    set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
+    return true;
+}
+
+bool question_policy_note_tap(question_policy_t *policy)
+{
+    if (!policy->note_only || !policy->wireless || !question_policy_can_start(policy)) return false;
+    set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
+    return true;
 }
 
 // The caller checks the session and assignment. Repeated offers can renew
@@ -119,6 +142,7 @@ void question_policy_disarm(question_policy_t *policy)
     // cannot be recalled by the wearer or a serial disarm.
     if (policy->state == EDITH_QUESTION_SENDING && !policy->wireless) return;
     policy->wireless = false;
+    policy->note_only = false;
     policy->control_until = policy->upload_until = 0;
     policy->armed_at = policy->armed_until = 0;
     policy->live = false;
@@ -146,6 +170,7 @@ void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus,
         policy->minus_down = minus;
         new_minus = minus;
     }
+    if (new_plus || minus) policy->ask_pending = false;
     if (new_minus && (policy->state == EDITH_QUESTION_SHOW_RECORDING ||
                       policy->state == EDITH_QUESTION_RECORDING ||
                       policy->state == EDITH_QUESTION_PREPARING ||
@@ -156,11 +181,11 @@ void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus,
     } else if (new_plus && !minus && policy->state == EDITH_QUESTION_RECORDING &&
                policy->plus_changed > policy->recording_at) {
         policy->finish_requested = true;
-    } else if (new_plus && !minus && (!policy->wireless ||
-               (policy->prompt_at && policy->plus_changed > policy->prompt_at)) &&
-               (policy->state == EDITH_QUESTION_ARMED || policy->state == EDITH_QUESTION_WEAK ||
-                policy->state == EDITH_QUESTION_CANCELLED || policy->state == EDITH_QUESTION_ERROR)) {
-        set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
+    } else if (new_plus && !minus && !policy->note_only && question_policy_can_start(policy)) {
+        // The USB bench keeps its single-press behaviour. On the wearable a
+        // question waits until this cannot be the first half of a private note.
+        if (!policy->wireless) set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
+        else policy->ask_pending = policy->prompt_at && policy->plus_changed > policy->prompt_at;
     }
 }
 

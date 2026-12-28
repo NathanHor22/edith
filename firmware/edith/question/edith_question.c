@@ -719,21 +719,37 @@ esp_err_t edith_question_init(i2c_master_bus_handle_t bus, FILE *usb_out)
 
 #endif
 
-bool edith_note_begin(void)
+void edith_question_single_tap(uint32_t generation)
+{
+    if (!bench.lock) return;
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    sync_policy();
+    if (!bench.note && bench.policy.generation == generation) question_policy_ask(&bench.policy);
+    xSemaphoreGive(bench.lock);
+}
+
+bool edith_note_begin(uint32_t generation)
 {
     if (!bench.lock) return false;
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     sync_policy();
-    bool ok = assignment_voice() && recovery_healthy() && !recovery_pending() &&
-        bench.policy.state == EDITH_QUESTION_IDLE && !bench.capturing && !bench.reading &&
+    bool ok = bench.policy.generation == generation && assignment_voice() &&
+        recovery_healthy() && !recovery_pending() && !bench.capturing && !bench.reading &&
         !bench.exporting && !bench.export_requested && !bench.checking[0];
-    if (ok) {
+    if (ok && bench.note && !bench.local) {
+        ok = question_policy_note_tap(&bench.policy);
+    } else if (ok && (bench.policy.state == EDITH_QUESTION_IDLE ||
+                      (bench.policy.wireless && question_policy_can_start(&bench.policy)))) {
+        // Abandon an unstarted room prompt before creating the local note.
+        // No room session, automatic restart profile or remote send can follow it.
+        question_policy_disarm(&bench.policy);
+        sync_policy();
         uint8_t nonce[12];
         esp_fill_random(nonce, sizeof nonce);
         hex_encode(nonce, sizeof nonce, bench.session);
         bench.note = bench.local = true;
         question_policy_note(&bench.policy, now_ms(), notes_count() >= NOTE_CAPACITY);
-    }
+    } else ok = false;
     xSemaphoreGive(bench.lock);
     return ok;
 }
@@ -761,6 +777,7 @@ edith_question_view_t edith_question_view(void)
     view.backed = recovery_pending() != NULL;
     view.note = bench.note;
     view.local = bench.local;
+    view.full = notes_count() >= NOTE_CAPACITY;
     xSemaphoreGive(bench.lock);
     return view;
 }
@@ -891,11 +908,13 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
             return snprintf((char *)reply, capacity, "SAVED");
         if (bench.capturing && !p->wireless) return 0;
         bool new_offer = p->state == EDITH_QUESTION_IDLE;
+        if (new_offer && (p->plus_raw || (p->plus_changed && now - p->plus_changed <= 450))) return 0;
         if ((!p->wireless || !strcmp(sid, bench.session)) && deadline > now &&
             deadline + grace <= expires_ms &&
             question_policy_open(p, now, deadline, deadline + grace)) {
             if (new_offer) {
                 bench.note = note;
+                p->note_only = note;
                 if (!note) fleet_snapshot(&bench.reconnect);
             }
             strcpy(bench.session, sid);

@@ -49,8 +49,24 @@ bytes. Local transcription is a separate [voice worker](../voice/README.md#local
 
 ## Private notes
 
-Batch 072 is a supervised, single-badge trial with synthetic guests. Use an
-enrolled 0.47.0 compact badge, an active assignment and an active Wi-Fi
+Use a synthetic guest on one enrolled 0.50.0 compact badge with an active
+assignment and a working test microSD. For everyday reminders use the
+[offline note queue](#offline-note-queue). No live window or Wi-Fi is
+needed to record. With the name or agenda showing, or with the screen
+asleep, double-tap **+**. Say a name, company and reminder when recording
+starts. Tap **+** once to finish, or **−** to discard. **Saved / On badge**
+means the clip is on the card. The private text appears after sync. If
+the screen says **Not saved**, follow the card or sync instruction and
+record again. The room never receives a private note.
+
+In a visible wireless Q&A window one **+** requests a question, while two
+quick taps still select a private note. Close an introduction or finish a
+meeting before using the shortcut. The USB bench is a separate test mode.
+
+### Supervised live note window
+
+The older Batch 072 trial uses temporary badge memory. Use an
+enrolled 0.47.0 or later compact badge, an active assignment and an active Wi-Fi
 profile from the [wireless setup](#wireless-health). Leave enough time on
 both leases for the window and 90 seconds of transfer grace. Finish any
 outstanding question and stop the room relay for this badge first.
@@ -64,11 +80,12 @@ $badge = @('--data-dir', "$env:LOCALAPPDATA\Edith\Pilot", '--event', 'EVENT_ID',
 uv --project pilot run --locked --extra trial python -m pilot.notes @badge capture --state STATE --model LOCAL_FOLDER --device cuda
 ```
 
-Lift to wake. At **Private / Note**, tap **+**, wait for **Recording**,
+Lift to wake. At **Private / Note**, double-tap **+** on 0.50.0
+(single tap on earlier versions), wait for **Recording**,
 then say “I met Daniel from Alpha Labs. Send the drawings on Tuesday.”
 Tap **+** to finish or **−** to discard during recording. A pause can
-finish a clip, with a hard limit of 20 seconds. A new note requires another
-press. The trial lasts five minutes by default. Use `--once` for one note.
+finish a clip, with a hard limit of 20 seconds. Repeat the gesture for
+each note. The trial lasts five minutes by default. Use `--once` for one note.
 
 The laptop checks the speaker's assignment, validates the clip and runs
 local Whisper. The resolver uses the spoken name, company and existing
@@ -105,9 +122,9 @@ there is no match. These hints are generated locally at preview time.
 
 ### Offline note queue
 
-Batch 075 adds a separate badge queue for up to eight private clips. The
-older `capture` trial above continues to use temporary memory. To collect
-the offline queue from the same active badge on the venue Wi-Fi, run
+The badge holds up to eight private clips. To collect them, use the
+same private data directory, event credentials, `$badge` arguments and local
+Whisper model described above. Enable the venue Wi-Fi profile and run
 
 ```powershell
 uv --project pilot run --locked --extra trial python -m pilot.notes @badge sync --watch --state STATE --model LOCAL_FOLDER --device cuda

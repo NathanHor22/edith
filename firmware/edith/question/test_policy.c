@@ -56,6 +56,9 @@ int main(void)
     assert(question_policy_open(&wifi, 25000, 30000, 75000));
     wifi.prompt_at = 25001;
     press(&wifi, 29000);
+    assert(wifi.state == EDITH_QUESTION_ARMED && !question_policy_ask(&wifi));
+    question_policy_buttons(&wifi, 29035, false, false);
+    assert(question_policy_ask(&wifi));
     assert(wifi.state == EDITH_QUESTION_SHOW_RECORDING);
     question_policy_visible(&wifi, 29050, wifi.generation);
     assert(wifi.recording_until == 49050);

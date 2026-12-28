@@ -11,6 +11,35 @@ pending question has a one-use recovery profile. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The identity card works
 without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 077 · One-button reminders
+
+On an assigned compact badge, double-tap **+** from the name card, agenda
+or sleeping display to record a private reminder. The second press starts
+the recording screen. The mic waits for a successful draw. Speak close to
+the badge, then tap **+** once to finish or **−** to discard. The speech
+end detector and 20-second limit still apply. **Saved / On badge** means
+the encrypted local write succeeded. **Not saved** needs attention. Check
+the card or sync a full queue before retrying. The speaker stays off.
+
+The keys require 30 ms of stable input. The first tap may last up to
+350 ms. Start the second press within 360 ms of the first debounced
+release. The stop press bypasses this wait. With a wireless question
+open, a single tap must begin after the prompt is visible. The badge
+waits out the double-tap interval before starting a question. A double-tap
+closes the unused room prompt and starts a separate private note. USB
+bench capture retains its original single-press behaviour.
+
+On the name card hold **+** for two seconds to discover or tap **−** for
+an introduction. Discovery, meeting, introduction and update screens
+take priority over the note shortcut. A pending recovered question
+must be resolved first. No gesture crosses a prompt or wearer change.
+
+## Batch 076 · Personal agenda
+
+After [desk setup](../../pilot/README.md#personal-agenda), tap **+** once
+on the name card to see the next session and room. The schedule can show
+silent reminders while offline. Reload it after a reboot or reissue.
+
 ## Batch 075 · Local note storage
 
 An enrolled badge has eight offline slots. A verified encrypted card file
@@ -24,8 +53,8 @@ block reuse until recovery. Hardware card and power-cut trials are pending.
 ## Batch 072 · Private notes
 
 On an enrolled compact badge the [private pilot](../../pilot/README.md#private-notes)
-can offer an exclusive note window. The screen must be awake and show
-**Private / Note** before a fresh + press. The 20-second limit, mic indicator,
+can offer an exclusive note window. At **Private / Note** double-tap **+**
+on 0.50.0 (one press on 0.47.0). The 20-second limit, mic indicator,
 stop and discard controls use the existing audio policy. The authenticated
 command prefix `NOTE ` selects this purpose. The normal room commands are
 blocked throughout, including reads and acknowledgements. An outstanding

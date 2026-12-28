@@ -77,6 +77,32 @@ void button_init(button_t *b, uint32_t now, bool pressed) {
     b->raw = b->down = b->long_sent = pressed;
 }
 
+int note_taps(taps_t *t, const button_t *button, int edge, uint32_t now,
+              bool enabled, uint32_t generation, uint32_t issued_at) {
+    enum { MAX_PRESS = 350, SECOND_TAP = 360 };
+    if (!enabled || t->generation != generation || t->issued_at != issued_at) {
+        *t = (taps_t){.generation = generation, .issued_at = issued_at};
+        if (!enabled) return TAP_NONE;
+    }
+    if (edge == BUTTON_PRESS) {
+        bool twice = t->released && button->changed - t->released_at <= SECOND_TAP;
+        t->first_down = !twice;
+        t->released = false;
+        return twice ? TAP_DOUBLE : TAP_NONE;
+    }
+    if (t->first_down && now - button->down_at > MAX_PRESS) t->first_down = false;
+    if (t->first_down && !button->down) {
+        t->released = true;
+        t->first_down = false;
+        t->released_at = now;
+    }
+    if (t->released && !button->raw && now - t->released_at > SECOND_TAP) {
+        t->released = false;
+        return TAP_SINGLE;
+    }
+    return TAP_NONE;
+}
+
 int button_feed(button_t *b, uint32_t now, bool pressed) {
     if (pressed != b->raw) {
         b->raw = pressed;

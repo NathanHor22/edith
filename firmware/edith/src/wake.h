@@ -57,3 +57,13 @@ void button_init(button_t *b, uint32_t now, bool pressed);
 // Feed the raw level (true = pressed) every few ms. Returns BUTTON_PRESS once per debounced press
 // and BUTTON_LONG once when held BUTTON_LONG_MS.
 int button_feed(button_t *b, uint32_t now, bool pressed);
+
+enum { TAP_NONE, TAP_SINGLE, TAP_DOUBLE };
+typedef struct {
+    bool first_down, released;
+    uint32_t released_at, generation, issued_at;
+} taps_t;
+
+// Uses debounced edges. Cancel the sequence when the prompt or wearer changes.
+int note_taps(taps_t *taps, const button_t *button, int edge, uint32_t now,
+              bool enabled, uint32_t generation, uint32_t issued_at);

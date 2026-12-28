@@ -60,7 +60,7 @@ static wake_t wake;
 static esp_lcd_panel_handle_t panel;
 static SemaphoreHandle_t flushed;
 static uint16_t *strip;
-static bool lcd_ok, lit;
+static bool lcd_ok, lit, audio_ok;
 
 static i2c_master_bus_handle_t i2c;
 static i2c_master_dev_handle_t imu;
@@ -144,6 +144,8 @@ static void draw_rows(int y) {
 }
 
 static bool lcd_draw(void) {
+    view.shortcuts = audio_ok && name_card.visible && assignment_voice() != NULL;
+    view.agenda = agenda_available(now_ms());
     for (int y = 0; y < CARD_H; y += STRIP_H) {
         draw_rows(y);
         for (int i = 0; i < CARD_W * STRIP_H; i++) // the panel takes RGB565 high byte first
@@ -394,7 +396,7 @@ void app_main(void) {
     if (!venue_ok) ESP_LOGW(TAG, "Wi-Fi handoff unavailable");
     size_t psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
     ESP_LOGI(TAG, "PSRAM %u bytes", (unsigned)psram);
-    bool audio_ok = psram >= 640044 && lcd_ok && edith_question_init(i2c, stdout) == ESP_OK;
+    audio_ok = psram >= 640044 && lcd_ok && edith_question_init(i2c, stdout) == ESP_OK;
     if (!audio_ok)
         ESP_LOGW(TAG, "Q&A unavailable, identity and discovery remain enabled");
     update_init(audio_ok && venue_ok && imu_ok && power_scaling());
@@ -407,6 +409,7 @@ void app_main(void) {
 
     uint32_t now = now_ms(), last_imu = now, last_retry = now, last_diag = now;
     button_t button, minus_button, power;
+    taps_t taps = {0};
     button_init(&button, now, gpio_get_level(PIN_BUTTON) == 0);
     button_init(&minus_button, now, gpio_get_level(PIN_MINUS) == 0);
     button_init(&power, now, gpio_get_level(PIN_POWER) == 0); // still held from power-on
@@ -429,6 +432,16 @@ void app_main(void) {
         }
         int minus_action = button_feed(&minus_button, now, minus);
         if (minus_action == BUTTON_PRESS) ++minus_count;
+        bool identity = view.state == EDITH_QUESTION_IDLE;
+        bool prompt_ready = view.wireless &&
+            (view.state == EDITH_QUESTION_ARMED || view.state == EDITH_QUESTION_WEAK ||
+             view.state == EDITH_QUESTION_CANCELLED || view.state == EDITH_QUESTION_ERROR);
+        bool available = (identity || prompt_ready) && name_card.visible && lcd_ok &&
+            !minus && !minus_button.down && !power.down && !update_locked() && !radio_active() &&
+            !discovering && !introduction && meeting.state == MEET_IDLE && !edith_question_checking();
+        int tap = note_taps(&taps, &button, action, now, available, view.generation, name_card.started_ms);
+        if (tap == TAP_DOUBLE) edith_note_begin(view.generation);
+        if (tap == TAP_SINGLE && prompt_ready && !view.note) edith_question_single_tap(view.generation);
         if (action == BUTTON_LONG && !update_locked() && view.state == EDITH_QUESTION_IDLE &&
             !edith_question_checking()) radio_find(now);
         if (button_feed(&power, now, gpio_get_level(PIN_POWER) == 0) == BUTTON_LONG) power_off();
@@ -462,7 +475,7 @@ void app_main(void) {
         if (browse_intro && new_intro) wake_request(&wake, now, WAKE_BUTTON);
         bool alert;
         const session_t *next_card = agenda_view(now, show_intro && name_card.visible && !new_intro,
-                                                 action == BUTTON_PRESS && !minus, &alert);
+                                                 tap == TAP_SINGLE, &alert);
         if (alert) wake_request(&wake, now, WAKE_BUTTON);
         uint32_t elapsed = now - name_card.started_ms;
         uint32_t remaining = lcd_ok && name_card.visible && elapsed < name_card.lifetime_ms ?
@@ -483,7 +496,7 @@ void app_main(void) {
         }
         bool started = next_card && agenda_started(next_card, now);
         bool changed = next_card != session_card || started != session_started || alert ||
-            next.generation != view.generation || next.backed != view.backed ||
+            next.generation != view.generation || next.backed != view.backed || next.full != view.full ||
             discovering != radio_active() ||
             verified != peer_verified || transition || meeting.seconds != prompt.seconds ||
             introduction != new_intro ||

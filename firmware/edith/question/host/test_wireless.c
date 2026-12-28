@@ -2,6 +2,7 @@
 // a synthetic clock and microphone. The test drives the worker synchronously.
 #include "question_policy.h"
 #include "recovery.h"
+#include "wake.h"
 #include "mbedtls/sha256.h"
 #include <assert.h>
 #include <stdint.h>
@@ -76,7 +77,12 @@ static void record(void) {
     edith_question_buttons(true, false);
     ticks += 50;
     edith_question_buttons(true, false);
-    ticks += 50;
+    assert(bench.policy.state == EDITH_QUESTION_ARMED);
+    ticks += 10;
+    edith_question_buttons(false, false);
+    ticks += 40;
+    edith_question_buttons(false, false);
+    edith_question_single_tap(bench.policy.generation);
     edith_question_visible(bench.policy.generation);
     assert(bench.policy.state == EDITH_QUESTION_RECORDING);
     ticks += 3000;
@@ -110,6 +116,57 @@ static void resume(const recovery_t *r, const char *metadata) {
     assert(bench.policy.state == EDITH_QUESTION_WAITING && !bench.policy.recording_at);
 }
 
+// Sample the keys every 10 ms just as on the badge. No actual microphone or radio.
+static void test_shortcuts(void) {
+    enum { HOME, ROOM_DOUBLE, ROOM_SINGLE, ASLEEP_SINGLE, ASLEEP_DOUBLE, LIVE_NOTE };
+    for (int mode = HOME; mode <= LIVE_NOTE; ++mode) {
+        reset_badge();
+        if (mode == LIVE_NOTE) assert(ask("NOTE OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
+        else if (mode != HOME) assert(ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
+        bool twice = mode != ROOM_SINGLE && mode != ASLEEP_SINGLE;
+        bool asleep = mode == ASLEEP_SINGLE || mode == ASLEEP_DOUBLE;
+        button_t button;
+        button_init(&button, 100, false);
+        taps_t taps = {0};
+        for (unsigned ms = 0; ms <= 900; ms += 10) {
+            ticks = 100 + ms;
+            bool plus = (ms >= 50 && ms < 130) || (twice && ms >= 240 && ms < 310) ||
+                        (mode != ASLEEP_SINGLE && ms >= 800 && ms < 880);
+            edith_question_view_t v = edith_question_view();
+            edith_question_prompt(v.generation, !asleep || ms >= 100);
+            edith_question_buttons(plus, false);
+            int edge = button_feed(&button, (uint32_t)ticks, plus);
+            bool ready = v.state == EDITH_QUESTION_IDLE || v.state == EDITH_QUESTION_ARMED;
+            int tap = note_taps(&taps, &button, edge, (uint32_t)ticks, ready, v.generation, 42);
+            if (tap == TAP_DOUBLE) assert(edith_note_begin(v.generation));
+            if (tap == TAP_SINGLE) edith_question_single_tap(v.generation);
+            if (mode == HOME && ms == 200)
+                assert(!ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
+            question_policy_t *p = &bench.policy;
+            unsigned start = twice ? 270 : 530;
+            if (ms < start || mode == ASLEEP_SINGLE) {
+                assert(p->state == (mode == HOME ? EDITH_QUESTION_IDLE : EDITH_QUESTION_ARMED));
+                continue;
+            }
+            assert(bench.note == twice && bench.local == (twice && mode != LIVE_NOTE));
+            if (twice) assert(!ask("POLL"));
+            if (ms < start + 30) {
+                assert(p->state == EDITH_QUESTION_SHOW_RECORDING && !p->recording_at);
+                continue;
+            }
+            if (ms == start + 30) edith_question_visible(p->generation);
+            assert(p->state == EDITH_QUESTION_RECORDING && p->recording_until - p->recording_at == 20000);
+            assert(p->finish_requested == (ms >= 830));
+        }
+        if (mode == ASLEEP_SINGLE) continue;
+        edith_question_buttons(false, true);
+        ticks += 40;
+        edith_question_buttons(false, true);
+        assert(bench.policy.state == EDITH_QUESTION_CANCELLED && !bench.clip && !notes_count());
+    }
+    puts("Single question, double private note, wake, room isolation, immediate stop and cancel passed");
+}
+
 static void test_private_note(void) {
     reset_badge();
     assert(ask("NOTE OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
@@ -132,6 +189,8 @@ static void test_private_note(void) {
         edith_question_buttons(true, false);
         ticks += 50;
         edith_question_buttons(true, false);
+        assert(bench.policy.state != EDITH_QUESTION_SHOW_RECORDING);
+        assert(edith_note_begin(bench.policy.generation));
         assert(bench.policy.state == EDITH_QUESTION_SHOW_RECORDING);
         edith_question_visible(bench.policy.generation);
         assert(bench.policy.state == EDITH_QUESTION_RECORDING);
@@ -163,6 +222,9 @@ static void test_private_note(void) {
     assert(!ask(command + 5));
     assert(ask(command) && !strcmp(response, "SAVED") && !bench.clip);
     assert(edith_question_view().note && !recovery_pending());
+    edith_question_buttons(false, false);
+    ticks += 50;
+    edith_question_buttons(false, false);
     ticks += 3100;
     assert(ask("POLL") && !strcmp(response, "IDLE") && !edith_question_view().note);
     assert(ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
@@ -171,7 +233,7 @@ static void test_private_note(void) {
 }
 
 static void offline_capture(void) {
-    assert(edith_note_begin());
+    assert(edith_note_begin(bench.policy.generation));
     assert(edith_question_view().local && bench.policy.state == EDITH_QUESTION_SHOW_RECORDING);
     ticks += 80;
     edith_question_visible(bench.policy.generation);
@@ -198,7 +260,7 @@ static void test_offline(void) {
     }
     reset_badge();
     assert(notes_count() == NOTE_CAPACITY && !strcmp(notes_first()->id, ids[0]));
-    assert(edith_note_begin() && bench.policy.state == EDITH_QUESTION_ERROR);
+    assert(edith_note_begin(bench.policy.generation) && bench.policy.state == EDITH_QUESTION_ERROR);
     reset_badge();
     assert(!edith_question_return() && ask("POLL") && !strcmp(response, "IDLE"));
     char other[33] = "ffffffffffffffffffffffffffffffff";
@@ -235,6 +297,7 @@ static void test_offline(void) {
 
 void test_wireless(void) {
     test_offline();
+    test_shortcuts();
     test_private_note();
     network = (recovery_wifi_t){0, "test-network", "test-only-passphrase",
                                 "00001111222233334444555566667777", 11, {0}};

@@ -14,3 +14,4 @@ bool agenda_receive(const char *row, uint32_t now);
 void agenda_clear(void);
 const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake);
 bool agenda_started(const session_t *item, uint32_t now);
+bool agenda_available(uint32_t now);

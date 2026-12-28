@@ -19,6 +19,30 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Fleet | Two badges passed signed Wi-Fi updates, restart and offline Bluetooth. The first rejected a bad signature and recovered automatically from a failed trial. Earlier checks covered seven sleep cycles per badge, independent rejoin, Lease expiry and controller restart. | Physical AP outage, address changes, full-day load, battery-side current and loss of power during an update |
 | Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use and Kube32 at scale |
 
+## Batches 073–077 · One-badge rehearsal
+
+Compact 0.50.0 built with a synthetic unit identity. Host tests covered
+single and double presses, debounce, long holds, a sleeping display, a
+prompt change, clock rollover, cancellation and stopping without a second
+wait. Tests also covered interrupted agenda loading, eight saved notes,
+restarts, a missing card, a different wearer and an invalid receipt.
+The firmware [screen preview](edith-077.png) uses a synthetic guest.
+
+Four synthetic speech clips went through the badge Opus encoder, simulated
+encrypted queue sync, local Faster-Whisper and an imported test roster.
+Three matched the intended guest. The shared first name stayed unlinked.
+The test produced zero questions and zero contact exports. Text fixtures
+also exercised Malaysian names, mixed-language phrases, Chinese script
+and verbatim follow-up hints. These checks do not measure room accuracy.
+
+**Next physical trial** — use a test card, a synthetic assignment and the
+printed case. Start with the display asleep. Double-tap **+**, say a short
+reminder, tap **+** and verify **Saved / On badge**. Repeat at wireless
+**Q&A Open** and verify the room queue stays empty. Test **−** cancellation.
+Restart, reissue the same assignment and sync both saved notes. Check the
+first and last words, the private links and the public screen. Time the
+second press to the first captured syllable before relying on eyes-free use.
+
 ## Batch 072 · Private notes
 
 The compact 0.47.0 firmware compiled with rollback enabled and a synthetic

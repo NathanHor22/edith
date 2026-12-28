@@ -111,11 +111,26 @@ static void key(strip_t s, int x, bool plus) {
 }
 
 static void action(strip_t s, int cx, char button, const char *text) {
+    if (button == '2') {
+        int start = cx - (width(body, text, 0) + 52) / 2;
+        key(s, start+10, true);
+        key(s, start+34, true);
+        label(s, body, text, cx+26, 222, 0, PAPER);
+        return;
+    }
     if (button) {
         key(s, cx - (width(body, text, 0) + 8) / 2, button == '+');
         cx += 15;
     }
     label(s, body, text, cx, 222, 0, PAPER);
+}
+
+static void shortcuts(strip_t s, const char *single) {
+    if (single) {
+        action(s, 58, '+', single);
+        rect(s, 119, 205, 1, 24, RGB(104, 106, 99));
+    }
+    action(s, single ? 180 : 120, '2', "Note");
 }
 
 void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting) {
@@ -192,7 +207,7 @@ void card_introduction(uint16_t *buf, int y0, int rows, const intro_t *intro) {
     action(s, 120, '-', "Dismiss");
 }
 
-static void compact_identity(strip_t s, const name_card_t *card) {
+static void compact_identity(strip_t s, const name_card_t *card, const char *status) {
     label(s, mark, "EDITH", 120, 63, 4, INK);
     if (card && card->visible) {
         for (int row = 0; row < NAME_H; row++) {
@@ -206,7 +221,7 @@ static void compact_identity(strip_t s, const name_card_t *card) {
     } else {
         label(s, title, "Ready", 120, 116, -1, INK);
     }
-    label(s, mark, "OFFLINE", 120, 157, 1, MUTED);
+    label(s, mark, status, 120, 157, 1, MUTED);
 }
 
 static void counter(strip_t s, int seconds, bool live, bool note) {
@@ -250,9 +265,15 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
     if (recording) {
         counter(s, seconds, view.live, view.note);
     } else if (view.state == EDITH_QUESTION_IDLE && !discovery) {
-        compact_identity(s, card);
+        // The local note shortcut works with or without the venue network.
+        compact_identity(s, card, view.backed || view.full ? "WAITING" : view.shortcuts ? "READY" : "OFFLINE");
         if (view.backed) {
             label(s, body, "Question pending", 120, 222, 0, PAPER);
+            return;
+        }
+        if (view.shortcuts) {
+            if (view.full) label(s, body, "Sync notes", 120, 222, 0, PAPER);
+            else shortcuts(s, view.agenda ? "Agenda" : NULL);
             return;
         }
         label(s, body, "Hold", 59, 222, 0, PAPER);
@@ -280,17 +301,30 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
             msg = (message_t){"Unsent", "- to discard", "Retry", '+'};
         if (view.wireless && view.state == EDITH_QUESTION_WAITING)
             msg = (message_t){"Queued", view.backed ? "On card" : "RAM only", "Discard", '-'};
+        if (view.wireless && !view.note && !view.full && view.state == EDITH_QUESTION_ARMED) {
+            label(s, mark, "Q&A", 120, 63, 3, INK);
+            label(s, title, "Open", 120, 116, -1, INK);
+            label(s, body, "Mic at 5-10 cm", 120, 153, 0, MUTED);
+            shortcuts(s, "Ask");
+            return;
+        }
         if (view.note) {
             if (view.state == EDITH_QUESTION_ARMED)
-                msg = (message_t){"Note", "Name and reminder", "Record", '+'};
+                msg = (message_t){"Note", "Name and reminder", "Record", '2'};
             if (view.state == EDITH_QUESTION_WAITING)
                 msg = (message_t){"Queued", "Keep badge on", "Discard", '-'};
             if (view.state == EDITH_QUESTION_SENDING)
                 msg = (message_t){"Saving", "Mic off", "Please wait", 0};
             if (view.state == EDITH_QUESTION_SAVED)
-                msg = (message_t){"Saved", "Private note", "Done", 0};
+                msg = (message_t){"Saved", view.local ? "On badge" : "Private note", "Done", 0};
             if (view.state == EDITH_QUESTION_CANCELLED)
-                msg = (message_t){"Discarded", "Mic off", "Retry", '+'};
+                msg = (message_t){"Discarded", "Mic off", "Retry", '2'};
+            if (view.state == EDITH_QUESTION_WEAK || view.state == EDITH_QUESTION_ERROR)
+                msg.button = '2';
+            if (view.local && view.state == EDITH_QUESTION_ERROR)
+                msg = (message_t){"Not saved", view.full ? "Sync notes" : "Check card", "Mic off", 0};
+            if (view.local && view.state == EDITH_QUESTION_PREPARING)
+                msg = (message_t){"Saving", "Mic off", "Discard", '-'};
         }
         message(s, view.note ? "PRIVATE" : view.state == EDITH_QUESTION_IDLE ? "DISCOVERY" : "Q&A", msg);
     }

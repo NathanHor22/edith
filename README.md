@@ -7,7 +7,7 @@ recommendation. They should leave with a private email containing only the conta
 each person agreed to share. A separate, deliberate action lets them ask the speaker a
 question. Networking never records a conversation.
 
-**Current stage — compact firmware 0.47.0 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.50.0 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 supports [verified check-in and return](pilot/README.md#enrolled-badges), lift and button wake,
 six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. Two physical badges authenticated in both directions.
@@ -34,11 +34,18 @@ compresses audio on the badge while the wearer speaks. Only a completed
 question can be saved or uploaded. A 20-second test clip takes 51,714 bytes
 in Opus. Speech quality and latency in a crowded room still need measurement.
 
-**Private notes.** In a separate [one-badge trial](pilot/README.md#private-notes),
-the wearer records their own reminder after a conversation. Local Whisper
-and the event directory can associate the text with one guest. When a
-name is ambiguous Edith saves the words alone. Notes stay outside Q&A,
-meeting receipts and contact emails. Hardware validation is pending.
+**Private notes.** On the assigned compact badge, double-tap **+**, speak
+your own reminder and tap **+** once to finish. **−** discards it. Check
+for **Saved / On badge**. A single **+** opens the [agenda](pilot/README.md#personal-agenda)
+when loaded or starts a question at the visible wireless Q&A prompt.
+
+![Firmware preview with a synthetic guest, recording and saved confirmation](docs/edith-077.png)
+
+The [one-badge trial](pilot/README.md#private-notes) queues up to eight
+encrypted notes on microSD. After sync, local Whisper and the event directory
+can associate the words with one guest. Ambiguous notes stay unlinked, with
+no confirmation prompt. Notes stay outside Q&A, meeting receipts and contact
+emails. These controls still need a physical trial.
 
 **One badge first.** Run the [USB check and local voice trial](firmware/edith/question/README.md#one-badge-voice-check).
 The [HTTPS rehearsal](pilot/README.md#one-badge-https-rehearsal) runs the compiled

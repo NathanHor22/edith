@@ -70,6 +70,10 @@ bool agenda_started(const session_t *item, uint32_t now) {
     return (int32_t)(now - item->start) >= 0;
 }
 
+bool agenda_available(uint32_t now) {
+    return count && (int32_t)(schedule[count - 1].end - now) > 0;
+}
+
 const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake) {
     *wake = false;
     if (!free) {
