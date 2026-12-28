@@ -211,12 +211,14 @@ class Worker:
             return "controller unavailable or access refused"
 
 
-def watch(workers, duration=None):
+def watch(workers, duration=None, *, spread=0):
     # One missing badge or timed-out controller request must not stall
     # another node's heartbeat. Never queue missed intervals for catch-up.
     stop = Event()
 
-    def monitor(worker, port, key):
+    def monitor(worker, port, key, delay):
+        if delay and stop.wait(delay):
+            return
         while not stop.is_set():
             start = time.monotonic()
             print(worker.name, worker.tick(port, key), flush=True)
@@ -225,7 +227,8 @@ def watch(workers, duration=None):
     with ThreadPoolExecutor(max_workers=len(workers)) as pool:
         try:
             end = time.monotonic() + duration if duration else None
-            tasks = [pool.submit(monitor, *args) for args in workers]
+            tasks = [pool.submit(monitor, *args, spread * index / len(workers))
+                     for index, args in enumerate(workers)]
             while not stop.is_set():
                 timeout = min(0.5, end - time.monotonic()) if end else 0.5
                 if timeout <= 0:

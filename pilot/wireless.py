@@ -202,10 +202,19 @@ class WirelessWorker(k.Worker):
                 self.next_poll = time.monotonic() + .3 + secrets.randbelow(250) / 1000
             return "unverified or unavailable"
         except (ValueError, KeyError, TypeError):
+            self.quick_retries = 0
             return "unverified or unavailable"
         except httpx.HTTPError:
             self.uid = None
             return "controller unavailable or access refused"
+
+
+def startup_spread(count, duration):
+    # Keep the bench immediate. Spread a room across part of one poll period,
+    # leaving time for an initial observation on short timed runs.
+    if count < 25:
+        return 0
+    return min(count / 25, k.PERIOD - 1, duration / 2 if duration else k.PERIOD)
 
 
 def main():
@@ -272,7 +281,7 @@ def main():
                     health = worker.report(link, key)
                     print(worker.name, health.summary if health.storage else "storage unavailable")
             else:
-                k.watch(workers, args.duration)
+                k.watch(workers, args.duration, spread=startup_spread(len(workers), args.duration))
     except KeyboardInterrupt:
         return
     except (ValueError, OSError, KeyError, TypeError, sqlite3.Error, httpx.HTTPError):

@@ -286,6 +286,12 @@ An overdue badge loses live battery and storage readings. Firmware remains
 the last reported version. Charger inactive does not prove a full battery.
 Loss of all reports can also mean that the monitor or controller stopped.
 
+The continuous Wi-Fi monitor staggers its first poll for 25 or more workers
+across up to four seconds. Short timed runs use at most half their duration
+for this spread. A scheduled wake permits two quick retries on timeout.
+An invalid reply ends those retries. Only a fresh report accepted by the
+controller can restore the battery and storage readings.
+
 **Q&A ready** counts recent authenticated voice control heartbeats independently
 of Kube32. A voice credential on its own shows **Waiting**. Run the
 [room bridge](#wireless-qa) for wireless control. An open Q&A room,

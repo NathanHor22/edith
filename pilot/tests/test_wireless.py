@@ -13,6 +13,7 @@ import pytest
 
 from pilot import wireless as w
 from pilot import kube32 as k
+from pilot.fleet import badge
 from pilot.telemetry import Mirror, latest
 from edith_venue.security import mac_hex, unit_key
 
@@ -205,3 +206,65 @@ def test_udp_and_lease_lifecycle(monkeypatch, tmp_path):
             assert "unavailable" in worker.tick(LINK, KEY)
             assert latest(tmp_path, time.time())[NAME]["observed"] == report["observed"]
             assert requests == ["GET", "PATCH", "PUT"] * 2
+
+
+def test_room_startup():
+    assert w.startup_spread(2, None) == 0
+    assert w.startup_spread(25, None) == 1
+    assert w.startup_spread(100, 2) == 1
+    assert w.startup_spread(500, None) == 4
+
+
+def test_access_point_loss_and_controller_restart(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    now = 100.0
+    assignment = dict(device_id=DEVICE, assignment_id="12345678", issued_at=99,
+                      return_operation=None, credential_expires_at=600, expires=None)
+    clock = SimpleNamespace(time=lambda: now, monotonic=lambda: now, time_ns=lambda: int(now * 1e9))
+    monkeypatch.setattr(w, "time", clock)
+    leases, packets = [], set()
+
+    def radio(link, key):
+        packet = w.request(key, link.seed)
+        assert packet not in packets
+        packets.add(packet)
+        if 110 <= now < 130:
+            raise TimeoutError()
+        return w.unpack(key, link.seed, packet, respond(packet, wrong_signer=now == 130))
+
+    def controller(req):
+        if now == 135:
+            return httpx.Response(503)
+        if req.method == "PUT":
+            leases.append(now)
+        uid = "recovered" if now > 135 else "original"
+        return httpx.Response(200, json={"metadata": {"name": NAME, "uid": uid, "labels": k.labels(NAME)},
+                                         "spec": {"unschedulable": True}})
+
+    def reading():
+        return badge(assignment, latest(tmp_path, now), MASTER, now)
+
+    monkeypatch.setattr(w, "poll", radio)
+    with (httpx.Client(base_url="https://127.0.0.1", transport=httpx.MockTransport(controller)) as client,
+          closing(Mirror(tmp_path, "wifi")) as mirror):
+        worker = w.WirelessWorker(client, NAME, TOKEN, mirror=mirror)
+        worker.tick(LINK, KEY)
+        now = 110
+        assert worker.tick(LINK, KEY) == "scheduled Wi-Fi rest"
+        assert reading()["link"] == "resting" and len(packets) == 1
+        for retries in (1, 0, 0):
+            now = worker.next_check(now)
+            assert "unavailable" in worker.tick(LINK, KEY)
+            assert worker.quick_retries == retries
+        assert worker.next_check(now) == now + k.PERIOD
+        now = 130
+        assert "unavailable" in worker.tick(LINK, KEY)
+        assert reading()["link"] == "overdue" and reading()["mv"] is None
+        now = 135
+        assert "controller unavailable" in worker.tick(LINK, KEY)
+        assert reading()["link"] == "overdue" and leases == [100]
+        now = worker.next_check(now)
+        assert worker.tick(LINK, KEY).startswith("Edith")
+        assert worker.uid == "recovered" and leases == [100, now]
+        assert reading()["link"] == "resting" and reading()["mv"] == 3924
