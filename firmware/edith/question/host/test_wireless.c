@@ -21,6 +21,8 @@ static recovery_wifi_t network;
 static void fleet_snapshot(recovery_wifi_t *out) { *out = network; }
 
 typedef int SemaphoreHandle_t;
+typedef unsigned *TaskHandle_t;
+static void xTaskNotifyGive(TaskHandle_t task) { ++*task; }
 typedef int i2c_master_bus_handle_t;
 typedef int esp_err_t;
 typedef struct { size_t wav_bytes; int weak; uint64_t first_frame_ms; } edith_audio_result_t;
@@ -121,6 +123,8 @@ static void test_shortcuts(void) {
     enum { HOME, ROOM_DOUBLE, ROOM_SINGLE, ASLEEP_SINGLE, ASLEEP_DOUBLE, LIVE_NOTE };
     for (int mode = HOME; mode <= LIVE_NOTE; ++mode) {
         reset_badge();
+        unsigned notifications = 0;
+        bench.parked = &notifications;
         if (mode == LIVE_NOTE) assert(ask("NOTE OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
         else if (mode != HOME) assert(ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
         bool twice = mode != ROOM_SINGLE && mode != ASLEEP_SINGLE;
@@ -152,13 +156,18 @@ static void test_shortcuts(void) {
             if (twice) assert(!ask("POLL"));
             if (ms < start + 30) {
                 assert(p->state == EDITH_QUESTION_SHOW_RECORDING && !p->recording_at);
+                assert(!notifications);
                 continue;
             }
             if (ms == start + 30) edith_question_visible(p->generation);
+            assert(notifications == 1 && !bench.parked);
             assert(p->state == EDITH_QUESTION_RECORDING && p->recording_until - p->recording_at == 20000);
             assert(p->finish_requested == (ms >= 830));
         }
-        if (mode == ASLEEP_SINGLE) continue;
+        if (mode == ASLEEP_SINGLE) {
+            assert(!notifications);
+            continue;
+        }
         edith_question_buttons(false, true);
         ticks += 40;
         edith_question_buttons(false, true);
@@ -319,7 +328,10 @@ static void test_offline(void) {
     reset_badge();
     for (int i=0; i<NOTE_CAPACITY; ++i) {
         recovery_t next = *notes_first();
+        unsigned notifications = 0;
+        bench.parked = &notifications;
         assert(!ask("NEXT") && ask("NOTE NEXT") && !strcmp(response, "READING"));
+        assert(notifications == 1 && !bench.parked);
         if (!i) {
             missing = true;
             load_note(&next);

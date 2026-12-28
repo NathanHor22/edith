@@ -30,6 +30,7 @@ typedef enum { NONE, STREAM, PAGE, PROBE, CODEC_PROBE, PACED_PROBE } export_mode
 static struct {
     question_policy_t policy;
     SemaphoreHandle_t lock;
+    TaskHandle_t parked;
     i2c_master_bus_handle_t bus;
     FILE *usb;
     char session[SESSION_LEN + 1], id[ID_LEN + 1], hash[HASH_LEN + 1];
@@ -51,6 +52,16 @@ static struct {
     size_t cached_bytes;
     uint64_t cache_until, missing_until;
 } bench;
+
+// Called with bench.lock held. A notification sent between unlocking and
+// waiting is retained. Never notify a worker inside an I2S or SD operation.
+static void wake_worker(void)
+{
+    if (bench.parked) {
+        xTaskNotifyGive(bench.parked);
+        bench.parked = NULL;
+    }
+}
 
 static uint64_t now_ms(void)
 {
@@ -93,6 +104,7 @@ static bool retire(void)
             secure_clear(&bench.retired, sizeof bench.retired);
             return false;
         }
+        wake_worker();
     }
     bench.restore_until = bench.retry_at = 0;
     return true;
@@ -599,6 +611,7 @@ static void worker(void *arg)
     (void)arg;
     for (;;) {
         xSemaphoreTake(bench.lock, portMAX_DELAY);
+        bench.parked = NULL;
         sync_policy();
         if (bench.reading || bench.retired.bytes) {
             bool read = bench.reading && recovery_pending();
@@ -621,6 +634,12 @@ static void worker(void *arg)
             xSemaphoreGive(bench.lock);
             if (record.bytes) load_note(&record);
             secure_clear(&record, sizeof record);
+            continue;
+        }
+        if (bench.policy.state == EDITH_QUESTION_IDLE && !bench.export_requested) {
+            bench.parked = xTaskGetCurrentTaskHandle();
+            xSemaphoreGive(bench.lock);
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
             continue;
         }
         if (bench.policy.live && bench.policy.send_requested)
@@ -794,6 +813,7 @@ void edith_question_visible(uint32_t generation)
         return;
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     question_policy_visible(&bench.policy, now_ms(), generation);
+    if (bench.policy.state == EDITH_QUESTION_RECORDING) wake_worker();
     xSemaphoreGive(bench.lock);
 }
 
@@ -980,6 +1000,7 @@ size_t edith_question_remote(const char *command, uint64_t challenge_ms, uint64_
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     sync_policy();
     size_t n = remote_locked(command, challenge_ms, expires_ms, reply, capacity);
+    if (bench.reading || bench.loading_note || bench.retired.bytes) wake_worker();
     xSemaphoreGive(bench.lock);
     return n <= capacity ? n : 0;
 }
@@ -1073,6 +1094,7 @@ bool edith_question_usb_line(const char *line)
         discard_clip();
         response = "SAVED";
     }
+    if (bench.export_requested) wake_worker();
     xSemaphoreGive(bench.lock);
     if (response) {
         fprintf(bench.usb, "Q %s %s\n", response, session);

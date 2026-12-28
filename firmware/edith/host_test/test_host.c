@@ -294,6 +294,20 @@ static void test_agenda(void) {
     CHECK(!agenda_view(t+4800000,true,true,&wake));
     agenda_clear();
     CHECK(!agenda_view(t,true,true,&wake));
+
+    // A new plan replaces the next alarm even while the old one is far away.
+    CHECK(agenda_receive("aaaaaaaaaaaa 0001090000012001300|Later|Hall A", t));
+    CHECK(!agenda_view(t,true,false,&wake) && !wake);
+    CHECK(agenda_receive("bbbbbbbbbbbb 0001086710012001210|Soon|Hall B", t+10));
+    for (uint32_t ms = 10; ms < 10010; ms += 10)
+        CHECK(!agenda_view(t+ms,true,false,&wake) && !wake);
+    item = agenda_view(t+10010,true,false,&wake);
+    CHECK(wake && item && !strcmp(item->title,"Soon"));
+    CHECK(!agenda_view(t+16010,true,false,&wake) && !wake);
+    CHECK(agenda_view(t+16020,true,true,&wake) == item && wake);
+    CHECK(!agenda_view(t+310010,false,false,&wake) && !wake);
+    CHECK(agenda_view(t+310011,true,false,&wake) == item && wake);
+    agenda_clear();
 }
 
 static void test_card(void) {

@@ -11,6 +11,23 @@ pending question has a one-use recovery profile. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The identity card works
 without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 080 · Idle work and power
+
+The idle audio worker sleeps until a notification or a one-second maintenance
+timeout. After a successful recording screen draw, capture wakes it directly.
+Card reads, retirement and USB exports also wake it. The task advertises its
+wait under the same lock as the request, so a request just before sleep is
+retained. The agenda caches the next reminder deadline and still checks
+visible card expiry and deliberate taps every loop.
+
+At the test build's 100 Hz RTOS tick, the previous idle delay of two ticks
+allowed about 50 checks per second. The new timeout allows about one per
+second in the absence of requests. This estimate covers one task only.
+The main loop still polls keys every 10 ms and motion every 50 ms. The
+display timeout, Wi-Fi availability, ADC and encoder settings are unchanged.
+Compare battery-side traces for the same day on each build with
+[`fleet.power`](../../fleet/power.py) before claiming a runtime gain.
+
 ## Batch 078 · Unclear presses and early speech
 
 During wireless Q&A, a second detected contact cancels a pending room
