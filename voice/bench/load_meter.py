@@ -37,7 +37,7 @@ def summarize(samples):
 
 
 @contextmanager
-def measure(index):
+def measure(index, *, completed=None):
     if sys.platform != "win32" or index < 0:
         raise ValueError("select a physical NVIDIA GPU index on Windows")
     args = ["nvidia-smi.exe", "-i", str(index), "--query-gpu=utilization.gpu,power.draw,temperature.gpu",
@@ -76,3 +76,5 @@ def measure(index):
         print(f"{label} {mean:.2f} / {peak:.2f}")
     print(f"Peak sampled GPU temperature {max(row[5] for row in samples):g} C")
     print(f"Estimated graphics card energy over sampled interval {wh:.3f} Wh")
+    if completed:
+        print(f"Sampled graphics card energy per completed question {wh * 1000 / completed:.2f} mWh")

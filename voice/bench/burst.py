@@ -94,8 +94,21 @@ def endpoint(store, staff, screen=None):
             raise RuntimeError("HTTP server did not exit cleanly")
 
 
+def finish_schedule(first, count, spread, rush=0):
+    """Finish throughout the talk, then optionally pause before a closing rush."""
+    if count < 1 or not 0 <= rush < count or spread < 0 or (rush and not spread):
+        raise ValueError("invalid finish schedule")
+    rng = random.Random(284)
+    end = spread * (2 / 3 if rush else 1)
+    times = [first + rng.uniform(0, end) for _ in range(count - rush)]
+    times[0] = first
+    if len(times) > 1:
+        times[-1] = first + end
+    return times + [first + spread] * rush
+
+
 async def upload(url, staff, badges, clips, limit, *, at_close=False, last_second=False, launched=None,
-                 screen=None, completed=None, spread=None, private_db=None):
+                 screen=None, completed=None, spread=None, private_db=None, rush=0):
     # An admitted badge must not wait behind the other 475 permit requests
     # for a connection from a shared load-generator pool.
     async with AsyncExitStack() as stack:
@@ -123,11 +136,7 @@ async def upload(url, staff, badges, clips, limit, *, at_close=False, last_secon
             # Give the fleet time to hear the announcement and record up to 20s.
             # Start latency at scheduled finish, including client contention and retries.
             first = time.time() + 26
-            rng = random.Random(284)
-            finishes = [first + rng.uniform(0, spread) for _ in clips]
-            finishes[0] = first
-            if len(finishes) > 1:
-                finishes[-1] = first + spread
+            finishes = finish_schedule(first, len(clips), spread, rush)
             await asyncio.sleep(max(0, first - time.time()))
         launch_ms = time.time() * 1000
         if launched:
@@ -188,7 +197,7 @@ async def upload(url, staff, badges, clips, limit, *, at_close=False, last_secon
                 await asyncio.sleep(0.1)
             if private_db is not None:
                 from display import report_private
-                await report_private(pages, private_db, session["id"], receipts, launch_ms)
+                await report_private(pages, private_db, session["id"], receipts, launch_ms, finishes, rush)
             elif finishes:
                 await report_all(pages, receipts, finishes)
             else:
@@ -262,7 +271,7 @@ def drain(store, model, count, workers, cancel=None, cooling=None):
 
 
 async def simultaneous(url, staff, badges, clips, limit, start, completed, at_close, last_second, screen, spread,
-                       private_db=None):
+                       private_db=None, rush=0):
     """Keep the control connections up through both upload and inference."""
     from websockets.asyncio.client import connect
 
@@ -303,7 +312,7 @@ async def simultaneous(url, staff, badges, clips, limit, start, completed, at_cl
             print(f"Control sockets ready {len(ready)}", flush=True)
             await upload(url, staff, badges, clips, limit, at_close=at_close,
                          last_second=last_second, launched=start, screen=screen, completed=completed, spread=spread,
-                         private_db=private_db)
+                         private_db=private_db, rush=rush)
             while not completed.is_set():
                 await asyncio.sleep(0.1)
             async with asyncio.timeout(15):
@@ -326,17 +335,17 @@ def fleet(*args):
 
 
 def live_test(url, staff, badges, clips, store, model, workers, at_close, last_second, screen=None, spread=None,
-              private=False, measure_gpu=None, cooling=None):
+              private=False, measure_gpu=None, cooling=None, rush=0):
     ctx = multiprocessing.get_context("spawn")
     start, completed = ctx.Event(), ctx.Event()
     process = ctx.Process(target=fleet, args=(url, staff, badges, clips, store.lease_limit, start, completed,
-                                             at_close, last_second, screen, spread, store.path if private else None))
+                                             at_close, last_second, screen, spread, store.path if private else None, rush))
     process.start()
     try:
         if not start.wait(140 if at_close or spread is not None else 60):
             raise TimeoutError("fleet did not connect")
         from load_meter import measure
-        with measure(measure_gpu) if measure_gpu is not None else nullcontext():
+        with measure(measure_gpu, completed=len(clips)) if measure_gpu is not None else nullcontext():
             drain(store, model, len(clips), workers, cancel=lambda: not process.is_alive(), cooling=cooling)
     finally:
         completed.set()
@@ -352,6 +361,7 @@ def main():
     add_cooling_argument(parser)
     parser.add_argument("--count", type=int, default=500)
     parser.add_argument("--online", type=int, help="total connected badges, including silent listeners")
+    parser.add_argument("--closing-rush", type=int, default=0, help="finish the last N private questions together")
     parser.add_argument("--measure-gpu", type=int, metavar="INDEX",
                         help="measure system CPU and physical NVIDIA card load during a Windows burst")
     parser.add_argument("--wav", action="store_true", help="send the original PCM WAV as the badge does")
@@ -371,8 +381,10 @@ def main():
         parser.error("measure and cool the same physical GPU")
     if args.measure_gpu is not None and (not args.simultaneous or args.measure_gpu < 0):
         parser.error("--measure-gpu needs --simultaneous and a nonnegative nvidia-smi index")
-    if args.spread is not None and (not args.dashboard or not 0 <= args.spread <= 480):
-        parser.error("--spread needs --dashboard and a duration between 0 and 480 seconds")
+    if args.spread is not None and (not (args.dashboard or args.private) or not 0 <= args.spread <= 480):
+        parser.error("--spread needs a dashboard and a duration between 0 and 480 seconds")
+    if args.closing_rush and not (args.private and args.spread and 0 < args.closing_rush < args.count):
+        parser.error("--closing-rush requires --private, positive --spread and at least one earlier question")
     if args.online is not None and (not args.simultaneous or not args.count <= args.online <= 500):
         parser.error("--online needs --simultaneous and at least as many badges as questions, up to 500")
     if (args.at_close or args.last_second) and not args.simultaneous:
@@ -396,6 +408,14 @@ def main():
             raise RuntimeError("check synthetic speech and local model")
         path = Path(directory) / "burst.db"
         with closing(VoiceStore(path)) as store:
+            if args.private and args.spread is not None:
+                # Only in this disposable synthetic journal. Without labels identical
+                # drafts can be rendered out of order and assigned the wrong wait.
+                with store.transaction(write=True) as db:
+                    db.execute("""CREATE TRIGGER tag_synthetic AFTER UPDATE OF state ON questions
+                                  WHEN NEW.state='review' AND length(trim(NEW.transcript))>0
+                                  BEGIN UPDATE questions SET transcript='['||NEW.device||'] '||NEW.transcript
+                                  WHERE rowid=NEW.rowid; END""")
             for i, token in enumerate(badges):
                 store.register_device("pilot", f"badge-{i}", token, time.time() + 600 + (args.spread or 0))
             with endpoint(store, staff, screen) as url:
@@ -403,7 +423,8 @@ def main():
                     with closing(VoiceStore(path)) as worker:
                         live_test(url, staff, badges, clips, worker, model, args.workers,
                                   args.at_close or args.last_second, args.last_second, screen, args.spread,
-                                  private=args.private, measure_gpu=args.measure_gpu, cooling=cooling)
+                                  private=args.private, measure_gpu=args.measure_gpu, cooling=cooling,
+                                  rush=args.closing_rush)
                     return
                 asyncio.run(upload(url, staff, badges, clips, store.lease_limit))
         # Deliberately restart the service before draining the persisted backlog.

@@ -312,3 +312,22 @@ previous edit counts on synthetic speech (23/126 and 25/179). They missed
 the same six of 20 required phrases. The exact-silence shortcut was tested
 separately on PCM and Opus, including a check that one nonzero sample
 still reaches speech detection.
+
+## Private arrivals during the talk
+
+Batch 052 times each question from the wearer's scheduled finish to the
+completed draft in the private speaker browser. Add `--online 100 --spread
+30 --closing-rush 8` to the 24-question private trial above and use
+`--gpu-cooling 0 72 65` for this rehearsal. This models 16 finishes over
+20 seconds, a ten-second quiet period, then eight finishes together. The
+rush ends the simulated arrivals while the room is still accepting questions.
+Keep the separate 500-at-once capacity check.
+
+In the disposable test journal only, tag completed drafts by synthetic
+badge so out-of-order completion and identical wording stay measurable.
+No auto-approval or attendee identifier is added to the live service.
+The trial saw a median wait of 1.522 s and a longest wait of 3.551 s.
+All 24 drafts matched their receipts, the projector stayed clear and all
+100 simulated clients were online. Peak sampled GPU temperature was 72°C.
+The card used about 25.64 mWh per question including idle gaps. This
+measures local simulations, excluding recording and real Wi-Fi airtime.

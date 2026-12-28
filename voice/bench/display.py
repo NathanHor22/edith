@@ -85,9 +85,9 @@ async def report_all(pages, receipts, finishes):
 
 # With simultaneous finishes, each new row shares the same start time.
 # Count arrivals without adding identifiers to the speaker's feed. No clicks.
-OBSERVE_PRIVATE = """
+OBSERVE_PRIVATE = r"""
 role => {
-    const state = window.measure = {times: [], complete: [], leaked: false};
+    const state = window.measure = {times: [], complete: [], seen: {}, leaked: false};
     const el = id => document.getElementById(id);
     const check = records => {
         if (role === "stage") {
@@ -103,6 +103,10 @@ role => {
         if (role === "speaker") {
             const complete = count - el("groups").querySelectorAll(".preview").length;
             while (state.complete.length < complete) state.complete.push(now);
+            for (const span of el("groups").querySelectorAll(".question:not(.preview) span")) {
+                const match = span.textContent.match(/^\[badge-([0-9]+)\] /);
+                if (match) state.seen[match[1]] ??= now;
+            }
         }
     };
     new MutationObserver(check).observe(el("display"), {childList:true, subtree:true});
@@ -129,7 +133,16 @@ def check_private(rows, sid, receipts, feed, editors):
         raise RuntimeError("Moderator queue differs from the journal")
 
 
-async def report_private(pages, path, sid, receipts, start):
+def private_waits(finishes, seen):
+    if set(seen) != {str(i) for i in range(len(finishes))}:
+        raise RuntimeError("missing or unexpected private draft")
+    waits = [seen[str(i)] / 1000 - finish for i, finish in enumerate(finishes)]
+    if not waits or min(waits) < -0.002:
+        raise RuntimeError("inconsistent private timing")
+    return waits
+
+
+async def report_private(pages, path, sid, receipts, start, finishes=(), rush=0):
     moderator, stage, speaker = pages
     count = len(receipts)
     await moderator.wait_for_function("n => measure.times.length >= n", arg=count, timeout=15000)
@@ -153,6 +166,15 @@ async def report_private(pages, path, sid, receipts, start):
                              FROM questions WHERE session=? ORDER BY received,device,id""", (sid,)).fetchall()
     check_private(rows, sid, receipts, feed, editors)
     print(f"Verified {count} private drafts, {len(editors)} editors, projector clear.", flush=True)
+    if finishes:
+        waits = private_waits(finishes, await speaker.evaluate("measure.seen"))
+        for name, values in [("All", waits), ("Earlier", waits[:-rush]), ("Closing", waits[-rush:] if rush else [])]:
+            if values:
+                ordered = sorted(values)
+                print(f"{name} {len(values)} from finish to speaker, median {ordered[math.ceil(len(values)*.5)-1]:.3f}s, "
+                      f"p95 {ordered[math.ceil(len(values)*.95)-1]:.3f}s, longest {ordered[-1]:.3f}s, "
+                      f"under 60s {sum(d < 60 for d in values)}/{len(values)}", flush=True)
+        return
     for name, stamps in [("Receipt", [r["received"] * 1000 for r in receipts]),
                          ("First visible", await speaker.evaluate("measure.times")),
                          ("Speaker", await speaker.evaluate("measure.complete")),
