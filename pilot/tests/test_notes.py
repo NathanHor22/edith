@@ -267,3 +267,44 @@ def test_never_ack_bad_or_unowned_notes(notebook, case):
         asyncio.run(notes.listen(book, radio, reader, 60))
     assert not radio.acks
     assert not book.conn.execute("SELECT * FROM notebook.notes").fetchall()
+
+
+def test_offline_sync_survives_interruption_without_repeating_whisper(notebook):
+    book, _, _ = notebook
+    radio = Badge(book)
+    queue = ["a" * 32, "b" * 32]
+    reads = []
+
+    async def request(command, size=None):
+        if command == "NOTE NEXT":
+            return (f"NOTE {queue[0]} {radio.digest} {len(radio.audio)}".encode() if queue else b"EMPTY")
+        if command.startswith("NOTE FETCH "):
+            assert command == "NOTE FETCH " + queue[0] and size == len(radio.audio)
+            reads.append(queue[0])
+            return radio.audio
+        assert command == f"NOTE COMMIT {queue[0]} {radio.digest}"
+        assert book.received(queue[0], radio.digest)
+        radio.acks += 1
+        if radio.acks == 1:
+            raise OSError("interrupted before commit")
+        queue.pop(0)
+        return b"SAVED"
+
+    radio.request = request
+    asyncio.run(notes.sync(book, radio, lambda _: "I met Daniel from Beacon"))
+    assert reads == ["a" * 32, "b" * 32] and radio.acks == 3
+    assert len(book.preview()) == 2 and not queue
+
+
+def test_unreadable_card_never_consumes_note(notebook):
+    book, _, _ = notebook
+    radio = Badge(book)
+
+    async def missing(command):
+        assert command == "NOTE NEXT"
+        return b"MISSING"
+
+    radio.request = missing
+    with pytest.raises(ValueError, match="original card"):
+        asyncio.run(notes.sync(book, radio, None))
+    assert not book.preview()

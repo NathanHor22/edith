@@ -103,6 +103,24 @@ recognised day expression. They never infer a calendar date, send a
 message or create a task. The original text stays available even when
 there is no match. These hints are generated locally at preview time.
 
+### Offline note queue
+
+Batch 075 adds a separate badge queue for up to eight private clips. The
+older `capture` trial above continues to use temporary memory. To collect
+the offline queue from the same active badge on the venue Wi-Fi, run
+
+```powershell
+uv --project pilot run --locked --extra trial python -m pilot.notes @badge sync --watch --state STATE --model LOCAL_FOLDER --device cuda
+```
+
+Omit `--watch` for a single drain. The collector never arms a microphone.
+It checks the assignment, length, hash and media before transcription. A
+repeated clip with the same digest only needs a receipt. A different
+owner, mismatched hash, unavailable card or empty transcript stops the
+handoff. Keep the original badge and card together. Resolve queued notes
+before the assignment expires and before requesting return. After a reboot,
+reissue the same assignment and renew the Wi-Fi profile before syncing.
+
 ## Wireless Q&A
 
 Update the pilot first. Its base install includes the Opus decoder, and

@@ -170,7 +170,71 @@ static void test_private_note(void) {
     puts("Private note prompt, cancel, retry, isolated transfer and receipt passed");
 }
 
+static void offline_capture(void) {
+    assert(edith_note_begin());
+    assert(edith_question_view().local && bench.policy.state == EDITH_QUESTION_SHOW_RECORDING);
+    ticks += 80;
+    edith_question_visible(bench.policy.generation);
+    ticks += 1000;
+    capture(bench.policy.generation);
+}
+
+static void test_offline(void) {
+    reset_badge();
+    missing = true;
+    offline_capture();
+    assert(!notes_count() && bench.policy.state == EDITH_QUESTION_ERROR);
+    missing = false;
+    char ids[NOTE_CAPACITY][33];
+    for (int i=0; i<NOTE_CAPACITY; ++i) {
+        reset_badge();
+        assert(notes_count() == (unsigned)i);
+        unsigned before = notes_count();
+        offline_capture();
+        assert(notes_count() == before + 1 && bench.policy.state == EDITH_QUESTION_SAVED);
+        assert(!bench.clip && !recovery_pending());
+        if (!i) strcpy(ids[0], notes_first()->id);
+        assert(!ask("POLL") && !ask("NOTE POLL"));
+    }
+    reset_badge();
+    assert(notes_count() == NOTE_CAPACITY && !strcmp(notes_first()->id, ids[0]));
+    assert(edith_note_begin() && bench.policy.state == EDITH_QUESTION_ERROR);
+    reset_badge();
+    assert(!edith_question_return() && ask("POLL") && !strcmp(response, "IDLE"));
+    char other[33] = "ffffffffffffffffffffffffffffffff";
+    assert(!boot(other));
+    reset_badge();
+    for (int i=0; i<NOTE_CAPACITY; ++i) {
+        recovery_t next = *notes_first();
+        assert(!ask("NEXT") && ask("NOTE NEXT") && !strcmp(response, "READING"));
+        if (!i) {
+            missing = true;
+            load_note(&next);
+            missing = false;
+            assert(ask("NOTE NEXT") && !strcmp(response, "MISSING"));
+            ticks += 3100;
+            assert(ask("NOTE NEXT") && !strcmp(response, "READING"));
+        }
+        load_note(&next);
+        assert(ask("NOTE NEXT") && !strncmp(response, "NOTE ", 5));
+        sprintf(command, "NOTE FETCH %s", next.id);
+        assert(!ask(command+5) && ask(command)==50128 && !memcmp(response, "RIFF", 4));
+        assert(ask(command)==50128);
+        sprintf(command, "NOTE COMMIT %s %064d", next.id, 0);
+        assert(!ask(command));
+        sprintf(command, "NOTE COMMIT %s %s", next.id, next.hash);
+        assert(!ask(command+5) && ask(command) && !strcmp(response, "SAVED"));
+        assert(!ask(command));
+        recovery_remove(&bench.retired);
+        reset_badge();
+        assert(notes_count() == NOTE_CAPACITY-i-1);
+    }
+    assert(ask("NOTE NEXT") && !strcmp(response, "EMPTY") && edith_question_return());
+    puts("Offline notes: full queue, owner binding, restart, missing card, isolated drain passed");
+}
+
 void test_wireless(void) {
+    test_offline();
     test_private_note();
     network = (recovery_wifi_t){0, "test-network", "test-only-passphrase",
                                 "00001111222233334444555566667777", 11, {0}};

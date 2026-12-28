@@ -39,6 +39,18 @@ static uint32_t sequence;
 static atomic_bool healthy;
 static const char purpose[] = "edith-question-marker-v1";
 
+typedef struct {
+    recovery_t clip;
+    uint32_t order, slot;
+} note_t;
+typedef struct {
+    uint8_t iv[12], tag[16], data[sizeof(note_t)];
+} note_marker_t;
+static note_t notes[NOTE_CAPACITY];
+static atomic_uint count;
+static uint8_t note_key[32];
+static const char note_purpose[] = "edith-private-note-marker-v1";
+
 static bool seal_audio(bool encrypt, const uint8_t key[32], const uint8_t iv[12],
                   uint8_t tag[16], const uint8_t *in, uint8_t *out, size_t n) {
     mbedtls_gcm_context ctx;
@@ -81,16 +93,46 @@ static bool load(bool boot) {
            (n != sizeof marker || valid_wifi(&current.wifi));
 }
 
+static void slot_name(char name[12], unsigned slot) {
+    snprintf(name, 12, "note%u", slot);
+}
+
+static bool load_notes(char owner[33]) {
+    unsigned found = 0;
+    for (unsigned i = 0; i < NOTE_CAPACITY; ++i) {
+        char name[12];
+        slot_name(name, i);
+        note_marker_t m;
+        size_t n = sizeof m;
+        esp_err_t rc = nvs_get_blob(handle, name, &m, &n);
+        if (rc == ESP_ERR_NVS_NOT_FOUND) continue;
+        note_t *entry = &notes[i];
+        if (rc != ESP_OK || n != sizeof m ||
+            !seal_audio(false, note_key, m.iv, m.tag, m.data, (uint8_t *)entry, sizeof *entry) ||
+            entry->slot != i || !entry->order || !valid(&entry->clip) ||
+            (owner[0] && strcmp(owner, entry->clip.owner))) return false;
+        memcpy(owner, entry->clip.owner, 33);
+        ++found;
+    }
+    count = found;
+    return true;
+}
+
 bool recovery_open(char owner[33], const uint8_t secret[32], const uint8_t seed[16]) {
     const mbedtls_md_info_t *md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     atomic_store(&healthy, false);
     claimable = false;
+    count = 0;
+    mbedtls_platform_zeroize(notes, sizeof notes);
     mbedtls_platform_zeroize(&current, sizeof current);
     memcpy(prefix, seed, sizeof prefix);
     sequence = 0;
     if (!md || mbedtls_md_hmac(md, secret, 32, (const uint8_t *)purpose, sizeof purpose - 1,
                               wrapping_key) ||
-        nvs_open("edith44", NVS_READWRITE, &handle) != ESP_OK || !load(true)) return false;
+        mbedtls_md_hmac(md, secret, 32, (const uint8_t *)note_purpose,
+                        sizeof note_purpose - 1, note_key) ||
+        nvs_open("edith44", NVS_READWRITE, &handle) != ESP_OK || !load(true) ||
+        !load_notes(owner)) return false;
     if (current.question.bytes) {
         if (owner[0] && strcmp(owner, current.question.owner)) return false;
         memcpy(owner, current.question.owner, sizeof current.question.owner);
@@ -101,6 +143,68 @@ bool recovery_open(char owner[33], const uint8_t secret[32], const uint8_t seed[
 }
 
 bool recovery_healthy(void) { return healthy; }
+unsigned notes_count(void) { return count; }
+
+static note_t *oldest(void) {
+    note_t *first = NULL;
+    for (unsigned i = 0; i < NOTE_CAPACITY; ++i)
+        if (notes[i].order && (!first || notes[i].order < first->order)) first = &notes[i];
+    return first;
+}
+
+const recovery_t *notes_first(void) {
+    note_t *first = healthy ? oldest() : NULL;
+    return first ? &first->clip : NULL;
+}
+
+bool notes_commit(const recovery_t *r) {
+    if (!healthy || !valid(r) || count >= NOTE_CAPACITY ||
+        (current.question.bytes && strcmp(current.question.owner, r->owner))) return false;
+    unsigned slot = NOTE_CAPACITY;
+    uint32_t last = 0;
+    for (unsigned i = 0; i < NOTE_CAPACITY; ++i) {
+        if (!notes[i].order) { slot = i; continue; }
+        if (strcmp(notes[i].clip.owner, r->owner) || !strcmp(notes[i].clip.id, r->id)) return false;
+        if (notes[i].order > last) last = notes[i].order;
+    }
+    if (slot >= NOTE_CAPACITY || last == UINT32_MAX) return false;
+    char name[12];
+    slot_name(name, slot);
+    note_t next = {*r, last + 1, slot};
+    note_marker_t m, check;
+    size_t n = sizeof check;
+    healthy = false;
+    if (!++sequence) return false;
+    memcpy(m.iv, prefix, sizeof prefix);
+    memcpy(m.iv + sizeof prefix, &sequence, sizeof sequence);
+    bool ok = seal_audio(true, note_key, m.iv, m.tag, (const uint8_t *)&next, m.data, sizeof next) &&
+              nvs_set_blob(handle, name, &m, sizeof m) == ESP_OK && nvs_commit(handle) == ESP_OK &&
+              nvs_get_blob(handle, name, &check, &n) == ESP_OK && n == sizeof m &&
+              !memcmp(&m, &check, sizeof m);
+    if (ok) {
+        notes[slot] = next;
+        ++count;
+        healthy = true;
+    }
+    mbedtls_platform_zeroize(&next, sizeof next);
+    return ok;
+}
+
+bool notes_ack(const char *owner, const char *id, const char *hash) {
+    note_t *first = oldest();
+    if (!healthy || !first || strcmp(first->clip.owner, owner) ||
+        strcmp(first->clip.id, id) || strcmp(first->clip.hash, hash)) return false;
+    char name[12];
+    slot_name(name, first->slot);
+    healthy = false;
+    size_t n = 0;
+    if (nvs_erase_key(handle, name) != ESP_OK || nvs_commit(handle) != ESP_OK ||
+        nvs_get_blob(handle, name, NULL, &n) != ESP_ERR_NVS_NOT_FOUND) return false;
+    mbedtls_platform_zeroize(first, sizeof *first);
+    --count;
+    healthy = true;
+    return true;
+}
 const recovery_t *recovery_pending(void) {
     return healthy && current.question.bytes ? &current.question : NULL;
 }

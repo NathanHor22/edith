@@ -136,7 +136,7 @@ void assignment_health(const char *challenge, uint32_t now) {
 
 bool assignment_has_records(void) {
     return !ready || !outbox_healthy() || outbox_count() != 0 ||
-           !recovery_healthy() || recovery_pending();
+           !recovery_healthy() || recovery_pending() || notes_count();
 }
 
 static void close_challenge(name_card_t *card) {
@@ -301,6 +301,7 @@ static bool receipt_id(const approval_t *row, char id[33]) {
 }
 
 static bool read_row(const char *args) {
+    if (notes_count()) return false; // reconcile private notes before preparing a return
     // Only a fresh grant for this assignment, event and index can export a row.
     size_t n = strspn(args, "abcdefghijklmnopqrstuvwxyz0123456789-");
     if (n < 3 || n > 64 || args[n] != ' ' || strlen(args + n + 1) != 67 ||

@@ -56,6 +56,22 @@ bool question_policy_live(question_policy_t *policy, uint64_t now)
     return true;
 }
 
+void question_policy_note_done(question_policy_t *policy, uint64_t now, edith_question_state_t state)
+{
+    policy->armed_until = policy->control_until = now + 2200;
+    set_state(policy, state);
+}
+
+void question_policy_note(question_policy_t *policy, uint64_t now, bool full)
+{
+    if (policy->state != EDITH_QUESTION_IDLE) return;
+    policy->wireless = policy->live = true; // isolate from USB, reuse the Opus encoder
+    policy->armed_at = now;
+    policy->armed_until = policy->control_until = policy->upload_until = now + 30000;
+    if (full) question_policy_note_done(policy, now, EDITH_QUESTION_ERROR);
+    else set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
+}
+
 // The caller checks the session and assignment. Repeated offers can renew
 // connectivity but never extend a window or interrupt a capture.
 bool question_policy_open(question_policy_t *policy, uint64_t now, uint64_t deadline, uint64_t finish)

@@ -32,6 +32,54 @@ def select_badge(book, folder, master):
     raise ValueError("No active Wi-Fi profile for this badge")
 
 
+async def read_clip(radio, reader, command, size, digest):
+    audio = await radio.request(command, size)
+    if len(audio) != size or hashlib.sha256(audio).hexdigest() != digest:
+        raise ValueError("Bad transfer")
+    if audio.startswith(b"OggS"):
+        validate_opus(audio)
+    else:
+        validate_wav(audio)
+    return reader(audio)
+
+
+async def sync(book, radio, reader, watch=False, report=print):
+    """Drain saved notes over the enrolled link. Never offer a recording window."""
+    if book.assignment != radio.assignment:
+        raise ValueError("Wrong badge")
+    retries = 0
+    while True:
+        book.active()
+        try:
+            reply = await radio.request("NOTE NEXT")
+            if reply == b"EMPTY":
+                if not watch:
+                    return
+                await asyncio.sleep(4)
+            elif reply == b"READING":
+                await asyncio.sleep(.25)
+            elif reply == b"MISSING":
+                raise ValueError("Check original card")
+            else:
+                match = re.fullmatch(rb"NOTE ([a-f0-9]{32}) ([a-f0-9]{64}) ([0-9]{2,6})", reply)
+                if not match or not 46 <= int(match[3]) <= questions.MAX_WAV:
+                    raise ValueError("Invalid note metadata")
+                clip, digest = match[1].decode(), match[2].decode()
+                if not book.received(clip, digest):
+                    text = await read_clip(radio, reader, "NOTE FETCH " + clip, int(match[3]), digest)
+                    book.save(clip, digest, text)
+                book.active()
+                if await radio.request(f"NOTE COMMIT {clip} {digest}") != b"SAVED":
+                    raise ValueError("Unconfirmed handoff")
+                report("Private note synced.")
+            retries = 0
+        except (OSError, asyncio.IncompleteReadError):
+            retries += 1
+            if not watch and retries >= 4:
+                raise
+            await asyncio.sleep(min(retries, 5))
+
+
 async def collect(book, radio, reader, sid, match):
     session, clip, digest, size, _ = match.groups()
     if (radio.assignment != book.assignment or session != sid
@@ -39,14 +87,7 @@ async def collect(book, radio, reader, sid, match):
         raise ValueError("Wrong clip")
     book.active()
     if not book.received(clip, digest):
-        audio = await radio.request(f"NOTE GET {sid} {clip}", int(size))
-        if len(audio) != int(size) or hashlib.sha256(audio).hexdigest() != digest:
-            raise ValueError("Bad transfer")
-        if audio.startswith(b"OggS"):
-            validate_opus(audio)
-        else:
-            validate_wav(audio)
-        text = reader(audio)
+        text = await read_clip(radio, reader, f"NOTE GET {sid} {clip}", int(size), digest)
         if not text.strip():
             if await radio.request(f"NOTE EMPTY {sid} {clip} {digest}") != b"UNHEARD":
                 raise ValueError("Unconfirmed empty reading")
@@ -114,10 +155,13 @@ def main():
     parser.add_argument("--assignment", required=True)
     actions = parser.add_subparsers(dest="command", required=True)
     capture = actions.add_parser("capture", help="Offer private notes on the selected badge")
-    capture.add_argument("--state", type=Path, required=True)
-    capture.add_argument("--model", type=Path, required=True)
-    capture.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
-    capture.add_argument("--seconds", type=int, default=300)
+    drain = actions.add_parser("sync", help="Collect encrypted offline notes without arming the mic")
+    for command in (capture, drain):
+        command.add_argument("--state", type=Path, required=True)
+        command.add_argument("--model", type=Path, required=True)
+        command.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    drain.add_argument("--watch", action="store_true", help="Stay ready for the next note")
+    capture.add_argument("--seconds", type=int, choices=range(10, 3601), metavar="SECONDS", default=300)
     capture.add_argument("--once", action="store_true", help="Exit after the first saved note")
     actions.add_parser("show", help="Display this active assignment's notes on a private terminal")
     actions.add_parser("clear", help="Delete only this assignment's local notes")
@@ -142,10 +186,13 @@ def main():
                 print("Assignment notes cleared.")
             else:
                 folder = args.state.resolve(strict=True)
-                if folder.is_relative_to(repo) or not 10 <= args.seconds <= 3600:
+                if folder.is_relative_to(repo):
                     raise ValueError("Check private profile folder and duration")
                 radio = select_badge(book, folder, master)
                 reader = LocalWhisper(args.model, device=args.device)
+                if args.command == "sync":
+                    asyncio.run(sync(book, radio, reader, args.watch))
+                    return
                 if not asyncio.run(listen(book, radio, reader, args.seconds,
                                           lambda status: print(status, flush=True), repeat=not args.once)):
                     parser.exit(1, "No new receipt confirmed. Check the private preview before retrying.\n")

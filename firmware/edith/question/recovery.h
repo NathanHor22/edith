@@ -29,6 +29,14 @@ bool recovery_commit(const recovery_t *record, const recovery_wifi_t *wifi);
 bool recovery_claim_wifi(recovery_wifi_t *out);
 bool recovery_forget(void);
 
+// Separate authenticated NVS entries reference encrypted SD files. Mutations
+// are serialised by the capture lock. No network credentials are retained.
+enum { NOTE_CAPACITY = 8 };
+unsigned notes_count(void);
+const recovery_t *notes_first(void);
+bool notes_commit(const recovery_t *record);
+bool notes_ack(const char *owner, const char *id, const char *hash);
+
 // Blocking card operations. Call on the question worker without the UI lock.
 // Commit a staged write only if the same capture is still eligible.
 bool recovery_stage(recovery_t *record, const uint8_t *audio);

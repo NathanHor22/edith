@@ -11,6 +11,16 @@ pending question has a one-use recovery profile. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The identity card works
 without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 075 · Local note storage
+
+An enrolled badge has eight offline slots. A verified encrypted card file
+and a separate authenticated NVS reference are both required for local
+success. Recovery binds the original owner across reboot. The desk cannot
+return a badge with pending notes. [Private sync](../../pilot/README.md#offline-note-queue)
+fetches the oldest note, commits the transcript and acknowledges the exact
+clip before retiring the key. Card cleanup is best effort. NVS failures
+block reuse until recovery. Hardware card and power-cut trials are pending.
+
 ## Batch 072 · Private notes
 
 On an enrolled compact badge the [private pilot](../../pilot/README.md#private-notes)

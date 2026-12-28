@@ -45,7 +45,11 @@ static struct {
     bool exporting, exported, capturing;
     char checking[SESSION_LEN + 1];
     char delivered[SESSION_LEN + 1];
-    bool note, delivered_note;
+    bool note, delivered_note, local;
+    bool loading_note;
+    uint8_t *cached_note;
+    size_t cached_bytes;
+    uint64_t cache_until, missing_until;
 } bench;
 
 static uint64_t now_ms(void)
@@ -97,6 +101,10 @@ static bool retire(void)
 static void sync_policy(void)
 {
     uint64_t now = now_ms();
+    if (bench.cached_note && now >= bench.cache_until) {
+        erase_clip(bench.cached_note, bench.cached_bytes);
+        bench.cached_note = NULL;
+    }
     bool cancelled = bench.policy.state == EDITH_QUESTION_CANCELLED;
     question_policy_tick(&bench.policy, now);
     if (!bench.clip && bench.restore_until && now >= bench.restore_until && retire())
@@ -109,7 +117,7 @@ static void sync_policy(void)
         discard_clip();
     }
     if (bench.policy.state == EDITH_QUESTION_IDLE) {
-        bench.note = false;
+        bench.note = bench.local = false;
         if (bench.reconnect.seed[0]) secure_clear(&bench.reconnect, sizeof bench.reconnect);
         bench.session[0] = 0;
         bench.id[0] = 0;
@@ -286,7 +294,7 @@ static void capture(uint32_t generation)
         if (expected == EDITH_QUESTION_PREPARING) {
             xSemaphoreTake(bench.lock, portMAX_DELAY);
             sync_policy();
-            bool note = bench.note;
+            bool write_card = !bench.note || bench.local;
             const char *owner = assignment_voice();
             if (owner && bench.policy.state == expected && bench.policy.generation == generation) {
                 strcpy(staged.owner, owner);
@@ -296,9 +304,7 @@ static void capture(uint32_t generation)
             }
             xSemaphoreGive(bench.lock);
             staging = now_ms();
-            // The recovery slot can be read by the room relay after restart.
-            // A personal note stays in RAM until the private relay acknowledges it.
-            if (staged.bytes && !note) written = recovery_stage(&staged, clip);
+            if (staged.bytes && write_card) written = recovery_stage(&staged, clip);
         }
     }
     uint64_t staged_at = now_ms();
@@ -308,6 +314,17 @@ static void capture(uint32_t generation)
     // A minus press or deadline during encoding or card I/O wins. The
     // uncommitted file cannot be discovered by a subsequent boot.
     bool eligible = bench.policy.state == expected && bench.policy.generation == generation;
+    if (eligible && bench.local) {
+        bool saved = written && notes_commit(&staged);
+        question_policy_note_done(&bench.policy, now_ms(), saved ? EDITH_QUESTION_SAVED :
+            err == ESP_OK && result.weak ? EDITH_QUESTION_WEAK : EDITH_QUESTION_ERROR);
+        xSemaphoreGive(bench.lock);
+        // An uncertain NVS write may already reference this file. Reconcile on boot.
+        if (written && !saved && recovery_healthy()) recovery_remove(&staged);
+        secure_clear(&staged, sizeof staged);
+        erase_clip(clip, capacity);
+        return;
+    }
     if (written && eligible) {
         uint64_t now = now_ms();
         if (now >= bench.policy.upload_until) {
@@ -554,6 +571,22 @@ static void restore(const recovery_t *record)
     erase_clip(audio, record->bytes);
 }
 
+static void load_note(const recovery_t *record)
+{
+    uint8_t *audio = recovery_read(record);
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    const recovery_t *head = notes_first();
+    if (head && !strcmp(head->id, record->id) && audio) {
+        bench.cached_note = audio;
+        bench.cached_bytes = record->bytes;
+        bench.cache_until = now_ms() + 30000;
+        audio = NULL;
+    } else bench.missing_until = now_ms() + 3000;
+    bench.loading_note = false;
+    xSemaphoreGive(bench.lock);
+    erase_clip(audio, record->bytes);
+}
+
 #ifdef ESP_PLATFORM
 static void worker(void *arg)
 {
@@ -571,6 +604,16 @@ static void worker(void *arg)
             xSemaphoreGive(bench.lock);
             if (read) restore(&record);
             else if (record.bytes) recovery_remove(&record);
+            secure_clear(&record, sizeof record);
+            continue;
+        }
+        if (bench.loading_note && bench.policy.state == EDITH_QUESTION_IDLE) {
+            const recovery_t *head = notes_first();
+            recovery_t record = {0};
+            if (head) record = *head;
+            else bench.loading_note = false;
+            xSemaphoreGive(bench.lock);
+            if (record.bytes) load_note(&record);
             secure_clear(&record, sizeof record);
             continue;
         }
@@ -645,6 +688,7 @@ void edith_question_suspend_recovery(void)
 
 bool edith_question_return(void)
 {
+    if (notes_count()) return false;
     if (!bench.lock) return recovery_forget();
     xSemaphoreTake(bench.lock, portMAX_DELAY);
     bool ok = bench.policy.state == EDITH_QUESTION_IDLE && !bench.capturing &&
@@ -675,12 +719,34 @@ esp_err_t edith_question_init(i2c_master_bus_handle_t bus, FILE *usb_out)
 
 #endif
 
+bool edith_note_begin(void)
+{
+    if (!bench.lock) return false;
+    xSemaphoreTake(bench.lock, portMAX_DELAY);
+    sync_policy();
+    bool ok = assignment_voice() && recovery_healthy() && !recovery_pending() &&
+        bench.policy.state == EDITH_QUESTION_IDLE && !bench.capturing && !bench.reading &&
+        !bench.exporting && !bench.export_requested && !bench.checking[0];
+    if (ok) {
+        uint8_t nonce[12];
+        esp_fill_random(nonce, sizeof nonce);
+        hex_encode(nonce, sizeof nonce, bench.session);
+        bench.note = bench.local = true;
+        question_policy_note(&bench.policy, now_ms(), notes_count() >= NOTE_CAPACITY);
+    }
+    xSemaphoreGive(bench.lock);
+    return ok;
+}
+
 void edith_question_buttons(bool plus_down, bool minus_down)
 {
     if (!bench.lock)
         return;
     xSemaphoreTake(bench.lock, portMAX_DELAY);
+    edith_question_state_t before = bench.policy.state;
     question_policy_buttons(&bench.policy, now_ms(), plus_down, minus_down);
+    if (bench.local && before != EDITH_QUESTION_CANCELLED && bench.policy.state == EDITH_QUESTION_CANCELLED)
+        question_policy_note_done(&bench.policy, now_ms(), EDITH_QUESTION_CANCELLED);
     sync_policy();
     xSemaphoreGive(bench.lock);
 }
@@ -694,6 +760,7 @@ edith_question_view_t edith_question_view(void)
     edith_question_view_t view = question_policy_view(&bench.policy, now_ms());
     view.backed = recovery_pending() != NULL;
     view.note = bench.note;
+    view.local = bench.local;
     xSemaphoreGive(bench.lock);
     return view;
 }
@@ -711,7 +778,7 @@ void edith_question_prompt(uint32_t generation, bool visible)
 {
     if (!bench.lock) return;
     xSemaphoreTake(bench.lock, portMAX_DELAY);
-    if (bench.policy.wireless && generation == bench.policy.generation) {
+    if (bench.policy.wireless && !bench.local && generation == bench.policy.generation) {
         if (!visible) bench.policy.prompt_at = 0;
         else if (!bench.policy.prompt_at) bench.policy.prompt_at = now_ms();
     }
@@ -765,10 +832,41 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
         bench.checking[0] || (!p->wireless && p->state != EDITH_QUESTION_IDLE)) return 0;
     // Purpose is inside the authenticated command. A room client cannot poll,
     // fetch or acknowledge a private clip, even with the correct IDs.
+    if (bench.local) return 0;
     bool note = !strncmp(command, "NOTE ", 5);
     if (note) {
         if (recovery_pending() || !assignment_voice()) return 0;
         command += 5;
+        if (p->state == EDITH_QUESTION_IDLE) {
+            const recovery_t *head = notes_first();
+            if (head && strcmp(head->owner, assignment_voice())) return 0;
+            if (!strcmp(command, "NEXT")) {
+                if (!head) return snprintf((char *)reply, capacity, "EMPTY");
+                if (bench.cached_note)
+                    return snprintf((char *)reply, capacity, "NOTE %s %s %u",
+                                    head->id, head->hash, (unsigned)head->bytes);
+                if (now < bench.missing_until) return snprintf((char *)reply, capacity, "MISSING");
+                bench.loading_note = true;
+                return snprintf((char *)reply, capacity, "READING");
+            }
+            if (head && !strncmp(command, "FETCH ", 6) && !strcmp(command + 6, head->id) &&
+                bench.cached_note && capacity >= bench.cached_bytes) {
+                memcpy(reply, bench.cached_note, bench.cached_bytes);
+                return bench.cached_bytes;
+            }
+            char id[33], hash[65], extra;
+            if (head && !bench.retired.bytes && !bench.loading_note &&
+                sscanf(command, "COMMIT %32s %64s %c", id, hash, &extra) == 2) {
+                bench.retired = *head;
+                if (!notes_ack(assignment_voice(), id, hash)) {
+                    secure_clear(&bench.retired, sizeof bench.retired);
+                    return 0;
+                }
+                erase_clip(bench.cached_note, bench.cached_bytes);
+                bench.cached_note = NULL;
+                return snprintf((char *)reply, capacity, "SAVED");
+            }
+        }
     }
     if (p->state != EDITH_QUESTION_IDLE && note != bench.note) return 0;
     if (!bench.clip && recovery_pending())
@@ -838,6 +936,7 @@ static size_t remote_locked(const char *command, uint64_t challenge_ms, uint64_t
 
 size_t edith_question_reply_capacity(const char *command)
 {
+    if (!strncmp(command, "NOTE FETCH ", 11)) return EDITH_AUDIO_WAV_CAPACITY;
     if (!strcmp(command, "PROBE")) return EDITH_AUDIO_WAV_CAPACITY;
     if (!strncmp(command, "NOTE ", 5)) command += 5;
     size_t capacity = 192;

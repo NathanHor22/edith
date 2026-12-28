@@ -10,6 +10,12 @@
 
 static uint8_t flash[512], secret[32] = {42}, seed[16];
 static size_t used;
+static uint8_t saved_notes[NOTE_CAPACITY][512];
+static size_t sizes[NOTE_CAPACITY];
+static unsigned slot(const char *key) {
+    assert(!strncmp(key,"note",4) && strlen(key)==5 && key[4]>='0' && key[4]<'0'+NOTE_CAPACITY);
+    return key[4]-'0';
+}
 bool missing;
 static bool short_write, sync_error, flash_error;
 static unsigned serial;
@@ -20,6 +26,14 @@ int nvs_open(const char *name, int mode, int *handle) {
     return ESP_OK;
 }
 int nvs_get_blob(int handle, const char *key, void *dst, size_t *n) {
+    if (strcmp(key, "pending")) {
+        unsigned i = slot(key);
+        if (!sizes[i]) return ESP_ERR_NVS_NOT_FOUND;
+        assert(dst && *n >= sizes[i]);
+        memcpy(dst, saved_notes[i], sizes[i]);
+        *n = sizes[i];
+        return ESP_OK;
+    }
     assert(handle && !strcmp(key, "pending"));
     if (!used) return ESP_ERR_NVS_NOT_FOUND;
     assert(*n >= used && dst);
@@ -28,6 +42,13 @@ int nvs_get_blob(int handle, const char *key, void *dst, size_t *n) {
     return ESP_OK;
 }
 int nvs_set_blob(int handle, const char *key, const void *src, size_t n) {
+    if (strcmp(key, "pending")) {
+        unsigned i = slot(key);
+        assert(n <= sizeof saved_notes[i]);
+        memcpy(saved_notes[i], src, n);
+        sizes[i] = n;
+        return ESP_OK;
+    }
     assert(handle && !strcmp(key, "pending") && n <= sizeof flash);
     memcpy(flash, src, n);
     used = n;
@@ -38,6 +59,10 @@ int nvs_commit(int handle) {
     return flash_error ? -1 : ESP_OK;
 }
 int nvs_erase_key(int handle, const char *key) {
+    if (strcmp(key, "pending")) {
+        sizes[slot(key)] = 0;
+        return ESP_OK;
+    }
     assert(handle && !strcmp(key, "pending") && used);
     if (flash_error) return -1;
     used = 0;
@@ -45,7 +70,7 @@ int nvs_erase_key(int handle, const char *key) {
 }
 void esp_fill_random(void *buf, size_t len) {
     uint8_t *p = buf;
-    while (len--) *p++ = (uint8_t)++serial;
+    while (len--) { ++serial; *p++ = (uint8_t)(serial ^ (serial >> 8)); }
 }
 int test_write(int fd, const void *data, unsigned bytes) {
     return _write(fd, data, short_write ? bytes - 1 : bytes);
