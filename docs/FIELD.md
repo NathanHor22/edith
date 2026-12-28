@@ -19,6 +19,16 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Fleet | Two badges passed signed Wi-Fi updates, restart and offline Bluetooth. The first rejected a bad signature and recovered automatically from a failed trial. Earlier checks covered seven sleep cycles per badge, independent rejoin, Lease expiry and controller restart. | Physical AP outage, address changes, full-day load, battery-side current and loss of power during an update |
 | Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use and Kube32 at scale |
 
+## Batch 079 · A day on one badge
+
+Run `uv --project pilot run --locked pytest -q pilot/tests/test_conference_day.py`.
+The clock advances from 08:00 to 20:00 MYT. The pilot issues one synthetic
+assignment, loads the agenda, accepts a moderated question, syncs two
+offline reminders after the break and verifies return. It checks both the
+projector and the closed assignment. Radio, buttons, card, speech recognition
+and wipe proof use fixtures. The APIs, worker, notebook and databases run
+locally. The twelve hours are virtual and give no battery measurement.
+
 ## Batch 078 · Preflight for the printed case
 
 The 0.51.0 compact build passed with rollback enabled and a synthetic
