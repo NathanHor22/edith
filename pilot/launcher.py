@@ -23,6 +23,7 @@ from edith_venue.routers.assignments import AssignmentId
 from edith_venue.security import mac_hex
 from edith_voice import VoiceStore, create_app as create_voice
 from edith_voice.store import token_digest
+from pilot import fleet
 
 
 class PilotVoiceStore(VoiceStore):
@@ -67,6 +68,26 @@ class PilotVoiceStore(VoiceStore):
                 )
             """)
             yield conn
+
+    def fleet_snapshot(self, event, now):
+        # A dashboard refresh must not run the normal credential/lease cleanup
+        # or take a write lock on either the venue or voice database.
+        with super().transaction() as conn:
+            conn.execute("BEGIN")
+            info = conn.execute("SELECT name,status FROM venue.events WHERE event_id=?", (event,)).fetchone()
+            badges = conn.execute("""
+                SELECT a.assignment_id, a.device_id, a.issued_at, a.credential_expires_at,
+                       a.return_operation, v.expires, v.seen, v.sleep_until
+                FROM venue.assignments a
+                JOIN venue.devices d ON d.device_id=a.device_id AND d.current_assignment_id=a.assignment_id
+                LEFT JOIN main.devices v ON v.event=a.event_id AND v.device=a.assignment_id
+                WHERE a.event_id=? AND a.status='active'
+                ORDER BY a.issued_at,a.assignment_id
+            """, (event,)).fetchall()
+            rooms = conn.execute("""
+                SELECT count(DISTINCT room) FROM main.sessions WHERE event=? AND opens<=? AND deadline>?
+            """, (event, now, now)).fetchone()[0]
+            return info, badges, rooms
 
     def register_device(self, event, device, token, expires):
         # Re-reading the same assignment must preserve heartbeat state.
@@ -124,6 +145,8 @@ def create_app(settings: Settings, voice_path: Path, *, clock=time.time, screen_
         start = len(app.routes)
         try:
             venue.include_router(voice_credentials(settings, store))
+            venue.include_router(fleet.router(settings, store))
+            app.include_router(fleet.pages())
 
             def staff_authorize(event: str, token: str) -> bool:
                 if not token.startswith("eop_") or len(token) > 512:

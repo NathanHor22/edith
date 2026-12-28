@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import secrets
 import socket
+import sqlite3
 import time
 
 from cryptography.exceptions import InvalidTag
@@ -157,6 +158,7 @@ class WirelessWorker(k.Worker):
         return super().next_check(start)
 
     def report(self, link, key):
+        observed = time.time()
         if self.trace is not None:
             health, usage = poll(link, key, trace=True)
             endurance.record(self.trace, health, link.rest, usage)
@@ -168,7 +170,7 @@ class WirelessWorker(k.Worker):
         if link.rest:
             self.next_poll = time.monotonic() + link.rest + 2.5 + secrets.randbelow(250) / 1000
             self.quick_retries = 2
-        self.publish(health, rest=link.rest)
+        self.publish_sample(health, observed, rest=link.rest)
         return health
 
     def tick(self, link, key):
@@ -207,6 +209,7 @@ def main():
     p.add_argument("--once", action="store_true")
     p.add_argument("--trace", action="store_true", help="Save a fresh private activity CSV per 0.39 badge")
     p.add_argument("--duration", type=int, help="Stop monitoring after this many seconds")
+    p.add_argument("--dashboard-dir", type=Path, help="Pilot data directory for verified reports")
     args = parser.parse_args()
     try:
         master = bytes.fromhex(os.environ["EDITH_VENUE_SECRET"])
@@ -235,7 +238,9 @@ def main():
         if args.duration is not None and (args.once or not 1 <= args.duration <= 86400):
             parser.error("Use 1 to 86400 seconds without --once")
         with k.client_for(args.api_port, args.ca) as client, ExitStack() as stack:
-            workers = [(WirelessWorker(client, name, (folder / (name + ".token")).read_text().strip()), link, key)
+            mirror = k.dashboard_mirror(stack, args.dashboard_dir, "wifi")
+            workers = [(WirelessWorker(client, name, (folder / (name + ".token")).read_text().strip(),
+                                       mirror=mirror), link, key)
                        for name, link, key in links]
             if args.trace:
                 for worker, _, _ in workers:
@@ -250,7 +255,7 @@ def main():
                 k.watch(workers, args.duration)
     except KeyboardInterrupt:
         return
-    except (ValueError, OSError, KeyError, TypeError, httpx.HTTPError):
+    except (ValueError, OSError, KeyError, TypeError, sqlite3.Error, httpx.HTTPError):
         parser.exit(1, "Check badge setup, Wi-Fi, enrollment and local controller.\n")
 
 

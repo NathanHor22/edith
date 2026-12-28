@@ -50,6 +50,20 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
 
+**Batch 041.** The [venue monitor](../pilot/README.md#venue-monitor) showed
+two USB-powered 0.40.2 badges with synthetic assignments and real Kube32
+Node and Lease updates. The dashboard matched voltage, charger, storage and
+firmware, and counted zero voice links. With both still connected, the
+operator stopped polling one badge. Only that badge went overdue and lost its
+live readings. Fresh reports restored both. Both returns cleared the list.
+
+A separate 500-assignment rehearsal used simulated Wi-Fi health and
+voice state. The browser checks covered filters, pagination, phone width,
+loss and recovery of the local service, and operator token rotation.
+The API tests exercised real local voice control heartbeats, sleep,
+credential expiry and event isolation. A 500-radio event and end-to-end
+wireless Q&A on physical badges remain untested.
+
 **Batch 040.** Both 16 MiB flash backups were checked before migration. On the
 first badge, the 0.40.0 baseline and rollback bootloader passed USB readback.
 A modified release signature inside a valid encrypted envelope left both slots

@@ -1,5 +1,5 @@
 """Wireless worker contract, using synthetic keys and no serial port."""
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 import hmac
 import json
 import secrets
@@ -13,6 +13,7 @@ import pytest
 
 from pilot import wireless as w
 from pilot import kube32 as k
+from pilot.telemetry import Mirror, latest
 from edith_venue.security import mac_hex, unit_key
 
 MASTER = secrets.token_bytes(32)
@@ -116,7 +117,7 @@ def test_never_send_to_untrusted_destinations(address):
         w.Link(DEVICE, SEED, address, 0)
 
 
-def test_udp_and_lease_lifecycle(monkeypatch):
+def test_udp_and_lease_lifecycle(monkeypatch, tmp_path):
     requests = []
 
     def api(req):
@@ -141,12 +142,15 @@ def test_udp_and_lease_lifecycle(monkeypatch):
         # Route this test's datagram to an ephemeral loopback socket.
         connect = socket.socket.connect
         monkeypatch.setattr(socket.socket, "connect", lambda s, dest: connect(s, station.getsockname()))
-        with httpx.Client(base_url="https://127.0.0.1", transport=httpx.MockTransport(api)) as client:
-            worker = w.WirelessWorker(client, NAME, TOKEN)
+        with (httpx.Client(base_url="https://127.0.0.1", transport=httpx.MockTransport(api)) as client,
+              closing(Mirror(tmp_path, "wifi")) as mirror):
+            worker = w.WirelessWorker(client, NAME, TOKEN, mirror=mirror)
             for _ in range(2):
                 task = pool.submit(serve)
                 assert worker.tick(LINK, KEY).startswith("Edith 0.38.0")
                 task.result()
+                report = latest(tmp_path, time.time())[NAME]
+                assert (report["transport"], report["rest"], report["mv"]) == ("wifi", LINK.rest, 3924)
                 assert worker.tick(LINK, KEY) == "scheduled Wi-Fi rest"
                 worker.next_poll = time.monotonic() - 1
             def offline(*_):
@@ -154,4 +158,5 @@ def test_udp_and_lease_lifecycle(monkeypatch):
 
             monkeypatch.setattr(w, "poll", offline)
             assert "unavailable" in worker.tick(LINK, KEY)
+            assert latest(tmp_path, time.time())[NAME]["observed"] == report["observed"]
             assert requests == ["GET", "PATCH", "PUT"] * 2

@@ -20,7 +20,7 @@ from .grouping import suggest_group
 from .live import approved_groups, install_pages, stream
 from .opus import validate_opus
 from .rojak import key as wording_key
-from .store import receipt, shard_for
+from .store import OFFLINE_SECONDS, control_presence, receipt, shard_for
 from .writes import BadgeWrites
 
 Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,90}$")]
@@ -386,16 +386,8 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
         with store.transaction() as db:
             rows = db.execute("SELECT device,seen,sleep_until FROM devices WHERE event=? AND expires>?",
                               (event, now))
-            result = {}
-            for row in rows:
-                if row["sleep_until"] and row["sleep_until"] > now:
-                    state = "sleeping"
-                elif row["seen"] is not None and now - row["seen"] < 15:
-                    state = "online"
-                else:
-                    state = "offline"
-                result[row["device"]] = state
-            return result
+            return {row["device"]: control_presence(row["seen"], row["sleep_until"], now)
+                    for row in rows}
 
     @app.websocket("/v1/events/{event}/control")
     async def control(socket: WebSocket, event: str):
@@ -417,7 +409,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                     """, (event, now))]
                 cursor = hashlib.sha256(json.dumps(sessions).encode()).hexdigest()
                 return {"type": "snapshot", "version": 1, "cursor": cursor,
-                        "sessions": sessions, "heartbeat_seconds": 5, "offline_seconds": 15}
+                        "sessions": sessions, "heartbeat_seconds": 5, "offline_seconds": OFFLINE_SECONDS}
 
             return await write(update)
 
@@ -426,7 +418,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             await socket.accept()
             await socket.send_json(state)
             while True:
-                message = await asyncio.wait_for(socket.receive_json(), 15)
+                message = await asyncio.wait_for(socket.receive_json(), OFFLINE_SECONDS)
                 if not isinstance(message, dict) or message.get("type") != "heartbeat":
                     await socket.close(code=1008)
                     break

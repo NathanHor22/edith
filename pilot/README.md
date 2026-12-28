@@ -46,6 +46,62 @@ and replay, expiry, revocation during an upload, and refusal of stale
 credentials after verified return. It uses temporary state and synthetic WAV
 bytes. Local transcription is a separate [voice worker](../voice/README.md#local-transcription).
 
+## Venue monitor
+
+Open [Badge fleet](http://127.0.0.1:8781/fleet) on the pilot laptop.
+Use the event ID and its operator token. The page refreshes every three
+seconds. The token stays in page memory and clears on sign-out. A rotated
+token signs out the old session on its next check. Open **Live Q&A** for
+the separate moderator, speaker and projector views.
+
+1. Start the local pilot above and assign badges. Use the same persistent
+   venue secret as the [enrolled badges](#enrolled-badges). Start the
+   [local Kube32 controller](#kube32-health-monitor) and enroll its workers
+   once. The dashboard requires no controller administrator credential.
+2. In the monitor shell, set `EDITH_VENUE_SECRET` and run one of the commands
+   below from the repository root. Replace `PILOT_DIR` with the launcher's
+   absolute `--data-dir`, `STATE` with the private worker directory and
+   `CA_PEM` with the pinned certificate. Add `--api-port` for a nondefault
+   Kube32 port. Complete [wireless setup](#wireless-health) before using
+   the Wi-Fi command. Keep one monitor per badge. Close the USB monitor
+   before using those ports for check-in, return, voice or maintenance.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.kube32 watch --port PORT_A --port PORT_B --ca CA_PEM --state STATE --dashboard-dir PILOT_DIR
+```
+
+```powershell
+uv --project pilot run --locked python -m pilot.wireless --state STATE watch --ca CA_PEM --dashboard-dir PILOT_DIR
+```
+
+3. Select **Needs attention** to find overdue or missing reports, storage
+   faults, expired access, pending returns and unavailable voice links during
+   an open room. Search by the first eight characters of the assignment ID.
+   Filter by connection or firmware and sort by voltage or report age.
+   The overview grid appears above 25 assignments. One mark represents one
+   current assignment in check-in order.
+
+**Reporting** requires a verified badge response and successful Kube32
+Node and Lease updates. Scheduled Wi-Fi rest extends the 15-second deadline.
+An overdue badge loses live battery and storage readings. Firmware remains
+the last reported version. Charger inactive does not prove a full battery.
+Loss of all reports can also mean that the monitor or controller stopped.
+
+**Q&A ready** counts recent authenticated voice control heartbeats independently
+of Kube32. A voice credential on its own shows **Waiting**. The current compact
+firmware still uses USB session control, so a healthy badge can have no voice
+heartbeat. An open Q&A room, microphone performance, upload and transcription
+each need separate checks.
+
+The operator-only endpoint `GET /venue/v1/events/{event_id}/fleet` returns
+current active assignments for this event. Returned and revoked assignments
+disappear. No hardware ID, contact details, audio, transcript or token is
+sent to the grid. The private `fleet.sqlite3` in the pilot directory stores
+only the latest successful report per pseudonymous worker. A report older
+than a day or earlier than the current assignment is ignored. Protect this
+directory like the venue database. Stop the monitor and pilot before removing
+the cache with its SQLite sidecars at the end of the event.
+
 ## Enrolled badges
 
 Use the current 0.40.2 enrolled firmware with this desk. Return older badges using

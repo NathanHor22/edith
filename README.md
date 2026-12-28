@@ -17,7 +17,9 @@ each enrolled badge keeps encrypted approvals through a restart. The USB desk
 syncs both to the local venue. Badge storage contains no contact details.
 The [Kube32 pilot](pilot/README.md#kube32-health-monitor) registers the badges as
 workers through a laptop bridge. They report health over USB or
-[local Wi-Fi](pilot/README.md#wireless-health). Staff can [update returned badges](pilot/UPDATES.md)
+[local Wi-Fi](pilot/README.md#wireless-health). The [venue monitor](pilot/README.md#venue-monitor)
+shows assigned badges, voltage, firmware, storage and Q&A control status.
+Staff can [update returned badges](pilot/UPDATES.md)
 one at a time over Wi-Fi, with USB supervision and automatic rollback during the trial boot. The separate
 [fleet tools](fleet/README.md) analyse saved observations. The pilot uses synthetic attendees. One spoken
 question reached local moderation from the physical badge over USB.

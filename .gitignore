@@ -12,6 +12,7 @@ edith_unit.h
 *.dpapi
 *.token
 *.wifi
+fleet.sqlite3*
 activity-*.csv
 edith_verifier.h
 *.sig

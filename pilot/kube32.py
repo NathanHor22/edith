@@ -1,6 +1,7 @@
 """USB health bridge for an isolated, local Kube32 control plane."""
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hmac
@@ -8,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sqlite3
 import ssl
 from threading import Event
 import time
@@ -20,6 +22,7 @@ import httpx
 from edith_venue.security import mac_hex, unit_key
 from pilot.enroll import connected_id
 from pilot.name_card import exchange, usb
+from pilot.telemetry import Mirror
 
 NODES = "/api/v1/nodes"
 CREDS = "/apis/kube32.io/v1/workercredentials"
@@ -141,12 +144,13 @@ def validate_token(token, name):
 class Worker:
     """One scoped Kube32 identity. Each successful renewal needs a fresh board response."""
 
-    def __init__(self, client, name, token):
+    def __init__(self, client, name, token, *, mirror=None):
         validate_token(token, name)
         self.client, self.name = client, name
         self.auth = {"Authorization": "Bearer " + token}
         self.uid = None
         self.certificate = registration_certificate()
+        self.mirror = mirror
 
     def publish(self, health, *, rest=0):
         path = f"{NODES}/{self.name}"
@@ -178,13 +182,27 @@ class Worker:
             response = self.client.post(LEASES, json=lease, headers=self.auth)
         response.raise_for_status()
 
+    def publish_sample(self, health, observed, *, rest=0):
+        self.publish(health, rest=rest)
+        if self.mirror is not None:
+            try:
+                self.mirror.record(self.name, observed, health, rest)
+            except sqlite3.Error:
+                # The dashboard is never on the critical path for Lease renewal.
+                print("Dashboard report unavailable. Check the data directory.", flush=True)
+
+    def report(self, port, key):
+        observed = time.time()
+        health = read_badge(port, key)
+        self.publish_sample(health, observed)
+        return health
+
     def next_check(self, start):
         return start + PERIOD
 
     def tick(self, port, key):
         try:
-            health = read_badge(port, key)
-            self.publish(health)
+            health = self.report(port, key)
             return health.summary if health.storage else "storage unavailable"
         except (ValueError, KeyError, TypeError, OSError):
             return "unverified or unavailable"
@@ -228,6 +246,14 @@ def client_for(port, ca):
                         trust_env=False, follow_redirects=False, timeout=2)
 
 
+def dashboard_mirror(stack, directory, transport):
+    if directory is None:
+        return None
+    mirror = Mirror(directory, transport)
+    stack.callback(mirror.close)
+    return mirror
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("enroll", "watch"))
@@ -236,6 +262,7 @@ def main():
     parser.add_argument("--once", action="store_true", help="Report once and exit in watch mode")
     parser.add_argument("--ca", type=Path, required=True, help="Trusted local Kube32 PEM certificate")
     parser.add_argument("--state", type=Path, required=True, help="Private credential directory outside the checkout")
+    parser.add_argument("--dashboard-dir", type=Path, help="Pilot data directory for verified reports in watch mode")
     args = parser.parse_args()
     try:
         master = bytes.fromhex(os.environ["EDITH_VENUE_SECRET"])
@@ -245,7 +272,7 @@ def main():
         badges = [(port, *identity(port, master)) for port in args.port]
         if len({item[1] for item in badges}) != len(badges):
             raise ValueError("Duplicate badge")
-        with client_for(args.api_port, args.ca) as client:
+        with client_for(args.api_port, args.ca) as client, ExitStack() as stack:
             if args.action == "enroll":
                 folder.mkdir(mode=0o700, parents=True, exist_ok=True)
                 token = os.environ["KUBE32_API_TOKEN"]
@@ -257,18 +284,18 @@ def main():
                     enroll(client, name, folder / (name + ".token"))
                     print(name, "enrolled and cordoned", flush=True)
                 return
-            workers = [(Worker(client, name, (folder / (name + ".token")).read_text().strip()), port, key)
+            mirror = dashboard_mirror(stack, args.dashboard_dir, "usb")
+            workers = [(Worker(client, name, (folder / (name + ".token")).read_text().strip(), mirror=mirror), port, key)
                        for port, name, key in badges]
             if args.once:
                 for worker, port, key in workers:
-                    health = read_badge(port, key)
-                    worker.publish(health)
+                    health = worker.report(port, key)
                     print(worker.name, health.summary if health.storage else "storage unavailable")
             else:
                 watch(workers)
     except KeyboardInterrupt:
         return
-    except (ValueError, OSError, KeyError, TypeError, httpx.HTTPError):
+    except (ValueError, OSError, KeyError, TypeError, sqlite3.Error, httpx.HTTPError):
         parser.exit(1, "Check badge identity, enrollment state, controller certificate and credentials.\n")
 
 

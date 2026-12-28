@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edith · Venue monitor</title>
+  <link rel="stylesheet" href="/fleet.css">
+  <script src="/fleet.js" defer></script>
+</head>
+<body>
+  <header>
+    <b class="brand"><i aria-hidden="true"></i>EDITH</b>
+    <span class="product">Venue monitor</span>
+    <span id="signal" role="status">Local desk</span>
+    <a href="/voice/live" target="_blank" rel="noopener noreferrer">Live Q&amp;A ↗</a>
+    <button type="button" id="leave" hidden>Sign out</button>
+  </header>
+  <main>
+    <section id="entry">
+      <form id="login" autocomplete="off">
+        <p class="eyebrow">Operator access</p>
+        <h1>Badge fleet</h1>
+        <p>Check battery, connectivity and Q&amp;A readiness for your event.</p>
+        <label>Event ID<input id="event" required pattern="[a-z0-9][a-z0-9\-]{2,63}" maxlength="64" autocapitalize="none" spellcheck="false"></label>
+        <label>Operator token<input id="token" required type="password" maxlength="512" autocomplete="off"></label>
+        <button id="enter">Open monitor <span aria-hidden="true">→</span></button>
+        <p id="error" role="alert" hidden></p>
+      </form>
+      <div class="plate" aria-hidden="true">
+        <svg viewBox="0 0 560 484" fill="none">
+          <defs>
+            <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+              <circle cx="1" cy="1" r="1" fill="#a8a89d"/>
+            </pattern>
+            <pattern id="weave" width="4" height="4" patternUnits="userSpaceOnUse">
+              <path d="M0 1h4" stroke="#faf8f1" opacity=".22"/>
+            </pattern>
+            <linearGradient id="edge" x2=".7" y2="1">
+              <stop stop-color="#faf9f3"/><stop offset=".4" stop-color="#b8b8ae"/><stop offset="1" stop-color="#8b8b82"/>
+            </linearGradient>
+            <filter id="shade" x="-30%" y="-30%" width="180%" height="180%"><feGaussianBlur stdDeviation="12"/></filter>
+          </defs>
+          <path fill="url(#grid)" d="M0 0h560v484H0z"/>
+          <path stroke="#86877d" d="M31 48h16m-8-8v16M513 48h16m-8-8v16M31 436h16m-8-8v16M513 436h16m-8-8v16"/>
+          <g transform="rotate(-11 280 260)">
+            <rect x="161" y="134" width="268" height="300" rx="38" fill="#47463a" opacity=".28" filter="url(#shade)"/>
+            <rect x="139" y="111" width="282" height="307" rx="40" fill="url(#edge)" stroke="#717168"/>
+            <rect x="139" y="105" width="282" height="307" rx="40" fill="#f8f6ed" stroke="#b9b9af"/>
+            <rect x="229" y="119" width="102" height="14" rx="7" fill="#353832"/>
+            <rect x="236" y="-90" width="88" height="219" rx="4" fill="#c63f1f"/>
+            <rect x="236" y="-90" width="88" height="219" rx="4" fill="url(#weave)"/>
+            <path d="M243 72h74v45h-74zM243 72l74 45m0-45-74 45" stroke="#802a0e" stroke-dasharray="3 2"/>
+            <rect x="160" y="149" width="240" height="237" rx="23" fill="#22241f"/>
+            <circle cx="280" cy="267" r="91" stroke="#84867c" stroke-width="9" stroke-dasharray="1 4.72"/>
+            <circle cx="280" cy="267" r="87" stroke="#f4f2e8" stroke-width="14" stroke-dasharray="2 43.55"/>
+            <circle cx="280" cy="267" r="67" stroke="#55574e"/>
+            <path d="M280 267l62-62" stroke="#ef5930" stroke-width="4"/>
+            <circle cx="280" cy="267" r="9" fill="#ef5930"/>
+            <circle cx="280" cy="267" r="3" fill="#22241f"/>
+            <text x="280" y="312" font-family="Arial,sans-serif" font-size="11" letter-spacing="3" fill="#edeadd" text-anchor="middle">EDITH</text>
+            <path d="M267 399h26" stroke="#acaca2" stroke-linecap="round" stroke-width="3"/>
+          </g>
+        </svg>
+      </div>
+    </section>
+    <section id="view" hidden>
+      <div class="heading">
+        <div><p class="eyebrow" id="name"></p><h1>Badge fleet</h1></div>
+        <div class="session"><strong id="rooms"></strong><span id="sync"></span></div>
+      </div>
+      <p id="notice" role="alert" hidden></p>
+      <div id="readings">
+        <div class="metrics" role="group" aria-label="Filter badges">
+          <button data-filter="all" aria-pressed="true">Assigned<strong id="assigned"></strong></button>
+          <button data-filter="reporting" aria-pressed="false">Reporting<strong id="reporting"></strong></button>
+          <button data-filter="ready" aria-pressed="false">Q&amp;A ready<strong id="ready"></strong></button>
+          <button data-filter="attention" aria-pressed="false">Needs attention<strong id="attention"></strong></button>
+        </div>
+        <div id="overview" hidden>
+          <div id="matrix" aria-hidden="true"></div>
+          <div class="legend"><span class="online">Online</span><span class="resting">Resting</span>
+            <span class="overdue">Overdue</span><span class="unseen">No report</span></div>
+        </div>
+        <div class="tools">
+          <input id="search" type="search" placeholder="Find badge code" aria-label="Find badge code" autocomplete="off" maxlength="32">
+          <select id="connection" aria-label="Connection">
+            <option value="">All connections</option><option value="online">Online</option>
+            <option value="resting">Resting</option><option value="overdue">Overdue</option>
+            <option value="unseen">No report</option>
+          </select>
+          <select id="version" aria-label="Firmware"><option value="">All firmware</option></select>
+          <select id="order" aria-label="Sort badges">
+            <option value="assigned">Check-in order</option>
+            <option value="battery">Lowest voltage</option>
+            <option value="age">Oldest report</option>
+          </select>
+          <button id="reset">Reset</button><span id="count"></span>
+        </div>
+        <table>
+          <thead><tr><th>Badge</th><th>Connection</th><th>Battery</th><th>Firmware</th><th>Storage</th><th>Q&amp;A link</th><th>Last report</th></tr></thead>
+          <tbody id="badges"></tbody>
+        </table>
+        <p id="empty" hidden></p>
+        <nav id="pager" aria-label="Badge pages"><button id="previous">← Previous</button>
+          <span id="page"></span><button id="next">Next →</button></nav>
+        <details><summary>How to read the monitor</summary>
+          <p>Badge codes use the first eight characters of the assignment ID. Reporting includes scheduled Wi-Fi rest.
+          After 15 seconds without a report, plus any planned rest, live battery and storage readings clear.
+          Firmware shows the last version reported.</p>
+          <p>Q&amp;A ready means a recent voice control heartbeat. An open room is required to ask a question.
+          USB-controlled badges can report health without a voice heartbeat. Readiness does not test the microphone.</p>
+          <p>Attention includes missing or overdue reports, storage faults, expired access,
+          returns in progress and unavailable Q&amp;A links while a room is open. The battery column shows measured voltage.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

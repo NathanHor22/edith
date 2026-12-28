@@ -4,6 +4,8 @@ Batch 040 covers the Waveshare ESP32-S3-LCD-1.54. Staff choose the physical
 badges and the order. Keep each badge on trusted USB for authorization and
 post-boot checks. The application travels over local Wi-Fi. Run this between
 events, after reconciling the meeting queue and returning each badge.
+After a final USB identity check, allow its ten-second challenge to expire.
+During that window the badge can report empty while refusing boot inspection.
 [Bench results](../docs/FIELD.md) cover two devices.
 
 ## One-time setup

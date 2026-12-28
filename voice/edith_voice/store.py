@@ -7,6 +7,15 @@ from contextlib import contextmanager
 from pathlib import Path
 
 SHARDS = 5
+OFFLINE_SECONDS = 15
+
+
+def control_presence(seen, sleep_until, now):
+    if sleep_until is not None and sleep_until > now:
+        return "sleeping"
+    if seen is not None and 0 <= now - seen < OFFLINE_SECONDS:
+        return "online"
+    return "offline"
 
 
 class VoiceStore:
