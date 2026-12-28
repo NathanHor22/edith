@@ -19,6 +19,52 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Fleet | Two badges passed signed Wi-Fi updates, restart and offline Bluetooth. The first rejected a bad signature and recovered automatically from a failed trial. Earlier checks covered seven sleep cycles per badge, independent rejoin, Lease expiry and controller restart. | Physical AP outage, address changes, full-day load, battery-side current and loss of power during an update |
 | Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use and Kube32 at scale |
 
+## Software rehearsals
+
+**Decision after Batch 071** — keep the 25-person physical trial pending.
+The software checks below used temporary identities, local databases, generated
+audio and test inboxes. No badge was flashed or worn for these batches.
+
+* **052–055 · Questions.** In the [staggered trial](../voice/bench/LATENCY.md#private-arrivals-during-the-talk),
+  24 questions from 100 simulated online clients reached private drafts with
+  a 1.522 s median wait. The closing group had eight questions. The
+  [mixed-language test](../voice/bench/ASR.md) retained 8 of 12 new
+  required phrases. The [overlap test](../voice/bench/acoustics.md)
+  lost a target phrase with three competing clips. Keep the current models
+  and gain. Suggestions for grouping questions stay private until a
+  moderator acts. Repeat with consenting speakers and venue noise.
+* **056–058 · Power and storage.** Host tests covered expired permits,
+  interrupted uploads and replay. [Battery and board tools](../fleet/)
+  can score paired trials. The 12-hour target, reserve, physical card
+  recovery after power loss and choice of board still need measurements.
+* **059–062 · Introductions.** The [meeting test](../firmware/edith/meeting/)
+  used three simulated identities, both sync orders and a cancellation.
+  The simulated bump only suggests a partner. Two approvals are required.
+  Live BLE still needs a desk-issued pairing ticket. The compact badge
+  can display an [authorised shortlist](../matches/) offline until restart.
+  Recheck bystanders and storage limits on physical devices.
+* **063–066 · Registration and delivery.** Sample CSV and Luma events
+  reconciled after cancellations and restarts. A four-person rehearsal
+  produced two private inbox previews, checked field permissions and
+  retired the export. Review consent again before a live send and
+  [retire obsolete handoffs](../cloud/README.md#retry-and-retention).
+* **067–068 · Recovery.** A simulated radio outage and controller restart
+  required fresh Kube32 reports. A [paused journal snapshot](../integration/RECOVERY.md)
+  recovered accepted work and rebuilt notifications with a local Redis
+  substitute. Test actual access points, update rollback and a separate
+  standby machine before relying on this procedure.
+* **069–071 · Room checks.** The [room rehearsal](../integration/README.md#synthetic-room)
+  passed with 25, 100 and 500 synthetic guests. The largest run recovered
+  500 distinct uploads after restart, verified all 500 returns, respected
+  100 cancellations and checked 800 approved contact entries across
+  500 private lists. No draft appeared on the projector. Each upload used
+  generated audio with a known fixture transcript. This run provides no
+  speech latency, coverage or battery evidence for a 500-person event.
+
+Start with one badge on battery, then two wearers and a bystander. Rehearse
+the [physical rollout](ROADMAP.md#physical-rollout) in order. Keep each
+event private until every receipt, withdrawal and recipient reconciles.
+
 ## One badge first
 
 The [live dashboard test](../voice/bench/README.md#live-dashboard-rehearsal)

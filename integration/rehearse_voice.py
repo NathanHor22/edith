@@ -6,6 +6,7 @@ import secrets
 import struct
 import sys
 import wave
+from contextlib import closing
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -13,6 +14,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voice"))
 
 from edith_voice import VoiceStore, create_app
+from edith_voice.store import SHARDS
 from edith_voice.worker import work_one
 
 
@@ -85,3 +87,74 @@ def rehearse_talk(database, event, badges):
     finally:
         store.close()
     print("Talk rehearsal reconciled two audio receipts, one approved question, and retention cleanup.")
+
+
+def rehearse_room_uploads(database, event, badges, delayed):
+    """Every badge uses the same local sequence number, with different test audio."""
+    now = 1000.0
+    token = secrets.token_urlsafe(32)
+    staff = {"Authorization": f"Bearer {token}"}
+    prefix = f"/v1/events/{event}"
+    auth = {b["device_id"]: {"X-Device": b["device_id"],
+                             "Authorization": "Bearer " + b["credentials"]["device_token"]}
+            for b in badges}
+    order = sorted(auth, key=lambda d: d in delayed)
+    receipts, expected, clips = {}, {}, {}
+    question = "local-1"
+    with closing(VoiceStore(database, clock=lambda: now)) as store:
+        for badge in badges:
+            store.register_device(event, badge["device_id"], badge["credentials"]["device_token"], now + 3600)
+        with TestClient(create_app(store, staff_token=token)) as client:
+            session = client.post(f"{prefix}/sessions", headers=staff, json={
+                "room": "main", "operation": "scaled-talk",
+            }).raise_for_status().json()
+            sid = session["id"]
+            permits = f"/v1/sessions/{sid}/permits"
+            request = {"question": question, "started_at": now}
+            for start in range(0, len(order), store.lease_limit):
+                batch = order[start:start + store.lease_limit]
+                if batch[0] in delayed:
+                    now = max(now, 1030.0)
+                leases = {}
+                for device in batch:
+                    grant = client.post(permits, headers=auth[device], json=request).raise_for_status()
+                    leases[device] = grant.json()["token"]
+                following = start + len(batch)
+                if following < len(order) and order[following] not in delayed:
+                    wait = client.post(permits, headers=auth[order[following]], json=request)
+                    assert wait.status_code == 429 and wait.headers["Retry-After"] == "1"
+                for device in reversed(batch):
+                    audio = sample_clip(300 + len(receipts))
+                    digest = hashlib.sha256(audio).hexdigest()
+                    headers = {**auth[device], "X-Session": sid, "X-Permit": leases[device],
+                               "X-SHA256": digest}
+                    upload = client.put(f"/v1/questions/{question}/audio", headers=headers, content=audio)
+                    receipt = upload.raise_for_status().json()
+                    assert receipt["sha256"] == digest and receipt["session"] == sid
+                    receipts[device] = receipt
+                    expected[device] = clips[digest] = f"Private fixture for {device}"
+                now += 1
+
+    # Simulate lost acknowledgements and a restarted service after session expiry.
+    now += 600
+    with closing(VoiceStore(database, clock=lambda: now)) as store:
+        with TestClient(create_app(store, staff_token=token)) as client:
+            for device in reversed(order):
+                replay = client.post(permits, headers=auth[device], json=request).raise_for_status()
+                assert replay.json() == {"receipt": receipts[device]}
+
+            def read_fixture(audio):
+                return clips.pop(hashlib.sha256(audio).hexdigest())
+
+            for shard in range(SHARDS):
+                while work_one(store, read_fixture, shard):
+                    pass
+            assert not clips
+            rows = client.get(f"{prefix}/moderation", headers=staff).raise_for_status().json()
+            assert len(rows) == len(badges) == len(receipts)
+            assert all(row["id"] == question and row["state"] == "review" for row in rows)
+            assert {row["device"]: row["transcript"] for row in rows} == expected
+            dashboard = client.get(f"/v1/sessions/{sid}/dashboard", headers=staff).raise_for_status()
+            assert dashboard.json() == {"groups": []}
+    print(f"Reconciled {len(receipts)} audio uploads after restart across {SHARDS} queues. "
+          "All fixture transcripts stayed private.")

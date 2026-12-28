@@ -27,6 +27,10 @@ try {
         Invoke-EdithCheck $python @('-B', '-m', 'unittest', 'discover', '-s', $folder)
     }
     Invoke-EdithCheck $python @('-B', '-m', 'ticketing.rehearse')
+    Invoke-EdithCheck $python @('-B', '-m', 'integration.rehearse_recovery')
+    foreach ($size in @('25', '100', '500')) {
+        Invoke-EdithCheck $python @('-B', '-m', 'integration.scale', $size)
+    }
     foreach ($target in @('edith', 'touch', 'edith/audio', 'edith/pair', 'edith/meeting', 'edith/question')) {
         Write-Host "Checking firmware/$target"
         & "./firmware/$target/test.ps1"

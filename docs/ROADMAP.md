@@ -1,8 +1,9 @@
 # Edith · Roadmap to the first 500-person event
 
 [Field results](FIELD.md) record what passed. The [system design](EDITH.md)
-describes the intended product. This is a proposed build order after
-Batch 051. A release number alone never qualifies a badge for an event.
+describes the intended product. Batches 052 through 071 include software
+and simulated checks. See the [pilot decision](FIELD.md#software-rehearsals)
+before planning a physical trial. A release number alone never qualifies a badge for an event.
 Test each batch, publish only its reviewed changes and keep a known working
 firmware image. Physical trials need their own evidence.
 

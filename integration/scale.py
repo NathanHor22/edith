@@ -13,7 +13,7 @@ from fleet.rehearsal import rehearse
 from .rehearse import (
     Settings, assign, check, create_app, create_event, signed_receipt, sync, sync_and_return,
 )
-from .rehearse_voice import rehearse_talk
+from .rehearse_voice import rehearse_room_uploads, rehearse_talk
 
 
 def access_point_outage(event, badges):
@@ -147,10 +147,11 @@ def run(size):
                       for i, person in enumerate(attendees, 1)]
             rehearse_talk(root / "talk.sqlite3", event, badges)
             delayed = access_point_outage(event, badges) if size >= 100 else set()
+            rehearse_room_uploads(root / "uploads.sqlite3", event, badges, delayed)
             reconcile(venue, path, headers, badges, delayed)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("size", type=int, choices=(25, 100))
+    parser.add_argument("size", type=int, choices=(25, 100, 500))
     run(parser.parse_args().size)

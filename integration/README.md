@@ -64,4 +64,25 @@ The export stays in a temporary database. No messages are sent.
 Use size `100` for four simulated access points. One area loses service
 during a session change. The exercise checks each offline, sleeping and
 healthy badge, then replays the delayed area's contact receipts in reverse
-order. No real Wi-Fi configuration changes are made.
+order. Size `500` expands this to twenty simulated access points with five
+in the affected area. No real Wi-Fi configuration changes are made.
+
+Each size also runs a separate audio ownership check. Every badge uploads
+a different generated one-second WAV using the same question number. The
+rehearsal acquires up to 25 permits at a time, restarts the local service,
+recovers each receipt and checks the private draft against the correct
+device after processing all five queue shards. The projector must stay
+empty. The clock and transcript text are synthetic. Requests run in process
+and the workers drain sequentially. This measures correctness only.
+
+The [recovery exercise](RECOVERY.md) uses separate journals and a standby
+directory. Run it and all three room sizes with the Windows regression
+script above or individually with the venue Python environment.
+
+```powershell
+python -B -m integration.rehearse_recovery
+foreach ($size in 25, 100, 500) {
+    python -B -m integration.scale $size
+    if ($LASTEXITCODE) { throw "Room rehearsal failed for $size guests" }
+}
+```
