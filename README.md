@@ -47,6 +47,11 @@ can associate the words with one guest. Ambiguous notes stay unlinked, with
 no confirmation prompt. Notes stay outside Q&A, meeting receipts and contact
 emails. These controls still need a physical trial.
 
+The [daily handbook](pilot/README.md#daily-handbook-in-a-private-test-inbox)
+groups private next steps separately from consented contacts. It goes to
+an encrypted local test inbox before badge return. The [recovery drill](integration/RECOVERY.md)
+covers the pilot databases and interrupted transfers.
+
 **One badge first.** Run the [USB check and local voice trial](firmware/edith/question/README.md#one-badge-voice-check).
 The [HTTPS rehearsal](pilot/README.md#one-badge-https-rehearsal) runs the compiled
 badge receipt client through check-in, upload, local speech recognition and

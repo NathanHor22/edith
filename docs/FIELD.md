@@ -19,6 +19,33 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Fleet | Two badges passed signed Wi-Fi updates, restart and offline Bluetooth. The first rejected a bad signature and recovered automatically from a failed trial. Earlier checks covered seven sleep cycles per badge, independent rejoin, Lease expiry and controller restart. | Physical AP outage, address changes, full-day load, battery-side current and loss of power during an update |
 | Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use and Kube32 at scale |
 
+## Batches 080–084 · One-badge software checks
+
+The 0.52.0 firmware built with rollback enabled and synthetic enrollment.
+Host checks exercised the capture wake signal, blocked wake-only presses,
+the two-press timing matrix, agenda replacement and delayed reminders.
+The [power audit](../firmware/edith/README.md#batch-080--idle-work-and-power)
+describes a reduction in idle checks. Actual current and task timing need
+the physical hardware.
+
+The pilot checks a near spelling against the roster and independent context.
+Tests covered conflicting names, new collisions, opt-outs, a 500-person
+directory, grouped business reminders, Malaysian midnight, scoped test mail,
+changed permissions and damaged inbox entries. The daily handbook is a
+private local test message. See the [synthetic example](handbook-example.txt).
+
+The [recovery drill](../integration/RECOVERY.md) interrupts sync, terminates
+the disposable collector and restores venue, voice and note databases to
+a separate directory. It also checks duplicate prevention, damaged snapshots
+and wrong keys. Hardware outages and a live laptop handoff remain unverified.
+
+During `integration.scale 500`, 375 simulated badges stayed online, 100
+were offline and 25 were sleeping. All recovered the active session. The
+restarted service reconciled 500 uploads across five queues. Private lists
+matched the expected 800 contact entries and 100 cancellations. This checks
+ownership and replay with fixture transcripts. It does not measure radio
+capacity or the time to transcribe a live room.
+
 ## Batch 079 · A day on one badge
 
 Run `uv --project pilot run --locked pytest -q pilot/tests/test_conference_day.py`.

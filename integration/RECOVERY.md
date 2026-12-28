@@ -1,5 +1,44 @@
 # Offline journal recovery rehearsal
 
+## Batch 084 · Recover one pilot with private notes
+
+From the repository root run
+
+```powershell
+uv --project pilot run --locked pytest -q pilot/tests/test_pilot_recovery.py pilot/tests/test_interrupted_upload.py pilot/tests/test_kube32.py pilot/tests/test_wireless.py
+```
+
+The tests interrupt a simulated wireless fetch and both sides of the
+acknowledgement. They also stop a disposable Python collector during an
+insert and after commit. The badge still has its original clip ID. When the
+collector runs again it either saves the uncommitted clip or acknowledges
+the committed one without another transcription. An active assignment, its
+original keys and the same event are required. Only the test child exits
+abruptly. The host, USB ports, network settings and real services stay up.
+
+The pilot snapshot format adds the notebook and its encrypted test inbox.
+It requires a pilot directory containing `venue.sqlite3`, `voice.sqlite3`
+and `notes.sqlite3`. The SQLite files contain the whole pilot directory's
+event data, so keep the source, snapshot and standby private. The event
+argument verifies the expected event and does not filter other data.
+
+For a controlled rehearsal, stop writes to **all three** files, including
+collectors. Keep the venue secret and operator credentials separately.
+Call `take_pilot_snapshot(primary, snapshot, event)` from
+`integration.journal_snapshot` with directory paths as `pathlib.Path`
+objects. A complete manifest has version 2. After closing the primary,
+call `restore_snapshot(snapshot, standby, event, pilot=True)` with a new
+destination. Verify the active assignment and private preview before
+resuming badge sync. Do not start an incomplete restore.
+
+The test starts the restored services explicitly and uses a simulated radio.
+Kube32 monitors badge availability. Moving a snapshot, fencing the previous
+writer, restarting laptop services and restoring Wi-Fi access remain
+operator steps. A snapshot cannot recover later writes already removed from
+a badge. Protect the original disk until every receipt has been reconciled.
+
+## Two-journal venue and voice rehearsal
+
 Run from the repository root with the existing venue Python environment.
 
 ```powershell
