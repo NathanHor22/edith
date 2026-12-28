@@ -1,5 +1,24 @@
 # Edith venue fleet tooling
 
+## Three battery measurements
+
+Run `python -m fleet.battery_trial KIND FILE.csv` on separate saved traces.
+Use `--max-gap-s` for the permitted sampling interval (default five seconds).
+
+* `charge` expects `time_s,into_pack_ma,status` from an external meter and
+  verified charger states `charging` and `complete`. A minute of continuous
+  completion confirms a transition. Use `--known-start` only when t=0 really
+  was the start. Input mAh measures the observed interval only. A USB current
+  reading includes board consumption and cannot stand in for pack current.
+* `runtime` reads the battery-side discharge trace described below, using
+  the 4,000 mAh planning capacity and a 20% reserve.
+* `retention` uses `time_s,resting_mv` readings under the same powered-off
+  conditions. It reports elapsed time and voltage change only. Measuring
+  remaining mAh requires a separate capacity measurement.
+
+Existing voltage and charger-pin logs do not contain the necessary current
+readings. The tests use invented traces and make no physical runtime claim.
+
 For live health on enrolled compact badges see the
 [Kube32 bridge](../pilot/README.md#kube32-health-monitor) and its
 [wireless mode](../pilot/README.md#wireless-health). The [maintenance desk](../pilot/UPDATES.md)
