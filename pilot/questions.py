@@ -1,6 +1,7 @@
 """Relay one room's Q&A between authenticated Wi-Fi badges and the local voice service."""
 import argparse
 import asyncio
+from collections import deque
 from dataclasses import dataclass
 import hashlib
 import json
@@ -173,7 +174,25 @@ def state(reply):
     raise ValueError("Invalid badge status")
 
 
-async def watch_badge(http, radio, voice, event, room, slots, report):
+class PollBudget:
+    """One bridge shares a rolling limit on early checks across the whole room."""
+
+    def __init__(self):
+        self.early = deque()
+
+    def delay(self, status):
+        if status not in ("recording", "waiting"):
+            return 1
+        now = time.monotonic()
+        while self.early and self.early[0] <= now - 1:
+            self.early.popleft()
+        if len(self.early) >= 25:
+            return 1
+        self.early.append(now)
+        return 0.5
+
+
+async def watch_badge(http, radio, voice, event, room, slots, report, *, polls=None):
     address = f"ws://127.0.0.1:{http.base_url.port}/voice/v1/events/{event}/control"
     failures = 0
     while True:
@@ -216,7 +235,7 @@ async def watch_badge(http, radio, voice, event, room, slots, report):
                         # next command, never use a timer as a badge heartbeat.
                         await socket.send('{"type":"heartbeat"}')
                         reply = None
-                        await asyncio.sleep(1)
+                        await asyncio.sleep(polls.delay(status) if polls else 1)
                         continue
                     await asyncio.sleep(1 if window else 3.5)
                     reply = await radio.request("POLL")
@@ -290,6 +309,7 @@ async def run(args):
                 print(f"Badge {index} generated WAV verified in {await probe(radio):.2f}s", flush=True)
             return
         slots = asyncio.Semaphore(25)
+        polls = PollBudget()
 
         async def watch(index, radio, voice):
             previous = None
@@ -299,7 +319,7 @@ async def run(args):
                 if previous != value:
                     print("Badge", index, value, flush=True)
                     previous = value
-            await watch_badge(http, radio, voice, args.event, args.room, slots, report)
+            await watch_badge(http, radio, voice, args.event, args.room, slots, report, polls=polls)
 
         await asyncio.gather(*(watch(i, *item) for i, item in enumerate(selected, 1)))
 

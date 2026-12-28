@@ -15,7 +15,7 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Meetings | Two physical badges with simulated button inputs exercised undo, durable BLE confirmation, reboot and signed USB sync against FastAPI. | Wearers comparing codes and pressing keys, unsupervised peer choice, revocation after restart and a policy for the 21-encounter limit |
 | Check-in and contact email | Four synthetic guests, two agreed contacts, one cancelled pair, returns, replay, two consent-filtered CSVs and two messages in isolated Miniflare inboxes | Provisioning contact exchange keys, live provider configuration and retention enforcement |
 | Matching | Offline ranking ran with 500 synthetic attendees. OpenAI and ticketing adapters used fixtures. | Human usefulness, event-specific strategy review, opt-in provider checks and delivery to each badge |
-| Q&A | On compact firmware 0.24.2 one spoken question reached the local FastAPI test venue over USB with zero block retries. The badge confirmed receipt. Two local Faster-Whisper models transcribed the same recording. Separately the C client recovered a lost response in simulation. Repeated moderator approval produced one dashboard entry. | Transcript fidelity, end-to-end venue Wi-Fi with real TLS, on-device Opus and persistent clips, noisy-room accuracy |
+| Q&A | On 0.46.0 a physical Opus question reached the private speaker view in 2.173 s over venue Wi-Fi with local transcription. Both private views agreed and the projector stayed clear. Earlier checks recovered an encrypted clip across restart. | Repeated physical timing, noisy-room accuracy, transcript fidelity, simultaneous submissions and the separate badge HTTPS path |
 | Fleet | Two badges passed signed Wi-Fi updates, restart and offline Bluetooth. The first rejected a bad signature and recovered automatically from a failed trial. Earlier checks covered seven sleep cycles per badge, independent rejoin, Lease expiry and controller restart. | Physical AP outage, address changes, full-day load, battery-side current and loss of power during an update |
 | Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use and Kube32 at scale |
 
@@ -49,6 +49,45 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Dashboard control and a generated WAV passed on the local Wi-Fi bridge. Test a live retry on hardware. The separate USB-provisioned HTTPS path still needs physical TLS checks. |
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
+
+**Batch 047.** One enrolled 0.46.0 badge completed the
+[wireless timing rehearsal](../pilot/README.md#time-one-wireless-question).
+An idle 640,044-byte microphone-off transfer verified in 2.91 seconds
+before the prompt opened. A single spoken question then produced a
+48,855-byte Opus clip, one receipt and one private draft on the first
+attempt. Malaysian Whisper ran on an RTX 3060 alongside the local CPU
+transducer. The speaker and moderator views matched the stored wording.
+No text appeared on the projector.
+
+| Observed milestone | Elapsed from the post-mic USB message |
+| --- | ---: |
+| Bridge saw the clip | 590 ms |
+| Transfer finished at the bridge | 855 ms |
+| Server receipt timestamp | 899 ms |
+| Badge acknowledged the receipt | 1,060 ms |
+| Speaker draft visible | **2,173 ms** |
+| Moderator draft visible | **2,205 ms** |
+
+Device preparation took 433 ms within the first interval. The worker
+started 33 ms after the receipt timestamp, decoded for 1,195 ms and
+the speaker view updated about 47 ms later. The acknowledgement and
+transcription overlapped. Durations are rounded independently.
+
+Separately, 12 sequential synthetic questions lasting 16.6–19.9 seconds
+were encoded by the host build of the badge codec before the timer started.
+The median simulated finish to speaker draft was 1.825 seconds, with a
+maximum of 2.450 seconds. All 12 reached both private views within five
+seconds. One used Whisper alone because the secondary reader had no
+usable output. In an additional repeated-sentence check the secondary
+reader's repetition filter triggered. The test now retains the available
+draft and reports the missing reader just as the live worker does.
+
+The physical start is a laptop observation of a USB diagnostic. Serial
+delivery and host scheduling add uncertainty. The endpoints are visible
+DOM text in local headless browsers. The pilot kept audio in memory.
+This measures neither transcription accuracy nor time from a person's
+last word to panel scanout. Repeat on multiple badges with durable
+storage and contention before treating five seconds as a venue target.
 
 **Batch 046.** Both compact badges accepted signed 0.46.0 images in
 their inactive slots under USB supervision. The second lost its

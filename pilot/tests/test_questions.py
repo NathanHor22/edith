@@ -18,6 +18,21 @@ from pilot.wireless import Link, derived
 from test_pilot import assignment_path, checked, clip, new_event, provision, rig, session
 
 
+def test_early_poll_budget_is_shared_and_bounded(monkeypatch):
+    from types import SimpleNamespace
+    now = [0.0]
+    monkeypatch.setattr(q, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    budget = q.PollBudget()
+    for status in ("idle", "open", "saved", "queued", "recovering", "cancelled", "too quiet"):
+        assert budget.delay(status) == 1
+    assert sum(budget.delay("recording") == .5 for _ in range(500)) == 25
+    now[0] = .999
+    assert budget.delay("waiting") == 1
+    now[0] = 1.0
+    assert budget.delay("waiting") == .5
+    assert sum(budget.delay("recording") == .5 for _ in range(500)) == 24
+
+
 def test_probe_never_arms_or_downloads_a_recording():
     # Firmware generates a PCM ramp after the same header as a 20 s clip.
     import io

@@ -109,6 +109,61 @@ uses the same question ID and checks the session, ID and SHA-256 before
 confirming receipt. Firmware through 0.43.0 holds questions only in RAM.
 Kube32 can monitor health independently. It does not transport questions.
 
+While Q&A is open, a bridge can check a recording or preparing badge
+again after half a second. It grants up to 25 such shorter waits per
+rolling second across the room. Other badges keep the one-second wait.
+The upload limit and the separate recovery path are unchanged.
+
+## Time one wireless question
+
+Run from the repo root on the same laptop as the local model. Install
+Edge on Windows or Playwright Chromium elsewhere. This starts a disposable
+loopback venue, a local worker and three headless dashboard views. It needs
+no running pilot, Redis, Agora or hosted model. Keep the test separate from
+an event. See [field measurements](../docs/FIELD.md#one-badge-first).
+
+First use generated mono 16 kHz PCM16 WAV or a pre-encoded badge Ogg file
+of at most 20 seconds. Replace the paths with local files. The CPU reader
+is optional. For Whisper alone omit `--transducer` and `--cpu-slots`.
+
+```powershell
+$reader = @('--model', 'LOCAL_WHISPER', '--device', 'cuda', '--transducer', 'LOCAL_TRANSDUCER', '--cpu-slots', '1')
+uv --project pilot run --locked --extra trial python -m pilot.latency @reader --synthetic GENERATED.ogg
+```
+
+The synthetic clock starts with the clip already encoded. It includes
+the next bridge check, permit, local upload, decode and browser updates.
+It excludes the badge, radio airtime and card write.
+
+For hardware, use a dedicated empty enrolled 0.46+ badge with a test
+card and its private Kube32 worker directory. Stop any other client using
+its USB port. Clear any previous Wi-Fi profile first. Connect the laptop
+to the test LAN and supply the matching `EDITH_VENUE_SECRET`,
+`EDITH_WIFI_SSID` and `EDITH_WIFI_PASSPHRASE` privately. This command
+issues a temporary test identity and starts a five-minute session.
+
+```powershell
+uv --project pilot run --locked --extra trial --extra card python -m pilot.latency @reader --live-usb PORT_A --state PRIVATE_FOLDER --font FONT.ttf
+```
+
+Wait for the microphone-off transfer check and **Badge open**. Lift
+the badge, tap **+**, speak at **Recording** and tap **+** to finish.
+Keep USB attached through verified return. The desk listens to USB for
+timing messages only during capture. Audio travels over the normal
+authenticated Wi-Fi path. The test uses an in-memory voice database and
+never approves a question. It checks that both private views match the
+stored draft and the projector remains clear. If return fails, keep the
+badge at the desk for reconciliation.
+
+All durations are milliseconds. `to_speaker`, `to_moderator`,
+`to_receipt` and `to_saved` share the same start. The physical clock
+starts when the laptop observes the successful post-mic USB log.
+`badge_prepare` is the device-reported work within `to_clip`.
+`fetch` includes the permit request. `decode` includes both readers
+when paired. A missing reader is reported separately. Browser times use
+the first visible text element in the page. They exclude panel scanout,
+the interval from last word to microphone shutdown, and human approval.
+
 ## Recovering a question
 
 Use the updated pilot and bridge with enrolled firmware 0.44.0 or later. **On card**

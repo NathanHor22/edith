@@ -29,7 +29,7 @@ def bearer(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def check_in(desk, admin):
+def check_in(desk, admin, *, device="test-unit", window=600):
     """Use the real event, assignment and voice APIs with a disposable test identity."""
     def post(path, token, body=None):
         result = desk.post(path, headers=bearer(token), json=body)
@@ -44,11 +44,11 @@ def check_in(desk, admin):
         "csv": "external_id,name,delivery_email\npilot,Pilot Guest,guest@example.test\n",
     })
     assignment = post(event + "/assignments", staff, {
-        "operation_id": "issue-badge", "registrant_id": "pilot", "device_id": "test-unit",
+        "operation_id": "issue-badge", "registrant_id": "pilot", "device_id": device,
     })["package"]["assignment_id"]
     credential = post(f"{event}/assignments/{assignment}/voice", staff)
     session = post(f"/voice/v1/events/{EVENT}/sessions", staff, {
-        "room": "Studio", "operation": "opening", "window_seconds": 600,
+        "room": "Studio", "operation": "opening", "window_seconds": window,
     })
     return staff, credential, session
 

@@ -41,6 +41,8 @@ three dashboard views on a laptop. Before testing speech, run the
 [microphone-off Wi-Fi check](pilot/README.md#physical-trial) on the physical badge.
 Local Whisper goes first. [Agora fallback](voice/AGORA.md) requires event opt-in.
 The [live dashboard](voice/README.md#live-dashboard) separates private moderation from the projector.
+The [wireless timing rehearsal](pilot/README.md#time-one-wireless-question) measures
+one question from microphone shutdown to the first private draft on each screen.
 The [rojak trial](voice/bench/ROJAK.md) checks Malay, English and Mandarin switches.
 The [500-badge rehearsal](voice/bench/README.md) covers admission, sharding, Upstash and GPU decoding.
 See the [microphone policy](firmware/edith/audio/README.md) and [battery trials](firmware/edith/power/README.md)
