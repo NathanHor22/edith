@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS main.c wake.c card.c name_card.c assignment.c outbox.c journal.c store.c power.c fleet_wifi.c
+    SRCS main.c wake.c card.c name_card.c assignment.c outbox.c journal.c store.c power.c fleet_wifi.c update.c
          ../radio/radio.c ../radio/peer_link.c ../radio/meet_flow.c ../pair/edith_pair.c
          ../audio/edith_audio.c ../audio/audio_policy.c
          ../question/edith_question.c ../question/question_policy.c
@@ -9,7 +9,7 @@ idf_component_register(
     PRIV_REQUIRES esp_driver_gpio esp_driver_i2c esp_driver_spi esp_lcd esp_timer esp_app_format vfs
                   esp_driver_sdmmc sdmmc fatfs bt esp_hw_support esp_driver_i2s mbedtls
                   esp_wifi esp_netif esp_event esp_http_client json esp_adc esp_driver_usb_serial_jtag
-                  bootloader_support nvs_flash lwip esp_pm)
+                  bootloader_support nvs_flash lwip esp_pm app_update)
 
 if(DEFINED ENV{EDITH_UNIT_DIR})
     file(TO_CMAKE_PATH "$ENV{EDITH_UNIT_DIR}" unit_dir)
@@ -18,4 +18,12 @@ if(DEFINED ENV{EDITH_UNIT_DIR})
     endif()
     target_include_directories(${COMPONENT_LIB} PRIVATE "${unit_dir}")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE EDITH_ENROLLED=1)
+    if(DEFINED ENV{EDITH_UPDATE_DIR})
+        file(TO_CMAKE_PATH "$ENV{EDITH_UPDATE_DIR}" update_dir)
+        if(NOT EXISTS "${update_dir}/edith_verifier.h")
+            message(FATAL_ERROR "Missing release verification key")
+        endif()
+        target_include_directories(${COMPONENT_LIB} PRIVATE "${update_dir}")
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE EDITH_UPDATES=1)
+    endif()
 endif()

@@ -294,7 +294,7 @@ All mutating requests carry an operation ID. Reusing an ID with different conten
 | Kube32 lost | Badge firmware and local venue services continue. Management resumes on reconnect |
 | Lost device | Revoke assignment, reconcile surviving signed evidence and hold unresolved contacts for staff review |
 
-**Fleet status at Batch 039.** The [live bridge](../pilot/README.md#kube32-health-monitor)
+**Fleet status at Batch 040.** The [live bridge](../pilot/README.md#kube32-health-monitor)
 represents each enrolled badge as a separate cordoned Kube32 worker. It authenticates
 a fresh USB or [wireless report](../pilot/README.md#wireless-health) before updating
 that Node. The five-second poll uses a 15-second Lease in active mode. The optional
@@ -302,14 +302,19 @@ radio rest interval extends that Lease. [Private activity traces](../firmware/ed
 measure Wi-Fi station time, display demand, reconnections and report gaps.
 Fleet health cannot establish Q&A availability.
 The badge runs Edith. The laptop runs the Kube32 host control plane and the bridge.
-No pods, firmware rollout or device commands are enabled. The [offline tools](../fleet/README.md)
+Workers are cordoned and run no pods. The [offline tools](../fleet/README.md)
 still inspect saved evidence. The meeting queue, BLE decisions, USB return and venue
 reconciliation are independent of the controller. The desk still selects each pair.
 
+[Supervised updates](../pilot/UPDATES.md) use an explicit list of returned badges.
+Each badge checks its own signed Wi-Fi image before writing its inactive slot.
+USB authorizes the transfer and confirms the exact trial image after 30 seconds
+of healthy reports through Kube32. A reset before confirmation rolls back the
+trial. Health monitoring and Git pushes cannot initiate an update.
+
 Next measure RAM, wake time and battery-side current across a full event against
 a build without the worker. Check DHCP reservations and client isolation at the venue.
-Only then add signed, board-specific OTA with two slots and rollback. Always select a board type
-and an explicit cohort. At one device per 30-second readiness check, 500 checks alone take 4 h 10 min.
+At one device per 30-second readiness check, 500 checks alone take 4 h 10 min.
 Pre-stage updates. Freeze deployments during live sessions. Consider ESP-NOW for short emergency
 messages only after the main recovery path works. No extra relay badges are required for V1.
 

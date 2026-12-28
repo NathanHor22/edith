@@ -16,7 +16,7 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | Check-in and contact email | Four synthetic guests, two agreed contacts, one cancelled pair, returns, replay, two consent-filtered CSVs and two messages in isolated Miniflare inboxes | Provisioning contact exchange keys, live provider configuration and retention enforcement |
 | Matching | Offline ranking ran with 500 synthetic attendees. OpenAI and ticketing adapters used fixtures. | Human usefulness, event-specific strategy review, opt-in provider checks and delivery to each badge |
 | Q&A | On compact firmware 0.24.2 one spoken question reached the local FastAPI test venue over USB with zero block retries. The badge confirmed receipt. Two local Faster-Whisper models transcribed the same recording. Separately the C client recovered a lost response in simulation. Repeated moderator approval produced one dashboard entry. | Transcript fidelity, end-to-end venue Wi-Fi with real TLS, on-device Opus and persistent clips, noisy-room accuracy |
-| Fleet | Two badges reported over Wi-Fi through seven sleep cycles each. Forced disconnect, independent rejoin and offline Bluetooth passed. USB tests also covered Lease expiry and controller restart. | Physical AP outage, address changes, full-day load, battery-side current and signed OTA rollback on a canary |
+| Fleet | Two badges passed signed Wi-Fi updates, restart and offline Bluetooth. The first rejected a bad signature and recovered automatically from a failed trial. Earlier checks covered seven sleep cycles per badge, independent rejoin, Lease expiry and controller restart. | Physical AP outage, address changes, full-day load, battery-side current and loss of power during an update |
 | Scale | [Batch 028](../voice/bench/README.md) kept 500 simulated badges online through a closing burst. All 500 Opus uploads received receipts in 20.31 s with a peak of 25 in flight. Local GPU Whisper produced 500 reviewable results in 54.73 s. A separate restart test verified five shards and Upstash replay. Fleet outages were simulated at 25, 100 and 500 devices. | Venue Wi-Fi, noisy-room accuracy, real device retries, power use and Kube32 at scale |
 
 ## One badge first
@@ -49,6 +49,22 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Session control still uses USB. The provisioned HTTPS path needs real association, TLS and reconnection tests. |
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
 | Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
+
+**Batch 040.** Both 16 MiB flash backups were checked before migration. On the
+first badge, the 0.40.0 baseline and rollback bootloader passed USB readback.
+A modified release signature inside a valid encrypted envelope left both slots
+and the OTA selectors unchanged. A signed, private 0.40.1 test build reset
+before acceptance. The bootloader marked it aborted. The 0.40.0 digest still
+matched after an independent restart. The first badge then accepted 0.40.2
+over Wi-Fi and passed a hard restart before the second badge was migrated.
+
+Both units passed the 30-second Kube32 readiness check, flash readback and
+[USB verification](../pilot/UPDATES.md) of 0.40.2 in slot 0 with 0.40.0
+preserved in slot 1. Both passed synthetic issue, return and reassignment,
+mutual Bluetooth authentication with the controller stopped, and a fresh
+controller health check. The laptop rejoined its original network. These
+were sequential, USB-powered trials. Power interruption during flash writes,
+the 90-second timeout on hardware and large deployments remain untested.
 
 **Batch 039.** A 24-hour simulation exercised 4,800 scheduled wake cycles
 in the firmware timing policy across the 32-bit millisecond boundary.

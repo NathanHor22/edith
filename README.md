@@ -7,7 +7,7 @@ recommendation. They should leave with a private email containing only the conta
 each person agreed to share. A separate, deliberate action lets them ask the speaker a
 question. Networking never records a conversation.
 
-**Current stage — compact firmware 0.39.1 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.40.2 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 supports [verified check-in and return](pilot/README.md#enrolled-badges), lift and button wake,
 six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. Two physical badges authenticated in both directions.
@@ -17,7 +17,8 @@ each enrolled badge keeps encrypted approvals through a restart. The USB desk
 syncs both to the local venue. Badge storage contains no contact details.
 The [Kube32 pilot](pilot/README.md#kube32-health-monitor) registers the badges as
 workers through a laptop bridge. They report health over USB or
-[local Wi-Fi](pilot/README.md#wireless-health). The separate
+[local Wi-Fi](pilot/README.md#wireless-health). Staff can [update returned badges](pilot/UPDATES.md)
+one at a time over Wi-Fi, with USB supervision and automatic rollback during the trial boot. The separate
 [fleet tools](fleet/README.md) analyse saved observations. The pilot uses synthetic attendees. One spoken
 question reached local moderation from the physical badge over USB.
 

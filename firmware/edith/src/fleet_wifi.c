@@ -1,4 +1,5 @@
 #include "fleet_wifi.h"
+#include "update.h"
 
 #ifndef EDITH_ENROLLED
 void fleet_pause(void) {}
@@ -35,6 +36,7 @@ static struct {
     fleet_policy_t policy;
     int64_t poll;
     uint32_t initial_view;
+    bool armed_once;
     uint8_t request[32], response[32], last[8];
 } session;
 static esp_netif_t *station;
@@ -79,6 +81,9 @@ static void event(void *ctx, esp_event_base_t base, int32_t id, void *data) {
 }
 
 void fleet_pause(void) {
+#ifdef EDITH_UPDATES
+    update_abort();
+#endif
     if (fd >= 0) close(fd);
     fd = -1;
     address[0] = 0;
@@ -286,7 +291,22 @@ static bool configure(const char *args) {
     return ok;
 }
 
-bool fleet_command(const char *line) {
+bool fleet_command(const char *line, bool empty) {
+#ifdef EDITH_UPDATES
+    if (!strncmp(line, "A UPDATE ", 9)) {
+        int64_t t = esp_timer_get_time();
+        if (empty && fd >= 0 && !session.armed_once && !session.policy.rest &&
+            session.policy.expires - t > 50000000 &&
+            update_arm(line + 9, session.request, session.response, address)) {
+            session.armed_once = true;
+            session.policy.deadline = t + 40000000;
+            puts("A LISTENING");
+        } else puts("A ERR");
+        return true;
+    }
+#else
+    (void)empty;
+#endif
     if (!strcmp(line, "A SEED")) {
         uint8_t data[32] = "wifi-v1", digest[32];
         memcpy(data + 8, boot_seed, 16);

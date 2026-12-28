@@ -48,7 +48,7 @@ bytes. Local transcription is a separate [voice worker](../voice/README.md#local
 
 ## Enrolled badges
 
-Use the current 0.39.1 enrolled firmware with this desk. Return older badges using
+Use the current 0.40.2 enrolled firmware with this desk. Return older badges using
 their matching desk version before upgrading. Keep the board, cable and
 laptop under staff control. The desk verifies the signed guest record and renders the
 name. The badge verifies the venue's permission to show those pixels. Staff still
@@ -143,7 +143,7 @@ uv --project pilot run --locked --extra card python -m pilot.wireless --state PR
 uv --project pilot run --locked python -m pilot.wireless --state PRIVATE_FOLDER watch --ca CA_PEM
 ```
 
-On 0.39.1, add `--trace --duration 180` to collect three minutes of
+On 0.39.1 or later, add `--trace --duration 180` to collect three minutes of
 [activity counters](../firmware/edith/power/README.md#wireless-activity-trial)
 in a separate private CSV per badge. The monitoring deadline stops polling.
 The independent badge session still expires at its configured lifetime.
@@ -155,7 +155,8 @@ station sleeps. Missed replies never renew a Lease. Bluetooth and Q&A
 take priority and can temporarily cause Unknown status. A longer outage
 can add up to 65 seconds of retry delay before the next association.
 Changing DHCP addresses or restarting the badge requires setup again.
-This is a two-badge health pilot. Firmware rollout is disabled.
+The monitor only reports health. [Signed updates](UPDATES.md) have a
+separate staff command for returned, empty badges.
 
 5. Stop the monitor and clear the sessions and local profiles. Setup
    runs per badge. If one fails, clear any already set up before retrying.
@@ -392,7 +393,8 @@ Batch 037 uses the [Kube32 host control plane](https://github.com/NathanHor22/ku
 and two enrolled compact badges over private USB. Each physical badge signs
 its own health. The laptop operates one Kube32 Node and Lease per badge.
 All Nodes in this trial are cordoned with zero pod capacity. The bridge has
-no inbound listener, pod runtime, update path or access to meeting receipts.
+no inbound listener, pod runtime or access to meeting receipts. The separate
+[maintenance tool](UPDATES.md) checks the same worker identity and readiness.
 
 1. Use an isolated test controller on the same laptop with persistent storage,
    HTTPS, a private administrator token and the API confined to loopback.

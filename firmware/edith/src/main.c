@@ -4,6 +4,7 @@
 // Serial 'j' and 't' probe and exercise the microSD test journal (store.c).
 #include "card.h"
 #include "assignment.h"
+#include "update.h"
 #include "fleet_wifi.h"
 #include "power.h"
 #include "edith_question.h"
@@ -235,7 +236,7 @@ static void usb_input(int c, uint32_t now) {
             if (used < sizeof line && (line[0] == 'I' || line[0] == 'A' || !radio_active())) {
                 line[used] = 0;
                 if (line[0] == 'I' || line[0] == 'A') name_command(line, now);
-                else {
+                else if (!update_locked()) {
                     fleet_pause();
                     if (line[0] == 'V') venue_live_usb_line(line, used, stdout);
                     else edith_question_usb_line(line);
@@ -259,6 +260,7 @@ static void usb_input(int c, uint32_t now) {
     if (c == 'p') power_report();
     if (c == 'i') power_interval();
     if (c == 'w') wake_request(&wake, now, WAKE_SERIAL);
+    if (update_locked()) return;
     if (c == 'b' && edith_question_view().state == EDITH_QUESTION_IDLE && !edith_question_checking()) radio_find(now);
     if ((c == 'j' || c == 't') && !store_request(c)) ESP_LOGW(TAG, "storage busy");
 }
@@ -355,7 +357,7 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B39 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B40 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "offline. Bluetooth on demand only. Audio off");
 
@@ -377,11 +379,14 @@ void app_main(void) {
     }
     imu_ok = imu_start();
     store_start(); // the card is not touched until 'j' or 't'
-    if (!venue_live_init()) ESP_LOGW(TAG, "Wi-Fi handoff unavailable");
+    bool venue_ok = venue_live_init();
+    if (!venue_ok) ESP_LOGW(TAG, "Wi-Fi handoff unavailable");
     size_t psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
     ESP_LOGI(TAG, "PSRAM %u bytes", (unsigned)psram);
-    if (psram < 640044 || !lcd_ok || edith_question_init(i2c, stdout) != ESP_OK)
+    bool audio_ok = psram >= 640044 && lcd_ok && edith_question_init(i2c, stdout) == ESP_OK;
+    if (!audio_ok)
         ESP_LOGW(TAG, "Q&A unavailable, identity and discovery remain enabled");
+    update_init(audio_ok && venue_ok && imu_ok && power_scaling());
     // Driverless USB Serial/JTAG reads never wait: in the default blocking mode, read() fetches one
     // byte from the FIFO or returns at once. O_NONBLOCK would skip that fetch and read nothing.
     fcntl(STDIN_FILENO, F_SETFL, 0);
@@ -402,7 +407,7 @@ void app_main(void) {
         }
         bool plus = gpio_get_level(PIN_BUTTON) == 0;
         bool minus = gpio_get_level(PIN_MINUS) == 0;
-        edith_question_buttons(plus, minus);
+        if (!update_locked()) edith_question_buttons(plus, minus);
         int action = button_feed(&button, now, plus);
         if (action == BUTTON_PRESS) {
             ++plus_count;
@@ -410,7 +415,8 @@ void app_main(void) {
         }
         int minus_action = button_feed(&minus_button, now, minus);
         if (minus_action == BUTTON_PRESS) ++minus_count;
-        if (action == BUTTON_LONG && view.state == EDITH_QUESTION_IDLE && !edith_question_checking()) radio_find(now);
+        if (action == BUTTON_LONG && !update_locked() && view.state == EDITH_QUESTION_IDLE &&
+            !edith_question_checking()) radio_find(now);
         if (button_feed(&power, now, gpio_get_level(PIN_POWER) == 0) == BUTTON_LONG) power_off();
         unsigned char c;
         usb_input(EOF, now);
@@ -435,6 +441,9 @@ void app_main(void) {
         wake_update(&wake, now);
         edith_question_view_t next = edith_question_view();
         fleet_tick(now, radio_active() || next.state != EDITH_QUESTION_IDLE || edith_question_checking());
+        if (update_locked()) update_tick(lcd_ok && imu_ok && !name_card.visible &&
+                                         !assignment_has_records() && !radio_active() &&
+                                         next.state == EDITH_QUESTION_IDLE);
         bool verified = radio_verified();
         meet_view_t prompt = radio_meeting();
         bool transition = meeting.state != prompt.state;

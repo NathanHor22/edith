@@ -13,4 +13,9 @@ edith_unit.h
 *.token
 *.wifi
 activity-*.csv
+edith_verifier.h
+*.sig
+*.p8
+*.bin
+*.elf
 key.der

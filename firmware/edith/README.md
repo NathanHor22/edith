@@ -12,6 +12,17 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 040 · Supervised Wi-Fi updates
+
+The [maintenance desk](../../pilot/UPDATES.md) requires a matched rollback
+bootloader, a registered badge and a release verifier. Builds without both
+`EDITH_UNIT_DIR` and `EDITH_UPDATE_DIR` omit the wireless installer. A fresh
+build is required when changing either directory or the rollback setting.
+The unit accepts an update only while empty and idle on trusted USB. It
+verifies the entire encrypted transfer in PSRAM before writing the inactive
+application. A trial must pass the desk checks within 90 seconds of update
+initialization. A reboot before acceptance restores the previous application.
+
 ## Batch 039 · Power and repeated reconnection
 
 The compact build uses [ESP-IDF dynamic frequency scaling](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32s3/api-reference/system/power_management.html)
@@ -296,9 +307,10 @@ Settings: 16 MB flash, DIO at 40 MHz, console on USB Serial/JTAG. The firmware v
 `PROJECT_VER` in `CMakeLists.txt` and is printed at boot.
 
 The tested badge has `ota_0` at 0x20000, `ota_1` at 0x410000, both 0x3f0000 bytes, and a `model`
-data partition (subtype 0x82) at 0x800000. The app does not write to these partitions.
-For an existing badge, back it up, verify its own layout and active slot, then install and verify
-the application in the inactive slot before switching. A generic full upload can overwrite the
+data partition (subtype 0x82) at 0x800000. Signed updates write only the inactive application
+and OTA selection data. The model partition stays untouched.
+For an existing badge, back it up and verify its own layout, active slot and bootloader
+before following the maintenance procedure. A generic full upload can overwrite the
 bootloader, partition table and OTA selection. Keep device-specific backups out of source control.
 
 ## Batch 005 discovery

@@ -1,6 +1,7 @@
 // One trusted desk, one challenge, one operation.
 #include "assignment.h"
 #include "fleet_wifi.h"
+#include "update.h"
 #include "outbox.h"
 #include "power.h"
 #include "esp_app_desc.h"
@@ -331,7 +332,19 @@ void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void
         puts("A LOCKED");
         return;
     }
-    if (fleet_command(line)) return;
+    bool empty = !owner[0] && !card->visible && !card->lifetime_ms &&
+                 !pending.until && !outbox_count();
+#ifdef EDITH_UPDATES
+    if (!strncmp(line, "A BOOT ", 7) || !strncmp(line, "A CONFIRM ", 10)) {
+        if (!empty || !update_command(line)) puts("A ERR");
+        return;
+    }
+#endif
+    if (update_locked()) {
+        puts("A BUSY");
+        return;
+    }
+    if (fleet_command(line, empty)) return;
     if (!strncmp(line, "A HELLO ", 8)) {
         close_challenge(card);
         if (identify(line + 8, card)) return;

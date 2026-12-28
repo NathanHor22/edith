@@ -2,8 +2,9 @@
 
 For live health on enrolled compact badges see the
 [Kube32 bridge](../pilot/README.md#kube32-health-monitor) and its
-[wireless mode](../pilot/README.md#wireless-health). The commands
-below are separate offline analysis tools.
+[wireless mode](../pilot/README.md#wireless-health). The [maintenance desk](../pilot/UPDATES.md)
+uses Kube32 Node and Lease reports to gate signed per-device updates. It does
+not submit a Kube32 `FirmwareRollout`. The commands below analyse saved data.
 
 Use Python 3.9+ from the repository root. The CLI reads saved artifacts and sends no network or
 device commands. Results are JSON. The Python standard library is the only dependency.
