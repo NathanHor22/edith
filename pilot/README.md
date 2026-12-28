@@ -48,7 +48,8 @@ bytes. Local transcription is a separate [voice worker](../voice/README.md#local
 
 ## Enrolled badges
 
-Batch 033 uses one trusted USB desk and synthetic guests. Keep the board, cable and
+Use the current 0.36.0 enrolled firmware with this desk. Return older badges using
+their matching desk version before upgrading. Keep the board, cable and
 laptop under staff control. The desk verifies the signed guest record and renders the
 name. The badge verifies the venue's permission to show those pixels. Staff still
 check who receives the badge. USB carries readable name pixels and this development
@@ -89,10 +90,12 @@ uv --project pilot run --locked --extra card python -m pilot.badge --port COM_NU
 uv --project pilot run --locked --extra card python -m pilot.badge --port COM_NUMBER --event EVENT --assignment ASSIGNMENT_ID return
 ```
 
-Expiry and reboot leave the venue assignment in place. Retry a lost return with the
+Expiry and reboot leave the venue assignment in place. The desk retries a timed-out
+identification once with a fresh challenge. Retry a lost return with the
 same assignment to obtain a fresh receipt or confirm an earlier success. For `A BUSY`,
 finish or cancel pending questions and wait for discovery to end. For `A LOCKED`,
-verify that this board has its own enrolled image. For `A PANEL`, quarantine the
+verify that this board has its own enrolled image and readable NVS. Keep the
+unit aside if its storage cannot be verified. For `A PANEL`, quarantine the
 badge, revoke the assignment if the guest needs a replacement, then repair the
 display and retry the return. There is no forced return for enrolled badges.
 
@@ -107,7 +110,7 @@ uv --project pilot run --locked --extra card python -m pytest -q -s pilot/tests/
 
 ## Bluetooth trial
 
-Use two separately enrolled compact badges (0.34.0 or later) on private USB cables. Issue
+Use two separately enrolled compact badges on private USB cables. Issue
 two distinct synthetic assignments in the same event with at least 90 seconds
 remaining. Close other serial tools. With the event operator token set as above,
 run from the repository root.
@@ -131,7 +134,7 @@ It requires two physical units to validate the radio. For the host tests, run
 
 ## Meeting confirmation and undo
 
-For Batch 035, use two 0.35.0 badges with at least 155 seconds left on both
+For the Batch 035 practice flow, use two badges with at least 155 seconds left on both
 synthetic assignments. Follow the Bluetooth trial setup above. Run the command
 when both wearers have the badges in hand.
 
@@ -151,7 +154,35 @@ uv --project pilot run --locked --extra card python -m pilot.ble_trial --event E
 
 The desk only starts the trial and checks outcomes. The buttons and encrypted
 Bluetooth link handle both decisions. The trial ends without saving a contact.
-Keep testing on synthetic assignments until persistent receipts are integrated.
+
+## Saved meetings
+
+Use two enrolled 0.36.0 badges and synthetic assignments. Keep the venue
+database and its secret for the whole trial, including restarts. Follow the
+same setup and timing as the practice flow, then choose `--save` in place of
+`--meet`. The desk still selects the pair. Each attendee compares the code
+and chooses **Save** with **+** or **Skip** with **−**. Either can undo for
+30 seconds. Only **Saved** means both badges reported a local commit.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.ble_trial --event EVENT --central PORT_A ASSIGNMENT_A --peripheral PORT_B ASSIGNMENT_B --save
+uv --project pilot run --locked --extra card python -m pilot.badge --port PORT_A --event EVENT --assignment ASSIGNMENT_A sync
+uv --project pilot run --locked --extra card python -m pilot.badge --port PORT_B --event EVENT --assignment ASSIGNMENT_B sync
+```
+
+1. In a controlled test, restart both badges after **Saved**, before either
+   sync. An `expired` card with a pending queue still belongs to its original
+   assignment. Reissue that assignment to resume wearing it, or sync directly.
+2. Sync one badge. Check the venue for one pending encounter. Sync the other
+   for one saved encounter. Repeat both syncs. The receipt IDs stay the same.
+3. Run `return` for each badge. It repeats sync, obtains a wipe authorization
+   for the complete inventory, checks that the badge is empty and completes
+   the venue return. Sync alone leaves each badge's copy intact.
+
+If a write or link fails, sync both badges before retrying. A single approval
+stays pending. A held receipt needs staff review. Never reassign a badge that
+cannot prove a successful return. The queue holds 21 approvals per assignment.
+The pilot has no automatic Wi-Fi sync or live email delivery.
 
 ## Name card
 

@@ -1,5 +1,6 @@
-// One trusted desk, one challenge, one operation. No event state in flash.
+// One trusted desk, one challenge, one operation.
 #include "assignment.h"
+#include "outbox.h"
 #include "checksum.h"
 #include "edith_question.h"
 #include "radio.h"
@@ -19,6 +20,7 @@
 
 #ifndef EDITH_ENROLLED
 void assignment_init(void) {}
+bool assignment_has_records(void) { return false; }
 void assignment_tick(name_card_t *card) { (void)card; }
 bool assignment_allows(const char *line) { (void)line; return true; }
 void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void)) {
@@ -30,6 +32,7 @@ void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void
 
 static bool ready;
 static char owner[33];
+static approval_t candidate;
 static struct {
     uint8_t seed[16];
     uint64_t counter;
@@ -67,7 +70,7 @@ static bool authorized(const char *message, const char *grant) {
 }
 
 void assignment_init(void) {
-    uint8_t address[6], hash[32];
+    uint8_t address[6], hash[32], seed[16];
     char id[25];
     if (esp_efuse_mac_get_default(address) != ESP_OK ||
         mbedtls_sha256(address, sizeof address, hash, 0)) return;
@@ -76,8 +79,14 @@ void assignment_init(void) {
     // Before power_init takes ownership of the ADC.
     bootloader_random_enable();
     esp_fill_random(boot.seed, sizeof boot.seed);
+    esp_fill_random(seed, sizeof seed);
     bootloader_random_disable();
-    ready = true;
+    ready = outbox_open(owner, unit_key, seed);
+    venue_erase(seed, sizeof seed);
+}
+
+bool assignment_has_records(void) {
+    return !ready || !outbox_healthy() || outbox_count() != 0;
 }
 
 static void close_challenge(name_card_t *card) {
@@ -90,7 +99,8 @@ void assignment_tick(name_card_t *card) {
 }
 
 bool assignment_allows(const char *line) {
-    return ready && !owner[0] && pending.until > esp_timer_get_time() &&
+    return ready && outbox_healthy() && (!owner[0] || !strcmp(owner, pending.id)) &&
+           pending.until > esp_timer_get_time() &&
            (!strncmp(line, "I BEGIN ", 8) || !strncmp(line, "I ROW ", 6));
 }
 
@@ -113,11 +123,12 @@ static bool identify(const char *args, name_card_t *card) {
 }
 
 static bool clear_idle(void) {
+    venue_erase(&candidate, sizeof candidate);
     return radio_clear_idle() && edith_question_clear_idle() && venue_live_clear_idle();
 }
 
 static bool issue(const char *grant, name_card_t *card, bool (*redraw)(void)) {
-    if (owner[0] || card->visible || card->rows != NAME_H) return false;
+    if ((owner[0] && strcmp(owner, pending.id)) || card->visible || card->rows != NAME_H) return false;
     uint8_t hash[32];
     if (mbedtls_sha256(card->bytes + 4, sizeof card->bytes - 4, hash, 0)) return false;
     char digest[65], message[192];
@@ -137,22 +148,111 @@ static bool issue(const char *grant, name_card_t *card, bool (*redraw)(void)) {
     return true;
 }
 
-static bool arm_link(const char *args, const name_card_t *card, bool meeting) {
+static bool persist(void) {
+    bool ok = outbox_append(owner, &candidate);
+    venue_erase(&candidate, sizeof candidate);
+    return ok;
+}
+
+static bool arm_link(const char *args, const name_card_t *card, bool meeting, bool save) {
     const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
     uint32_t elapsed = now - card->started_ms;
     if (!card->visible || !owner[0] || strcmp(owner, pending.id) ||
         elapsed >= card->lifetime_ms || card->lifetime_ms - elapsed < (meeting ? 135000 : 70000) ||
-        strlen(args) != 2 + EDL_SIZE + 1 + 64 || args[1] != ' ' || args[2 + EDL_SIZE] != ' ')
+        strlen(args) != 2 + EDL_SIZE + 1 + (save ? 42 : 0) + 64 ||
+        args[1] != ' ' || args[2 + EDL_SIZE] != ' ')
         return false;
-    char message[224], ticket[EDL_SIZE + 1] = {0};
+    char message[288], ticket[EDL_SIZE + 1] = {0};
     memcpy(ticket, args + 2, EDL_SIZE);
-    snprintf(message, sizeof message, "%s\n%s\n%s\n%c\n%s", meeting ? "edith-meet-v1" : "edith-link-v1",
+    const char *purpose = save ? "edith-save-v1" : meeting ? "edith-meet-v1" : "edith-link-v1";
+    int used = snprintf(message, sizeof message, "%s\n%s\n%s\n%c\n%s", purpose,
              pending.nonce, owner, args[0], ticket);
-    bool ok = authorized(message, args + 3 + EDL_SIZE) && radio_arm(args[0], ticket, now, meeting);
+    const char *grant = args + 3 + EDL_SIZE;
+    approval_t record = {0};
+    bool ok = true;
+    if (save) {
+        // 32 hex peer ID, 8 hex consent version, one share-mask digit.
+        uint8_t digest[32];
+        ok = outbox_count() < OUTBOX_CAP && grant[41] == ' ' &&
+             strspn(grant, "0123456789abcdef") == 41 && grant[40] <= '7' &&
+             memcmp(owner, grant, 32) && !mbedtls_sha256((const uint8_t *)ticket, EDL_SIZE, digest, 0);
+        if (ok) {
+            memcpy(record.peer, grant, 32);
+            hex(digest, 16, record.encounter);
+            record.share = (uint8_t)(grant[40] - '0');
+            ok = sscanf(grant + 32, "%8" SCNx32, &record.version) == 1 && record.version;
+        }
+        snprintf(message + used, sizeof message - used, "\n%.41s", grant);
+        grant += 42;
+    }
+    ok = ok && authorized(message, grant) &&
+         radio_arm(args[0], ticket, now, meeting, save ? persist : NULL);
+    if (ok) candidate = record;
     venue_erase(ticket, sizeof ticket);
     venue_erase(message, sizeof message);
     if (ok) puts("A ARMED");
     return ok;
+}
+
+static bool receipt_id(const approval_t *row, char id[33]) {
+    uint8_t hash[32];
+    char pair[66];
+    snprintf(pair, sizeof pair, "%s\n%s", row->encounter, owner);
+    if (mbedtls_sha256((const uint8_t *)pair, 65, hash, 0)) return false;
+    hex(hash, 16, id);
+    return true;
+}
+
+static bool read_row(const char *args) {
+    // Only a fresh grant for this assignment, event and index can export a row.
+    size_t n = strspn(args, "abcdefghijklmnopqrstuvwxyz0123456789-");
+    if (n < 3 || n > 64 || args[n] != ' ' || strlen(args + n + 1) != 67 ||
+        strspn(args + n + 1, "0123456789") != 2 || args[n + 3] != ' ') return false;
+    unsigned i = (args[n + 1] - '0') * 10 + args[n + 2] - '0';
+    char message[288];
+    snprintf(message, sizeof message, "edith-read-v1\n%s\n%.*s\n%s\n%.2s",
+             pending.nonce, (int)n, args, pending.id, args + n + 1);
+    if (!authorized(message, args + n + 4) || i > outbox_count()) return false;
+    if (i == outbox_count()) {
+        puts("A END");
+        return true;
+    }
+    const approval_t *row = outbox_get(i);
+    char id[33], tag[65];
+    if (!row || !receipt_id(row, id)) return false;
+    // Sign the same canonical v1 receipt as the venue. The event is supplied
+    // by the authenticated desk so the badge never has to store its name.
+    static const char *fields[] = {"", "email", "phone", "email,phone", "linkedin",
+        "email,linkedin", "linkedin,phone", "email,linkedin,phone"};
+    if (row->share >= 8) return false;
+    uint8_t key[32], raw[32];
+    const mbedtls_md_info_t *md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    snprintf(message, sizeof message, "edith-compact-receipt-v1\n%.*s\n%s", (int)n, args, owner);
+    if (!md || mbedtls_md_hmac(md, unit_key, sizeof unit_key, (uint8_t *)message, strlen(message), key))
+        return false;
+    int len = snprintf(message, sizeof message, "edith-receipt-v1\n%s\n%.*s\n%s\n%s\n%s\napprove\n%" PRIu32 "\n%s",
+                       id, (int)n, args, row->encounter, owner, row->peer, row->version, fields[row->share]);
+    bool ok = len > 0 && (size_t)len < sizeof message &&
+              !mbedtls_md_hmac(md, key, sizeof key, (uint8_t *)message, len, raw);
+    venue_erase(key, sizeof key);
+    if (!ok) return false;
+    hex(raw, sizeof raw, tag);
+    venue_erase(raw, sizeof raw);
+    printf("A ROW %s %s %s %" PRIu32 " %u %s\n", id, row->encounter, row->peer,
+           row->version, (unsigned)row->share, tag);
+    return true;
+}
+
+static bool inventory(char digest[65]) {
+    char ids[OUTBOX_CAP * 32 + 1];
+    uint8_t hash[32];
+    for (unsigned i = 0; i < outbox_count(); ++i) {
+        const approval_t *row = outbox_get(i);
+        if (!row || !receipt_id(row, ids + 32 * i)) return false;
+    }
+    if (mbedtls_sha256((uint8_t *)ids, outbox_count() * 32, hash, 0)) return false;
+    hex(hash, sizeof hash, digest);
+    return true;
 }
 
 static bool wipe(const char *args, name_card_t *card, bool (*redraw)(void)) {
@@ -161,10 +261,15 @@ static bool wipe(const char *args, name_card_t *card, bool (*redraw)(void)) {
     const char *op = args + n + 1;
     if (strlen(op) != 104 || strncmp(op, "return-", 7) ||
         strspn(op + 7, "0123456789abcdef") != 32 || op[39] != ' ') return false;
-    char message[224], proof[65];
-    snprintf(message, sizeof message, "edith-clear-v1\n%s\n%.*s\n%s\n%.39s",
+    char message[288], proof[65];
+    int used = snprintf(message, sizeof message, "edith-clear-v1\n%s\n%.*s\n%s\n%.39s",
              pending.nonce, (int)n, args, pending.id, op);
-    if (!authorized(message, op + 40) || !clear_idle()) return false;
+    if (outbox_count()) {
+        char digest[65];
+        if (!inventory(digest)) return false;
+        snprintf(message + used, sizeof message - used, "\n%s", digest);
+    }
+    if (!authorized(message, op + 40) || !clear_idle() || !outbox_clear()) return false;
     name_clear(card);
     venue_erase(owner, sizeof owner);
     if (!redraw()) {
@@ -184,7 +289,7 @@ static bool wipe(const char *args, name_card_t *card, bool (*redraw)(void)) {
 
 void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void)) {
     bool ok = false;
-    if (!ready) {
+    if (!ready || !outbox_healthy()) {
         puts("A LOCKED");
         return;
     }
@@ -193,8 +298,10 @@ void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void
         if (identify(line + 8, card)) return;
     } else if (pending.until > esp_timer_get_time()) {
         if (!strncmp(line, "A SHOW ", 7)) ok = issue(line + 7, card, redraw);
-        else if (!strncmp(line, "A LINK ", 7)) ok = arm_link(line + 7, card, false);
-        else if (!strncmp(line, "A MEET ", 7)) ok = arm_link(line + 7, card, true);
+        else if (!strncmp(line, "A LINK ", 7)) ok = arm_link(line + 7, card, false, false);
+        else if (!strncmp(line, "A MEET ", 7)) ok = arm_link(line + 7, card, true, false);
+        else if (!strncmp(line, "A SAVE ", 7)) ok = arm_link(line + 7, card, true, true);
+        else if (!strncmp(line, "A READ ", 7)) ok = read_row(line + 7);
         else if (!strncmp(line, "A WIPE ", 7)) ok = wipe(line + 7, card, redraw);
     }
     close_challenge(card);

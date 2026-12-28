@@ -44,6 +44,7 @@ static uint16_t proof_handle;
 // decision in each direction on the verified connection. No USB approval path.
 static meet_flow_t flow;
 static bool meeting;
+static bool (*persist)(void);
 static uint16_t match_code;
 static uint32_t next_poll;
 static atomic_bool polling;
@@ -270,9 +271,10 @@ bool radio_verified(void) { return radio_active() && atomic_load(&verified); }
 
 meet_view_t radio_meeting(void) { return flow.view; }
 
-bool radio_arm(char side, const char *ticket, uint32_t now, bool meet) {
+bool radio_arm(char side, const char *ticket, uint32_t now, bool meet, bool (*save)(void)) {
     if (radio_active() || !edl_arm(&trial, side, ticket, now)) return false;
     meeting = meet;
+    persist = save;
     return true;
 }
 
@@ -280,6 +282,7 @@ bool radio_clear_idle(void) {
     if (radio_active()) return false;
     edl_clear(&trial);
     meeting = false;
+    persist = NULL;
     match_code = 0;
     flow = (meet_flow_t){0};
     memset(alias, 0, sizeof alias);
@@ -337,6 +340,8 @@ void radio_find(uint32_t now) {
 static void meeting_tick(uint32_t now, bool plus, bool minus) {
     if (flow.view.state == MEET_IDLE) {
         meet_start(&flow, now, match_code);
+        flow.persist = persist;
+        flow.view.durable = persist != NULL;
         next_poll = now;
         // Reserve a full approval window and a full undo window even after
         // slow discovery. The signed assignment must outlive both.

@@ -3,7 +3,7 @@ import secrets
 
 import pytest
 
-from edith_venue.security import mac_hex, unit_id, unit_key, wipe_message
+from edith_venue.security import mac_hex, receipt_message, sha256_hex, unit_id, unit_key, wipe_message
 
 
 def assigned(venue, event, settings):
@@ -158,3 +158,78 @@ def test_release_requires_hardware_and_reconciled_receipts(venue, event, setting
     assert venue.client.post(other + "/return", headers=op,
                              json={**original, "operation_id": "return-" + second.assignment_id}).status_code == 422
     assert venue.client.get(other + "/package", headers=op).status_code == 200
+
+
+def test_saved_approvals_are_scoped_replayable_and_required_for_clear(venue, event, settings):
+    e, op = event
+    path, a, key = assigned(venue, event, settings)
+    b = venue.assign(e, op, "syn-b", unit_id(secrets.token_bytes(6)))
+    other_key = unit_key(settings.master_secret, b.package["device_id"])
+
+    def peer(who, secret):
+        proof = challenge(who, secret, "bound")
+        return dict(assignment_id=who.assignment_id, **{k: proof[k] for k in ("state", "challenge", "nonce", "proof")})
+
+    left, right = peer(a, key), peer(b, other_key)
+    request = dict(central=left, peripheral=right, save=True)
+    url = f"/v1/events/{e}/link-trials"
+    assert venue.client.post(url, headers=op, json=request).status_code == 422
+    response = venue.client.post(url, headers=op, json=dict(request, meeting=True))
+    response.raise_for_status()
+    data = response.json()
+    encounter = sha256_hex(data["ticket"])[:32]
+    records = []
+    for side, who, other, secret, mask in (("C", left, right, key, 7), ("P", right, left, other_key, 1)):
+        aid = who["assignment_id"]
+        context = other["assignment_id"] + f"00000001{mask}"
+        assert data[side + "_context"] == context
+        message = "\n".join(("edith-save-v1", who["nonce"], aid, side, data["ticket"], context))
+        assert data[side] == mac_hex(secret, message.encode())
+        rid = sha256_hex(encounter + "\n" + aid)[:32]
+        row = dict(event_id=e, assignment_id=aid, peer_assignment_id=other["assignment_id"],
+                   kind="approve", consent_version=1, receipt_id=rid, encounter_id=encounter,
+                   share=["email", "linkedin", "phone"] if mask == 7 else ["email"])
+        derived = bytes.fromhex(mac_hex(secret, f"edith-compact-receipt-v1\n{e}\n{aid}".encode()))
+        records.append(dict(row, mac=mac_hex(derived, receipt_message(**row))))
+
+    body = challenge(a, key, "expired")
+    ids = [records[0]["receipt_id"]]
+
+    def request_grant(action, **fields):
+        return venue.client.post(path + "/badge", headers=op, json=dict(body, action=action, **fields))
+
+    assert request_grant("read", index=22).status_code == 422
+    read = request_grant("read", index=0).json()
+    message = "\n".join(("edith-read-v1", body["nonce"], e, a.assignment_id, "00"))
+    assert read["grant"] == mac_hex(key, message.encode())
+    assert request_grant("wipe", inventory=ids).status_code == 409
+    assert venue.sync(e, op, a.receipt(encounter, b))[0]["reason"] == "bad_signature"
+    tampered = dict(records[0], share=[])
+    assert venue.sync(e, op, tampered)[0]["reason"] == "bad_signature"
+    assert venue.sync(e, op, records[0])[0]["encounter_state"] == "pending"
+    assert venue.sync(e, op, records[0])[0]["status"] == "duplicate"
+    assert venue.sync(e, op, records[1])[0]["encounter_state"] == "saved"
+    assert request_grant("wipe", inventory=[records[1]["receipt_id"]]).status_code == 409
+    assert request_grant("wipe", inventory=ids + ids).status_code == 409
+    result = request_grant("wipe", inventory=ids).json()
+    message = "\n".join(("edith-clear-v1", body["nonce"], e, a.assignment_id,
+                         result["operation_id"], sha256_hex(ids[0])))
+    assert result["grant"] == mac_hex(key, message.encode())
+
+
+def test_save_requires_current_networking_consent(venue, event, settings):
+    e, op = event
+    _, a, key = assigned(venue, event, settings)
+    b = venue.assign(e, op, "syn-b", unit_id(secrets.token_bytes(6)))
+    other_key = unit_key(settings.master_secret, b.package["device_id"])
+
+    def peer(who, secret):
+        proof = challenge(who, secret, "bound")
+        return dict(assignment_id=who.assignment_id, **{k: proof[k] for k in ("state", "challenge", "nonce", "proof")})
+
+    request = dict(central=peer(a, key), peripheral=peer(b, other_key), save=True, meeting=True)
+    url = f"/v1/events/{e}/link-trials"
+    assert venue.client.post(url, headers=op, json=request).status_code == 200
+    venue.import_csv(e, op, "external_id,name,delivery_email,networking_opt_in\nsyn-b,B,b@example.test,false\n")
+    result = venue.client.post(url, headers=op, json=request)
+    assert result.status_code == 409 and result.json()["error"]["code"] == "consent_changed"

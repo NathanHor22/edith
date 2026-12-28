@@ -12,6 +12,34 @@ when you send `j`, and written only when you send `t`, and
 only inside its `EDITH003` folder (see [Test journal](#test-journal)). The identity card
 works without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Batch 036 · Saved meetings
+
+Use the [save trial](../../pilot/README.md#saved-meetings) on enrolled boards.
+`A SAVE` binds the venue ticket to this assignment, the peer assignment,
+consent version and field mask. Both sides derive the same encounter ID from
+the first 16 bytes of SHA-256 over the full ticket. The code on screen is
+only for comparison. Once both undo windows expire, each badge commits its
+approval and reads it back before telling the peer. **Saved** requires both
+writes. **Pending** requires desk reconciliation. A lone signed receipt
+cannot save a contact at the venue. During the countdown either wearer
+can still undo. A reset before the two finish votes never implies approval.
+
+The enrolled build uses the `edith36` namespace in the existing NVS partition.
+It encrypts one bounded snapshot with AES-256-GCM using a per-unit derived
+key, a random boot prefix and a write counter. The snapshot holds the owning
+assignment and up to 21 peer IDs, encounter IDs, consent versions and masks.
+It contains no names, contact values, recordings or BLE tickets. A full queue
+blocks new save trials. Storage errors block handoff. Never format NVS to
+recover a badge. A missing, previously used snapshot requires investigation.
+
+After restart the name stays hidden. With pending records, `I STATUS` says
+`I CHECK`. Only the same assignment can be reissued or reconciled. The desk
+reads signed rows using fresh `A READ` grants. A wipe grant must cover the
+ordered list of all stored receipt IDs. Clearing replaces the current snapshot
+with a verified empty one. Older flash pages can remain and the development
+firmware contains its unit key. Use synthetic guests until hardware key
+protection, rollback and physical power interruption have been tested.
+
 ## Batch 035 · Meeting confirmation and undo
 
 The [meeting trial](../../pilot/README.md#meeting-confirmation-and-undo) uses a
@@ -34,7 +62,7 @@ the peripheral over the encrypted characteristic every 160 ms. The screen stays
 awake during the choice and undo windows. Link loss or a missing acknowledgement
 leaves the exchange unconfirmed. Shutdown erases trial state. The desk checks
 both displayed outcomes and clean shutdowns. The signed meeting journal remains
-separate. No meeting survives shutdown and no contact information is delivered.
+separate. In this practice mode no meeting survives shutdown.
 
 ## Batch 034 · Two-badge Bluetooth trial
 
@@ -64,7 +92,7 @@ still runs separately. Nothing in this test approves a meeting or writes a journ
 
 The [check-in desk](../../pilot/README.md#enrolled-badges) handles the signed guest package.
 The firmware checks its own factory identity and uses a separate per-unit key to
-authenticate the name bitmap, lifetime and return. It keeps attendee state in RAM.
+authenticate the name bitmap, lifetime and return. It keeps name pixels in RAM.
 Enrolled firmware refuses the unsigned SHOW and CLEAR commands below.
 
 The same USB connection carries three commands. `A HELLO` takes an assignment ID
@@ -77,10 +105,9 @@ in-memory question identifiers, idle BLE observations, staged and active Wi-Fi
 credentials, and redrawing Ready. Ongoing capture, delivery, discovery and pending
 questions block the handoff. A failed display stays out of service until repaired.
 
-The compact build has no persistent attendee records. The SD journal holds only
-the separate synthetic test below. The return leaves that journal, other files,
-firmware, recovery images and the per-board credential intact. Extend reconciliation
-and erasure before enabling durable attendee storage.
+The SD journal holds only the separate synthetic test below. The return leaves
+that journal, other files, firmware, recovery images and the per-board credential
+intact. The Batch 036 NVS queue is separate and is cleared at verified return.
 
 ## Batch 032 · Name card
 
@@ -386,7 +413,7 @@ Type `w` to wake the display, and `j` or `t` for the test journal below.
 
 ## Test journal
 
-The journal is the bounded store for connection receipts that the product will use (`journal.h`).
+This portable receipt journal (`journal.h`) is separate from the compact badge's internal NVS queue.
 In B03 it holds only one synthetic test receipt, in a dedicated folder on the card.
 
 **Records.** Each record is a receipt or a revocation. It carries a 16-byte operation ID, event ID,

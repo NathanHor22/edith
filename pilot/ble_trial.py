@@ -1,4 +1,4 @@
-"""Run one authenticated, contact-free Bluetooth trial on two checked-in badges."""
+"""Run one authenticated Bluetooth trial. Saving requires explicit opt-in on both badges."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -12,7 +12,7 @@ from pilot.enroll import connected_id
 from pilot.name_card import exchange, usb
 
 
-def provision(central, peripheral, *, meeting=False):
+def provision(central, peripheral, *, meeting=False, save=False):
     if (central.event != peripheral.event or central.assignment == peripheral.assignment
             or central.port is peripheral.port):
         raise ValueError("Select two assignments at one event")
@@ -20,6 +20,8 @@ def provision(central, peripheral, *, meeting=False):
             for role, desk in (("central", central), ("peripheral", peripheral))}
     if meeting:
         body["meeting"] = True
+    if save:
+        body["save"] = True
     response = central.client.post(f"/venue/v1/events/{central.event}/link-trials", json=body,
                                    headers={"Authorization": f"Bearer {central.operator}"})
     response.raise_for_status()
@@ -28,8 +30,15 @@ def provision(central, peripheral, *, meeting=False):
             not all(re.fullmatch("[0-9a-f]{64}", data[r]) for r in ("P", "C"))):
         raise ValueError("Invalid trial")
     for role, desk in (("P", peripheral), ("C", central)):
-        verb = "MEET" if meeting else "LINK"
-        exchange(desk.port, f"A {verb} {role} {data['ticket']} {data[role]}", b"A ARMED")
+        verb = "SAVE" if save else "MEET" if meeting else "LINK"
+        context = ""
+        if save:
+            other = central if role == "P" else peripheral
+            context = data[role + "_context"]
+            if not re.fullmatch(other.assignment + "[0-9a-f]{8}[0-7]", context):
+                raise ValueError("Wrong peer or consent")
+            context += " "
+        exchange(desk.port, f"A {verb} {role} {data['ticket']} {context}{data[role]}", b"A ARMED")
 
 
 def verified(port, meeting=False):
@@ -47,10 +56,10 @@ def verified(port, meeting=False):
             if state == 3:
                 linked = True
             if state >= 5:
-                result = {5: "skipped", 6: "undone", 7: "confirmed"}.get(state)
+                result = {5: "skipped", 6: "undone", 7: "confirmed", 9: "saved"}.get(state)
         if b"radio: discovery ended, deinit 0" in line:
             if meeting:
-                if not success or (result in ("confirmed", "undone") and not linked):
+                if not success or (result in ("saved", "confirmed", "undone") and not linked):
                     return False
                 return result
             return success
@@ -59,15 +68,17 @@ def verified(port, meeting=False):
     return False
 
 
-def run_trial(central, peripheral, *, meeting=False):
-    provision(central, peripheral, meeting=meeting)
+def run_trial(central, peripheral, *, meeting=False, save=False):
+    meeting = meeting or save
+    provision(central, peripheral, meeting=meeting, save=save)
     # The two USB commands replace two deliberate long presses for this bench trial.
     for desk in (peripheral, central):
         if desk.port.write(b"b") != 1:
             raise OSError("Short write")
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(verified, (central.port, peripheral.port), (meeting, meeting)))
-    if not all(results) or results[0] != results[1]:
+    if (not all(results) or results[0] != results[1] or
+            results[0] == ("confirmed" if save else "saved")):
         raise ValueError("Both badges must confirm and shut down")
     return results[0]
 
@@ -78,7 +89,9 @@ def main():
     parser.add_argument("--central", nargs=2, metavar=("PORT", "ASSIGNMENT"), required=True)
     parser.add_argument("--peripheral", nargs=2, metavar=("PORT", "ASSIGNMENT"), required=True)
     parser.add_argument("--pilot-port", type=int, default=8781)
-    parser.add_argument("--meet", action="store_true", help="Ask both wearers to compare codes, then confirm or skip")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--meet", action="store_true", help="Practice confirmation and undo without saving")
+    mode.add_argument("--save", action="store_true", help="Persist both approvals after the undo window")
     args = parser.parse_args()
     try:
         cp, ca = args.central
@@ -89,10 +102,12 @@ def main():
         with (httpx.Client(base_url=f"http://127.0.0.1:{args.pilot_port}", trust_env=False) as client,
               usb(cp) as first, usb(pp) as second):
             outcome = run_trial(Desk(client, first, token, args.event, ca),
-                                Desk(client, second, token, args.event, pa), meeting=args.meet)
+                                Desk(client, second, token, args.event, pa), meeting=args.meet, save=args.save)
     except (ValueError, TypeError, KeyError, OSError, httpx.HTTPError, KeyboardInterrupt):
         parser.exit(1, "Link unconfirmed. Keep both at the desk. Wait for discovery to end before retrying.\n")
-    if args.meet:
+    if args.save:
+        print(f"Meeting {outcome} on both badges. Sync each badge at the desk.")
+    elif args.meet:
         print(f"Meeting trial {outcome} on both badges. No contact saved.")
     else:
         print("Both badges authenticated and ended discovery. No contact saved.")

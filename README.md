@@ -7,13 +7,16 @@ recommendation. They should leave with a private email containing only the conta
 each person agreed to share. A separate, deliberate action lets them ask the speaker a
 question. Networking never records a conversation.
 
-**Current stage — compact firmware 0.35.0 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.36.0 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 supports [verified check-in and return](pilot/README.md#enrolled-badges), lift and button wake,
 six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. Two physical badges authenticated in both directions.
 The [meeting trial](pilot/README.md#meeting-confirmation-and-undo) adds matching codes,
-individual approvals and 30 seconds to undo. No contact is saved or shared. The
-two-party and event workflows run with synthetic attendees on a laptop. One spoken
+individual approvals and 30 seconds to undo. In [save mode](pilot/README.md#saved-meetings)
+each enrolled badge keeps encrypted approvals through a restart. The USB desk
+syncs both to the local venue. Badge storage contains no contact details.
+The [fleet tools](fleet/README.md) analyse saved observations. Live Kube32
+management is planned. The pilot uses synthetic attendees. One spoken
 question reached local moderation from the physical badge over USB.
 
 **One badge first.** Run the [USB check and local voice trial](firmware/edith/question/README.md#one-badge-voice-check).

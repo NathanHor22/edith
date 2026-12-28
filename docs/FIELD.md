@@ -10,9 +10,9 @@ The [architecture](EDITH.md) lists the target behaviour for each stage.
 | --- | --- | --- |
 | Compact board | One Waveshare ESP32-S3-LCD-1.54 booted from the second slot. Original image recovery, readback, panel sleep and USB wake passed. Both physical keys registered. The IMU reported zero errors in the 30-second smoke test. The app found 8 MiB of PSRAM. | Battery-only runtime, enclosure ergonomics and repeatable recovery on other boards |
 | Touch comparison | Separate ES3C28P target compiled. Host tests exercised touch debounce and panel timeout. | Display, touch, sleep current and wake latency on the actual board |
-| Storage | Host journal survived 576 simulated interruptions over 64 write boundaries. Missing-card probes left the device usable. | Physical card write, reboot, power loss, protected meeting storage and audio recovery |
+| Storage | Two enrolled devices recovered encrypted approvals from internal flash on reboot. The separate host journal survived 576 simulated interruptions over 64 write boundaries. | Power loss during NVS commit, flash rollback, hardware key protection, card write and audio recovery |
 | Discovery | The laptop read rotating aliases. Two physical compact badges authenticated and stopped discovery in both directions. | Repeat with a third bystander, then two pairs. Measure range and power. |
-| Meetings | Two physical badges exercised temporary confirmation and undo with simulated button inputs. Separately, portable C peers exercised signed receipt replay and revocation against FastAPI. | Wearers comparing codes and pressing keys, durable receipts over BLE, undo after restart and a policy for the 21-encounter limit |
+| Meetings | Two physical badges with simulated button inputs exercised undo, durable BLE confirmation, reboot and signed USB sync against FastAPI. | Wearers comparing codes and pressing keys, unsupervised peer choice, revocation after restart and a policy for the 21-encounter limit |
 | Check-in and contact email | Four synthetic guests, two agreed contacts, one cancelled pair, returns, replay, two consent-filtered CSVs and two messages in isolated Miniflare inboxes | Provisioning contact exchange keys, live provider configuration and retention enforcement |
 | Matching | Offline ranking ran with 500 synthetic attendees. OpenAI and ticketing adapters used fixtures. | Human usefulness, event-specific strategy review, opt-in provider checks and delivery to each badge |
 | Q&A | On compact firmware 0.24.2 one spoken question reached the local FastAPI test venue over USB with zero block retries. The badge confirmed receipt. Two local Faster-Whisper models transcribed the same recording. Separately the C client recovered a lost response in simulation. Repeated moderator approval produced one dashboard entry. | Transcript fidelity, end-to-end venue Wi-Fi with real TLS, on-device Opus and persistent clips, noisy-room accuracy |
@@ -47,7 +47,22 @@ time is unknown. Battery runtime and powered-off retention remain open.
 | Storage and restart | Test the receipt journal on an expendable card, then implement protected pending audio. Interrupt power and recover the correct clip and submission ID. | Card probe timed out. Current audio is volatile. The receipt journal has no audio storage. |
 | Venue independence | With one provisioned badge, open Q&A from a laptop on venue Wi-Fi, turn Wi-Fi off mid-upload, show offline status, reconnect and reconcile exactly once. Repeat with internet disconnected. | Session control still uses USB. The provisioned HTTPS path needs real association, TLS and reconnection tests. |
 | Daily wear | Test lift, pocket motion, keys, display timeout, loud rooms, low battery and safe shutdown. Measure battery-side draw across a representative 12-hour schedule with 20% reserve. | USB-powered display sleep and motion logs passed. Battery runtime is unmeasured. |
-| Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 033 passed for the compact badge's RAM-only attendee state. Test real meeting reconciliation and protected storage before enabling either on hardware. |
+| Assignment and return | Provision one sample identity, verify the display, reconcile, wipe, reboot and reassign without carrying over any data. | Batch 036 recovered two synthetic approvals and verified both returns. Use synthetic data until the hardware credential is protected. |
+
+**Batch 036.** Two enrolled boards ran the [saved meeting trial](../pilot/README.md#saved-meetings)
+with synthetic assignments and simulated switches. Undo left both queues empty.
+With roles reversed, both screens reported **Saved** after the countdown.
+Restarting both boards before sync preserved the approvals and cleared the names.
+An initial USB timeout required reconnecting one badge. After adding one retry
+to identification, the full trial passed without intervention. The desk
+reissued one original assignment and the badge refused an empty-inventory
+wipe. One signed receipt created a pending encounter. The second completed it.
+Replaying both receipts left exactly one saved encounter. Both badges returned
+empty. We restored and verified both regular 0.36.0 images. Each passed a fresh
+check-in, lost reply, reassignment and verified return. The restart trial used
+USB power after commit and had no SD card dependency.
+Interrupting power during flash writes and filling all 21 slots remain untested
+on hardware.
 
 **Batch 035.** Two enrolled compact badges with synthetic assignments ran the
 [meeting trial](../pilot/README.md#meeting-confirmation-and-undo) against a

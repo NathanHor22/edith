@@ -10,11 +10,14 @@ from cryptography.exceptions import InvalidSignature
 import httpx
 
 from edith_venue.deps import EVENT_ID_PATTERN
+from edith_venue.security import SHARE_FIELDS
 from pilot.enroll import connected_id
 from pilot.name_card import BadgeBlocked, checked_name, exchange, render, send_rows, usb
 
 IDENTIFIED = re.compile(rb"A ID ([0-9a-f]{32}) (empty|bound|expired) ([0-9a-f]{64})")
 WIPED = re.compile(rb"A WIPED ([0-9a-f]{64})")
+ROW = re.compile(rb"A (?:END|ROW ([0-9a-f]{32}) ([0-9a-f]{32}) ([0-9a-f]{32}) "
+                 rb"([1-9][0-9]{0,9}) ([0-7]) ([0-9a-f]{64}))")
 
 
 class Desk:
@@ -33,13 +36,23 @@ class Desk:
         return response.json()
 
     def proof(self):
-        challenge = secrets.token_hex(16)
-        reply = exchange(self.port, f"A HELLO {self.assignment} {challenge}", IDENTIFIED)
+        # Native USB can miss its first command after a board reset. Only
+        # retry identification. Never silently repeat a show, save or wipe.
+        for attempt in range(2):
+            challenge = secrets.token_hex(16)
+            try:
+                reply = exchange(self.port, f"A HELLO {self.assignment} {challenge}", IDENTIFIED)
+                break
+            except TimeoutError:
+                if attempt:
+                    raise
+                self.port.write(b"\n")
+                self.port.reset_input_buffer()
         nonce, state, proof = (field.decode("ascii") for field in reply)
         return dict(challenge=challenge, nonce=nonce, state=state, proof=proof)
 
-    def authorize(self, action="inspect", pixels=None):
-        body = dict(action=action, **self.proof())
+    def authorize(self, action="inspect", pixels=None, **fields):
+        body = dict(action=action, **fields, **self.proof())
         if pixels is not None:
             body["pixels_sha256"] = sha256(pixels).hexdigest()
         return self.post("/badge", body)
@@ -55,6 +68,35 @@ class Desk:
         if status["state"] != "bound" or status["status"] != "active":
             raise ValueError("Issue unconfirmed. Keep this badge at the desk.")
 
+    def sync(self):
+        """Replay the full signed inventory. A missing reply never consumes a row."""
+        receipts = []
+        for index in range(22):
+            grant = self.authorize("read", index=index)["grant"]
+            row = exchange(self.port, f"A READ {self.event} {index:02d} {grant}", ROW)
+            if row[0] is None:
+                break
+            rid, encounter, peer, version, mask, signature = (part.decode("ascii") for part in row)
+            if rid != sha256(f"{encounter}\n{self.assignment}".encode()).hexdigest()[:32]:
+                raise ValueError("Unexpected receipt ID")
+            receipts.append(dict(receipt_id=rid, event_id=self.event, encounter_id=encounter,
+                                 assignment_id=self.assignment, peer_assignment_id=peer,
+                                 kind="approve", consent_version=int(version), mac=signature,
+                                 share=sorted(f for i, f in enumerate(SHARE_FIELDS) if int(mask) & (1 << i))))
+        else:
+            raise ValueError("Incomplete receipt inventory")
+        if not receipts:
+            return []
+        response = self.client.post(f"/venue/v1/events/{self.event}/receipts", json={"receipts": receipts},
+                                    headers={"Authorization": f"Bearer {self.operator}"})
+        response.raise_for_status()
+        results = response.json()["results"]
+        if (len(results) != len(receipts) or
+                any(result["status"] not in ("accepted", "held", "duplicate") or
+                    result["receipt_id"] != row["receipt_id"] for result, row in zip(results, receipts))):
+            raise ValueError("Venue did not account for all signed receipts")
+        return results
+
     def release(self):
         # An earlier POST may have succeeded just before the laptop lost its reply.
         before = self.authorize()
@@ -62,12 +104,14 @@ class Desk:
             if before["state"] != "empty":
                 raise ValueError("Returned badge still has an assignment")
             return
-        grant = self.authorize("wipe")
+        ids = [] if before["state"] == "empty" else [r["receipt_id"] for r in self.sync()]
+        grant = self.authorize("wipe", inventory=ids)
         operation = grant["operation_id"]
         proof, = exchange(self.port, f"A WIPE {self.event} {operation} {grant['grant']}", WIPED)
         if self.authorize()["state"] != "empty":
             raise ValueError("Badge did not confirm an empty state")
         result = self.post("/return", {"operation_id": operation,
+                                       "journal_receipt_ids": ids,
                                        "wipe_proof": proof.decode("ascii")})
         if (result["status"] != "returned" or not result["wipe_verified"] or result["forced"]
                 or result["assignment_id"] != self.assignment or result["device_id"] != before["device_id"]):
@@ -83,6 +127,7 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("issue").add_argument("--font", type=Path, required=True)
     commands.add_parser("inspect")
+    commands.add_parser("sync")
     commands.add_parser("return")
     args = parser.parse_args()
     try:
@@ -92,6 +137,9 @@ def main():
             if args.action == "issue":
                 desk.issue(connected_id(args.port), os.environ["EDITH_VENUE_PUBLIC_KEY"], args.font)
                 print("Badge and active assignment verified.")
+            elif args.action == "sync":
+                results = desk.sync()
+                print(f"Venue accounted for {len(results)} receipts. Badge retained its copy.")
             elif args.action == "return":
                 desk.release()
                 print("Badge empty. Venue return confirmed.")

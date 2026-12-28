@@ -133,12 +133,13 @@ void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting) {
             rect(s, x, 75, 38, 58, INK);
             label(s, wheel, digit, x + 19, 124, 0, PAPER);
         }
-        label(s, body, waiting ? "For the other badge" : "Same on both?", 120, 162, 0, MUTED);
+        label(s, body, waiting ? "For the other badge" :
+              meeting.durable ? "Save if codes match" : "Same on both?", 120, 162, 0, MUTED);
         if (waiting) action(s, 120, '-', "Cancel");
         else {
             action(s, 56, '-', "Skip");
             rect(s, 119, 205, 1, 24, RGB(104, 106, 99));
-            action(s, 178, '+', "Connect");
+            action(s, 178, '+', meeting.durable ? "Save" : "Connect");
         }
         return;
     }
@@ -153,12 +154,17 @@ void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting) {
         return;
     }
     const char *heading = meeting.state == MEET_CANCELLED ? "Skipped" :
+                          meeting.state == MEET_SAVED ? "Saved" :
+                          meeting.state == MEET_PENDING ? "Pending" :
                           meeting.state == MEET_UNDONE ? "Undone" :
                           meeting.state == MEET_CANCELLING ? "Cancelling" :
                           meeting.state == MEET_FINISHED ? "Confirmed" : "Link lost";
     label(s, title, heading, 120, 116, -1, INK);
-    label(s, body, "Test only", 120, 153, 0, MUTED);
-    action(s, 120, 0, "No details shared");
+    const char *detail = !meeting.durable ? "Test only" :
+                         meeting.state == MEET_SAVED ? "On both badges" :
+                         meeting.state == MEET_PENDING ? "Check at desk" : "";
+    label(s, body, detail, 120, 153, 0, MUTED);
+    action(s, 120, 0, meeting.state == MEET_SAVED ? "Sync at desk" : "No details shared");
 }
 
 static void compact_identity(strip_t s, const name_card_t *card) {

@@ -433,7 +433,52 @@ static void test_link(void) {
     }
 }
 
+static int writes;
+static bool save_ok(void) { ++writes; return true; }
+static bool save_fault(void) { ++writes; return false; }
+
+static void test_durable_meeting(void) {
+    for (int fault = 0; fault < 4; ++fault) {
+        meet_flow_t a, b;
+        meet_start(&a, 0, 42);
+        meet_start(&b, 0, 42);
+        a.persist = save_ok;
+        b.persist = fault == 1 ? save_fault : save_ok;
+        writes = 0;
+        meet_step(&a, 5, b.local, true, true, false);
+        meet_step(&b, 10, a.local, true, true, false);
+        meet_step(&a, 15, b.local, true, false, false);
+        meet_step(&b, 20, a.local, true, false, false);
+        CHECK(a.view.state == MEET_LINKED && b.view.state == MEET_LINKED);
+        meet_step(&a, 30015, b.local, true, false, false);
+        CHECK(writes == 0);
+        meet_step(&b, 30019, a.local, true, false, fault == 2);
+        meet_step(&a, 30020, b.local, true, false, false);
+        CHECK(writes == 0);
+        meet_step(&b, 30022, a.local, true, false, false);
+        if (fault == 2) {
+            CHECK(!writes && a.view.state == MEET_UNDONE && b.view.state == MEET_UNDONE);
+            continue;
+        }
+        CHECK(writes == 1 && b.view.state != MEET_SAVED);
+        meet_step(&b, 30023, a.local, true, false, false);
+        CHECK(writes == 1);
+        if (fault == 3) {
+            meet_step(&b, 30024, a.local, false, false, false);
+            CHECK(b.view.state == MEET_PENDING);
+            continue;
+        }
+        meet_step(&a, 30025, b.local, true, false, false);
+        meet_step(&b, 30026, a.local, true, false, false);
+        meet_step(&a, 33026, b.local, true, false, false);
+        CHECK(writes == 2);
+        CHECK(a.view.state == (fault ? MEET_PENDING : MEET_SAVED));
+        CHECK(a.view.state == b.view.state);
+    }
+}
+
 static void test_meeting(void) {
+    test_durable_meeting();
     meet_flow_t a, b;
     // Delayed delivery, rapid re-sampling and a clock wrap on the second badge.
     for (int mode = 0; mode < 6; ++mode) {
@@ -482,8 +527,8 @@ static void test_meeting(void) {
             CHECK(a.view.state == MEET_LOST && b.view.state == MEET_LOST);
         }
     }
-    for (int i = MEET_COMPARE; i <= MEET_LOST; i++) {
-        meet_view_t m = {(meet_state_t)i, 7, 30};
+    for (int i = MEET_COMPARE; i <= MEET_PENDING; i++) {
+        meet_view_t m = {(meet_state_t)i, 7, 30, true};
         card_meeting(full, 0, CARD_H, m);
         for (int y = 0; y < CARD_H; y += 24)
             card_meeting(part + y * CARD_W, y, 24, m);

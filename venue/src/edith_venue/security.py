@@ -58,6 +58,11 @@ def unit_key(master: bytes, device_id: str) -> bytes:
     return _derive(master, "edith-unit-v1", device_id)
 
 
+def compact_receipt_key(unit: bytes, event_id: str, assignment_id: str) -> bytes:
+    """Reconstruct the enrolled board's approval key without transmitting a signing key."""
+    return _derive(unit, "edith-compact-receipt-v1", event_id, assignment_id)
+
+
 def device_token(master: bytes, event_id: str, assignment_id: str) -> str:
     """Deterministic so a provisioning retry can re-issue the same package."""
     return "edt_" + _derive(master, "edith-device-token-v1", event_id, assignment_id).hex()

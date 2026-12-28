@@ -3,7 +3,7 @@
 // Each badge publishes its decision on the current authenticated link. Repeated
 // reads are harmless. An acknowledgement means the wearer approved AND this
 // badge saw the other approval. Cancellation dominates every in-flight message.
-enum { ASK, YES, ACK, FINISH, CANCEL, UNDO };
+enum { ASK, YES, ACK, FINISH, STORED, CANCEL, UNDO };
 enum { CHOICE_MS = 30000, UNDO_MS = 30000, SYNC_MS = 3000 };
 
 void meet_start(meet_flow_t *m, uint32_t now, uint16_t code) {
@@ -23,7 +23,7 @@ void meet_step(meet_flow_t *m, uint32_t now, uint8_t peer, bool live, bool plus,
     meet_state_t state = m->view.state;
     if (state == MEET_IDLE || meet_terminal(m)) return;
     if (!live || peer > UNDO || peer < m->peer) {
-        end(m, MEET_LOST);
+        end(m, m->local == STORED ? MEET_PENDING : MEET_LOST);
         return;
     }
     m->peer = peer;
@@ -46,7 +46,7 @@ void meet_step(meet_flow_t *m, uint32_t now, uint8_t peer, bool live, bool plus,
     }
     if (!linked) {
         // Never accept a peer acknowledgement before our own approval.
-        if (peer == FINISH || (peer == ACK && m->local == ASK)) {
+        if (peer >= FINISH || (peer == ACK && m->local == ASK)) {
             end(m, MEET_LOST);
             return;
         }
@@ -66,9 +66,19 @@ void meet_step(meet_flow_t *m, uint32_t now, uint8_t peer, bool live, bool plus,
     if (elapsed < window) {
         m->view.seconds = (uint8_t)((window - elapsed + 999) / 1000);
     } else {
-        m->local = FINISH;
         m->view.seconds = 0;
-        if (peer == FINISH) end(m, MEET_FINISHED);
-        else if (elapsed >= window + SYNC_MS) end(m, MEET_LOST);
+        if (m->local < FINISH) m->local = FINISH;
+        // Neither side can still undo once both have sent FINISH. Never
+        // advertise STORED until a local commit has passed readback.
+        if (peer >= FINISH && m->persist) {
+            if (m->local != STORED && !m->persist()) {
+                end(m, MEET_PENDING);
+                return;
+            }
+            m->local = STORED;
+            if (peer == STORED) end(m, MEET_SAVED);
+        } else if (peer == FINISH) end(m, MEET_FINISHED);
+        if (!meet_terminal(m) && elapsed >= window + SYNC_MS)
+            end(m, m->persist ? MEET_PENDING : MEET_LOST);
     }
 }

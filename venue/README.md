@@ -162,6 +162,27 @@ remaining assignment lifetime. The venue authorizes `edith-meet-v1` separately
 from `edith-link-v1`. Swapping modes invalidates the authorization. No button
 decisions are accepted through this endpoint.
 
+### Durable approvals
+
+Set both `meeting` and `save` to true for the supervised
+[save trial](../pilot/README.md#saved-meetings). Both active registrants
+must allow networking and match their assigned consent versions. Each
+`edith-save-v1` grant binds the peer, version and current field mask to the
+one-use ticket. Grant issuance does not create an encounter.
+
+An operator requests `read` at the badge endpoint with a fresh proof and
+an index from 0 to 21. The badge signs the canonical approval with an
+event and assignment key derived from its own unit credential. The existing
+receipts endpoint requires this unit-derived signature for enrolled approvals.
+The package key is sufficient only for simulated approvals or revocations.
+A single approval stays pending. The
+usual hold, revocation and export consent rules still apply.
+
+After sync, the operator supplies the ordered `inventory` of receipt IDs in
+the wipe request. The venue checks that it holds all those approvals for
+this event and assignment, then binds their digest to the grant. A badge
+with saved meetings refuses grants for missing, reordered or truncated lists.
+
 ### Return
 
 For [enrolled devices](../pilot/README.md#enrolled-badges), the reserved `ed33-` prefix

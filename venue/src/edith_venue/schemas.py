@@ -81,8 +81,10 @@ class BadgeProof(Strict):
 
 
 class BadgeChallenge(BadgeProof):
-    action: Literal["show", "wipe", "inspect"]
+    action: Literal["show", "wipe", "inspect", "read"]
     pixels_sha256: Hex64 | None = None
+    index: Annotated[int, Field(ge=0, le=21)] | None = None
+    inventory: Annotated[list[Hex32], Field(max_length=21)] = []
 
 
 class LinkPeer(BadgeProof):
@@ -93,6 +95,7 @@ class LinkTrial(Strict):
     central: LinkPeer
     peripheral: LinkPeer
     meeting: bool = False
+    save: bool = False
 
 
 class ResolveIn(Strict):

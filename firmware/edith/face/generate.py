@@ -24,9 +24,10 @@ fonts = [
                       "Seconds left Wait for venue Try again Ask again Your question Wi-Fi Hold for discovery "
                       "Press to ask Cancel Finish Retry Discard Sending Saved Please wait Thank you "
                       "Hold to discover Ask a question Bluetooth on Capture failed Badge link "
-                      "For the other badge Same on both? Skip Connect Undo Checking Test only 0123456789"),
+                      "For the other badge Same on both? Skip Connect Undo Checking Test only 0123456789 "
+                      "Save if codes match On both badges Check at desk Sync at desk"),
     ("title", 32, 570, "Ask now Too quiet Ready Saved Discarded Try again Sending Nearby Open Offline Verified "
-                       "Connected Skipped Undone Cancelling Confirmed Link lost"),
+                       "Connected Skipped Undone Cancelling Confirmed Link lost Pending"),
     ("name", 47, 565, "Nathan"),
     ("wheel", 56, 540, "0123456789"),
 ]

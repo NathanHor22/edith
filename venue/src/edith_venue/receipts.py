@@ -22,7 +22,9 @@ from pydantic import ValidationError
 from .context import AppContext
 from .deps import Principal
 from .schemas import ReceiptIn
-from .security import canonical_json, receipt_key, receipt_message, sha256_hex, verify_mac
+from .security import (
+    canonical_json, compact_receipt_key, receipt_key, receipt_message, sha256_hex, unit_key, verify_mac,
+)
 
 
 @dataclass
@@ -81,7 +83,13 @@ def process_receipt(
     if principal.kind == "device" and principal.assignment_id not in (r.assignment_id, r.peer_assignment_id):
         return _reject(r.receipt_id, "not_a_party")
 
-    key = receipt_key(ctx.settings.master_secret, event_id, r.assignment_id, signer["device_id"])
+    # An operator can retrieve the assignment package. Its key must never
+    # substitute for a wearer's approval on an enrolled physical badge.
+    if r.kind == "approve" and signer["device_id"].startswith("ed33-"):
+        unit = unit_key(ctx.settings.master_secret, signer["device_id"])
+        key = compact_receipt_key(unit, event_id, r.assignment_id)
+    else:
+        key = receipt_key(ctx.settings.master_secret, event_id, r.assignment_id, signer["device_id"])
     message = receipt_message(**r.model_dump(exclude={"mac"}))
     if not verify_mac(key, message, r.mac):
         return _reject(r.receipt_id, "bad_signature")

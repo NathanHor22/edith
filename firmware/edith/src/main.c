@@ -192,7 +192,8 @@ static void name_command(const char *line, uint32_t now) {
     } else if (line[0] == 'A') {
         assignment_command(line, &name_card, redraw_card);
     } else if (!strcmp(line, "I STATUS")) {
-        puts(name_card.visible ? "I ACTIVE" : name_card.lifetime_ms ? "I LOADING" : "I EMPTY");
+        puts(name_card.visible ? "I ACTIVE" : name_card.lifetime_ms ? "I LOADING" :
+             assignment_has_records() ? "I CHECK" : "I EMPTY");
     } else if (!assignment_allows(line)) {
         puts("I ERR");
     } else {
@@ -212,7 +213,7 @@ static void name_command(const char *line, uint32_t now) {
 // USB A, I, Q and V commands are framed. An ID containing 't', 'b' or 'w' can never
 // dispatch a storage write, start discovery, or simulate a button press.
 static void usb_input(int c, uint32_t now) {
-    static char line[224];
+    static char line[288];
     static size_t used;
     static uint32_t last_byte;
     if (c == EOF) {
@@ -347,9 +348,9 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B35 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH B36 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
-    ESP_LOGI(TAG, "empty card, offline. Bluetooth on demand only. Audio off");
+    ESP_LOGI(TAG, "offline. Bluetooth on demand only. Audio off");
 
     assignment_init();
     power_init();

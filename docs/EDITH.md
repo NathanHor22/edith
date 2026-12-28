@@ -14,8 +14,9 @@ the signed assignment. An enrolled badge authenticates the venue's authorization
 rendered name and lifetime. The venue verifies the device's return before reuse. The
 [Bluetooth trial](../pilot/README.md#bluetooth-trial) authenticated one desk-selected
 pair in both directions. The [meeting trial](../pilot/README.md#meeting-confirmation-and-undo)
-adds explicit approvals and undo in RAM. Durable meeting receipts, protected persistent audio, hosted delivery
-and fleet adoption remain work for the pilot.
+offers a practice mode and a [durable mode](../pilot/README.md#saved-meetings).
+The latter stores up to 21 encrypted approvals locally and syncs them by USB.
+Protected persistent audio, hosted delivery and fleet adoption remain work for the pilot.
 
 ## What has to be true
 
@@ -54,7 +55,7 @@ flowchart TB
     V <-->|Local Wi-Fi for sessions and sync| B[Badge A]
     V <-->|Local Wi-Fi for sessions and sync| P[Badge B]
     B <-->|Authenticated BLE, no Wi-Fi needed| P
-    K[Kube32 on venue laptop] -. maintenance .-> B
+    K[Kube32 on venue laptop, planned] -. maintenance .-> B
     K -. maintenance .-> P
 ```
 
@@ -82,9 +83,11 @@ through touch after the compact version passes. Never assume both boards have th
 **Local receipts.** The two-generation [journal](../firmware/edith/README.md#test-journal)
 syncs each body before its commit marker, replays complete entries and flags corruption.
 The [meeting bridge](../firmware/edith/meeting/) reserves approval, confirmation and
-revocation space for up to 21 encounters per assignment. The current badge exercises a
-separate synthetic SD store only. It still needs a protected storage backend, an internal
-fallback, and tests on real cards before confirmed meetings can be trusted through reboots.
+revocation space for up to 21 encounters per assignment. This portable bridge and
+the synthetic SD store remain separate from the [compact badge queue](../firmware/edith/src/outbox.c).
+The latter uses encrypted internal NVS snapshots for up to 21 approvals. Reboot
+after commit has been tested on both boards. Interrupted writes, protected unit
+keys and post-save revocation remain open.
 
 Test power loss at every write boundary, including compaction and acknowledgement. Reboot twice and
 replay the same operations. Require all acknowledged records to survive, zero duplicate effects
@@ -290,7 +293,13 @@ All mutating requests carry an operation ID. Reusing an ID with different conten
 | Kube32 lost | Badge firmware and local venue services continue. Management resumes on reconnect |
 | Lost device | Revoke assignment, reconcile surviving signed evidence and hold unresolved contacts for staff review |
 
-Run Kube32 on the venue laptop and test the badges themselves as workers. Start with health and
+**Fleet status at Batch 036.** The [fleet tools](../fleet/README.md) inspect captured
+diagnostics, worker events and rollout results. They send no device commands. No live
+Kube32 client is linked into Edith. The meeting queue, BLE decisions, USB return and
+venue reconciliation work independently of the fleet controller. In this pilot the
+desk must still authorize the pair before BLE starts and collect each queue afterward.
+
+For the management pilot, run Kube32 on the venue laptop and test the badges themselves as workers. Start with health and
 configuration. Measure RAM, wake time and battery impact against a build without the worker.
 Only then add signed, board-specific OTA with two slots and rollback. Always select a board type
 and an explicit cohort. At one device per 30-second readiness check, 500 checks alone take 4 h 10 min.
