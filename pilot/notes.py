@@ -19,7 +19,7 @@ from edith_venue.errors import ApiError
 from edith_voice.api import validate_wav
 from edith_voice.opus import validate_opus
 from edith_voice.worker import LocalWhisper
-from pilot import agenda, questions, wireless
+from pilot import agenda, handbook, questions, wireless
 from pilot.note_store import Notebook
 
 
@@ -168,6 +168,9 @@ def main():
     capture.add_argument("--once", action="store_true", help="Exit after the first saved note")
     actions.add_parser("show", help="Display this active assignment's notes on a private terminal")
     actions.add_parser("brief", help="Group the wearer's private next steps by guest")
+    for name, help_text in (("handbook", "Prepare encrypted local test mail"),
+                            ("inbox", "Read one current test message on a private terminal")):
+        actions.add_parser(name, help=help_text).add_argument("--day", help="YYYY-MM-DD, default today MYT")
     actions.add_parser("clear", help="Delete only this assignment's local notes")
     args = parser.parse_args()
     try:
@@ -186,6 +189,13 @@ def main():
             if args.command in ("show", "brief"):
                 report = book.preview() if args.command == "show" else book.brief()
                 print(json.dumps(report, ensure_ascii=False, indent=2))
+            elif args.command in ("handbook", "inbox"):
+                reading = args.command == "inbox"
+                result = handbook.mailbox(book, args.day, read=reading)
+                if reading:
+                    print(result["Subject"], result.get_content(), sep="\n\n")
+                else:
+                    print(f"Local test handbook {result}. No email sent.")
             elif args.command == "clear":
                 book.clear()
                 print("Assignment notes cleared.")

@@ -123,7 +123,7 @@ uv --project pilot run --locked --extra trial python -m pilot.notes @badge clear
 
 Preview before return. Clear test data when finished. The clear command
 deletes only this assignment's notes and remains available after return.
-There is no automatic cleanup or attendee delivery in this trial.
+There is no automatic cleanup or live delivery in this trial.
 
 Batch 073 adds private preview highlights for a stated need, personal
 commitment or follow-up. Rules quote the original clause and a single
@@ -139,6 +139,31 @@ through exact phrases in comma-separated offers and needs. A suggested
 question appears separately when context has no explicit next step.
 These are local rules over the transcript. Review the original via
 `show` for nuance. No model service, email or contact exchange is invoked.
+
+### Daily handbook in a private test inbox
+
+After syncing the guest's notes and both badges' meeting approvals, run
+these commands **before return** on a private laptop. The recipient comes
+from the assigned guest's roster entry and must have a synthetic `.test`
+address. There is no recipient override or external mail transport.
+
+```powershell
+uv --project pilot run --locked python -m pilot.notes @badge handbook --day 2026-12-29
+uv --project pilot run --locked python -m pilot.notes @badge inbox --day 2026-12-29
+```
+
+Omit `--day` for today in Malaysia. A reminder belongs to its first
+successful sync day, which can differ from the recording day. Earlier
+undated notes remain in `show` and `brief`. A connection belongs to the
+day both approvals first reached the desk. The existing export checks
+current sharing permissions. Reminders never establish a connection.
+
+Each assignment gets one encrypted message per day in `notes.sqlite3`.
+Regeneration replaces that day's draft. Reading rechecks access and content.
+If notes, contacts or permissions change, run `handbook` again. `clear`
+also removes that assignment's messages. No private handbook enters
+the event-wide inbox, contact export, dashboard or delivery queue.
+See the [synthetic example](../docs/handbook-example.txt).
 
 ### Offline note queue
 

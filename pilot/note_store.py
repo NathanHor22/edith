@@ -162,11 +162,15 @@ class Notebook:
         conn.execute("""CREATE TABLE IF NOT EXISTS notebook.notes(
             event TEXT NOT NULL, owner TEXT NOT NULL, clip TEXT NOT NULL, sealed BLOB NOT NULL,
             PRIMARY KEY(event,owner,clip))""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS notebook.test_mail(
+            event TEXT NOT NULL, owner TEXT NOT NULL, day TEXT NOT NULL, sealed BLOB NOT NULL,
+            PRIMARY KEY(event,owner,day))""")
 
     def active(self):
         require_operator(self.event, "Bearer " + self.operator, self.conn)
         row = self.conn.execute("""
-            SELECT a.device_id, a.registrant_id, a.credential_expires_at, r.networking_opt_in, r.profile_json
+            SELECT a.device_id, a.registrant_id, a.credential_expires_at, r.networking_opt_in, r.profile_json,
+                   r.delivery_email, r.name, e.name AS event_name
             FROM assignments a JOIN events e USING(event_id)
             JOIN registrants r USING(event_id,registrant_id)
             JOIN devices d ON d.device_id=a.device_id AND d.current_assignment_id=a.assignment_id
@@ -215,14 +219,14 @@ class Notebook:
             if self.received(clip, digest):
                 return
             person = resolve(text, self.directory(owner))
-            note = canonical_json(dict(text=text.strip(), digest=digest,
+            note = canonical_json(dict(text=text.strip(), digest=digest, synced_at=int(self.clock()),
                                        peer=person.key if person else None))
             nonce = secrets.token_bytes(12)
             sealed = nonce + self.box.encrypt(nonce, note, clip.encode())
             self.conn.execute("INSERT INTO notebook.notes VALUES(?,?,?,?)",
                               (self.event, self.assignment, clip, sealed))
 
-    def _entries(self, owner):
+    def _entries(self, owner, period=None):
         # Recheck current eligibility. A changed directory cannot silently
         # attach somebody else or turn an unresolved note into a contact.
         people = self.directory(owner)
@@ -230,6 +234,8 @@ class Notebook:
                 "SELECT clip,sealed FROM notebook.notes WHERE event=? AND owner=? ORDER BY rowid",
                 (self.event, self.assignment)):
             note = self._open(row["clip"], row["sealed"])
+            if period and ("synced_at" not in note or not period[0] <= note["synced_at"] < period[1]):
+                continue
             person = resolve(note["text"], people)
             item = {"text": note["text"]}
             details = highlights(note["text"])
@@ -250,8 +256,13 @@ class Notebook:
             owner = self.active()
             return business_brief(self._entries(owner), json.loads(owner["profile_json"]))
 
+    def daily_brief(self, owner, period):
+        return business_brief(self._entries(owner, period), json.loads(owner["profile_json"]))
+
     def clear(self):
         with db.transaction(self.conn):
             require_operator(self.event, "Bearer " + self.operator, self.conn)
             self.conn.execute("DELETE FROM notebook.notes WHERE event=? AND owner=?",
+                              (self.event, self.assignment))
+            self.conn.execute("DELETE FROM notebook.test_mail WHERE event=? AND owner=?",
                               (self.event, self.assignment))

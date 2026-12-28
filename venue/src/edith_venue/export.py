@@ -23,7 +23,8 @@ from .security import SHARE_FIELDS, canonical_json, sha256_hex
 _VALUE_COLUMN = {"email": "contact_email", "phone": "phone", "linkedin": "linkedin"}
 
 
-def compute_export(conn: sqlite3.Connection, event_id: str, version: int) -> dict[str, Any]:
+def compute_export(conn: sqlite3.Connection, event_id: str, version: int, *,
+                   encounter_ids: set[str] | None = None) -> dict[str, Any]:
     registrants = {
         r["registrant_id"]: r
         for r in conn.execute("SELECT * FROM registrants WHERE event_id = ?", (event_id,))
@@ -42,7 +43,7 @@ def compute_export(conn: sqlite3.Connection, event_id: str, version: int) -> dic
 
     contacts: dict[str, dict[str, dict[str, str]]] = {}  # recipient -> peer -> contact
     for enc in all_encounters(conn, event_id):
-        if enc.state != "saved":
+        if enc.state != "saved" or (encounter_ids is not None and enc.encounter_id not in encounter_ids):
             continue
         a, b = enc.parties
         for me, them in ((a, b), (b, a)):

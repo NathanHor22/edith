@@ -14,7 +14,7 @@ from edith_venue.config import Settings
 from edith_venue.export import compute_export
 from edith_venue.security import mac_hex, unit_key, wipe_message
 from edith_voice.worker import work_one
-from pilot import agenda, notes
+from pilot import agenda, handbook, notes
 from pilot.launcher import create_app
 from test_pilot import assignment_path, bearer, checked, clip, new_event, provision, session
 
@@ -125,6 +125,10 @@ def test_conference_day(tmp_path, monkeypatch):
             "groups": [{"text": question, "count": 1}]}
         assert not compute_export(conn, "day", 1)["recipients"]
         assert not conn.execute("SELECT * FROM test_inbox").fetchall()
+        assert handbook.mailbox(book) == "created"
+        message = handbook.mailbox(book, read=True)
+        assert message["To"] == "pilot@example.test" and question not in message.get_content()
+        assert "Daniel Lim" in message.get_content() and "Hantar demo esok." in message.get_content()
         now = start + 12 * 3600
         device = package["device_id"]
         key = unit_key(settings.master_secret, device)
@@ -140,4 +144,6 @@ def test_conference_day(tmp_path, monkeypatch):
         assert result["wipe_verified"]
         with pytest.raises(ValueError, match="current note owner"):
             book.preview()
+        with pytest.raises(ValueError, match="current note owner"):
+            handbook.mailbox(book, read=True)
         checked(client.post(assignment_path(package) + "/voice", headers=auth), 409)
