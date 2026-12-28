@@ -19,10 +19,17 @@ static void end(meet_flow_t *m, meet_state_t state) {
     m->view.seconds = 0;
 }
 
+bool meet_vote_valid(uint8_t previous, uint8_t next, uint8_t local) {
+    // A wearer gives up their right to cancel once they advertise FINISH.
+    // Polling can skip intermediate votes, but cannot reverse that decision.
+    return next <= UNDO && next >= previous &&
+           !(previous >= FINISH && previous <= STORED && next >= CANCEL && next != local);
+}
+
 void meet_step(meet_flow_t *m, uint32_t now, uint8_t peer, bool live, bool plus, bool minus) {
     meet_state_t state = m->view.state;
     if (state == MEET_IDLE || meet_terminal(m)) return;
-    if (!live || peer > UNDO || peer < m->peer) {
+    if (!meet_vote_valid(m->peer, peer, m->local)) {
         end(m, m->local == STORED ? MEET_PENDING : MEET_LOST);
         return;
     }
@@ -31,6 +38,10 @@ void meet_step(meet_flow_t *m, uint32_t now, uint8_t peer, bool live, bool plus,
     if (peer >= CANCEL) {
         if (peer > m->local) m->local = peer;
         end(m, m->local == UNDO ? MEET_UNDONE : MEET_CANCELLED);
+        return;
+    }
+    if (!live) {
+        end(m, m->local == STORED ? MEET_PENDING : MEET_LOST);
         return;
     }
     if (state == MEET_CANCELLING) {

@@ -25,3 +25,4 @@ typedef struct {
 void meet_start(meet_flow_t *m, uint32_t now, uint16_t code);
 void meet_step(meet_flow_t *m, uint32_t now, uint8_t peer, bool live, bool plus, bool minus);
 bool meet_terminal(const meet_flow_t *m);
+bool meet_vote_valid(uint8_t previous, uint8_t next, uint8_t local);

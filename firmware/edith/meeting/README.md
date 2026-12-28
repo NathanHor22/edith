@@ -2,8 +2,12 @@
 
 This portable C bridge binds the pairing engine to the two-generation journal and signs
 venue receipt JSON. It builds with the existing `pair/edith_pair.c` and `src/journal.c`.
-The host fixture drives two C badges over an in-memory authenticated link and posts their
-receipts to the actual venue API using FastAPI's in-process test client.
+The host fixture provisions three independent venue assignments and then stops
+calling the venue while they meet. The in-memory transport supplies each
+peer's authenticated assignment. Each simulated wearer has two nearby choices
+and selects an identity from the prompts. Only one pair chooses each other and
+compares the same code. The other choice and the first unilateral approval
+produce no journal records.
 
 ## Badge integration
 
@@ -56,8 +60,11 @@ With MSVC installed, run `firmware/edith/meeting/test.ps1`. The test builds the 
 and uses the venue's Python environment. Synthetic credentials are generated in a
 temporary database and fixture HMAC calls use Python's standard library. The test
 covers bilateral approval, retry, reboot, durable ACK, authenticated peer undo,
-venue rejection of a modified MAC and revocation precedence.
+venue rejection of a modified MAC and revocation precedence. It uploads the
+mutual approvals to the actual venue API in both orders.
 
 The bridge and ESP-IDF HMAC adapter are separate source files for integration into
 the badge app. This host test exercises the transport, journal and MAC contracts
 without enabling radio, flashing hardware or measuring durability on a physical card.
+Live firmware still uses a desk-issued ticket scoped to a pair for authenticated
+BLE meetings. The simulated authenticated discovery does not replace that ticket.

@@ -93,7 +93,7 @@ static bool receive_vote(struct os_mbuf *om) {
     uint8_t vote[2];
     if (!om || OS_MBUF_PKTLEN(om) != sizeof vote ||
         os_mbuf_copydata(om, 0, sizeof vote, vote) || vote[0] != VOTE_FRAME ||
-        vote[1] < atomic_load(&peer_vote)) return false;
+        !meet_vote_valid(atomic_load(&peer_vote), vote[1], atomic_load(&local_vote))) return false;
     atomic_store(&peer_vote, vote[1]);
     return true;
 }
