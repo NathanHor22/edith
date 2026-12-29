@@ -7,6 +7,7 @@
 #include "update.h"
 #include "fleet_wifi.h"
 #include "power.h"
+#include "rotation.h"
 #include "edith_question.h"
 #include "radio.h"
 #include "store.h"
@@ -48,7 +49,6 @@
 #define PIN_I2C_SCL  GPIO_NUM_41
 #define PIN_I2C_SDA  GPIO_NUM_42
 
-#define STRIP_H        24    // rows per DMA transfer: 11.5 KB, no PSRAM needed
 #define IMU_PERIOD_MS  50    // 20 Hz polling of the 21 Hz low-power output
 #define IMU_RETRY_MS   5000u // probe again this often while the sensor is missing
 #define DIAG_PERIOD_MS 30000u
@@ -57,10 +57,12 @@ static const char *TAG = "edith";
 static const char *const reasons[WAKE_REASONS] = {"none", "boot", "button", "lift", "serial"};
 
 static wake_t wake;
+static rotation_t rotation;
+static int drawn_angle = -1;
 static esp_lcd_panel_handle_t panel;
 static SemaphoreHandle_t flushed;
 static uint16_t *strip;
-static bool lcd_ok, lit, audio_ok;
+static bool lcd_ok, lit, backlight, audio_ok;
 
 static i2c_master_bus_handle_t i2c;
 static i2c_master_dev_handle_t imu;
@@ -80,7 +82,7 @@ static bool on_flushed(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data
 
 static esp_err_t lcd_init(void) {
     flushed = xSemaphoreCreateBinary();
-    strip = heap_caps_malloc(CARD_W * STRIP_H * sizeof *strip, MALLOC_CAP_DMA);
+    strip = heap_caps_malloc(2 * CARD_W * STRIP_H * sizeof *strip, MALLOC_CAP_DMA);
     if (!flushed || !strip) return ESP_ERR_NO_MEM;
     spi_bus_config_t bus = {
         .sclk_io_num = PIN_LCD_SCLK,
@@ -144,13 +146,14 @@ static void draw_rows(int y) {
 }
 
 static bool lcd_draw(void) {
+    drawn_angle = -1;
     view.shortcuts = audio_ok && name_card.visible && assignment_voice() != NULL;
     view.agenda = agenda_available(now_ms());
+    uint16_t *wire = strip + CARD_W * STRIP_H;
     for (int y = 0; y < CARD_H; y += STRIP_H) {
         draw_rows(y);
-        for (int i = 0; i < CARD_W * STRIP_H; i++) // the panel takes RGB565 high byte first
-            strip[i] = (uint16_t)(strip[i] << 8 | strip[i] >> 8);
-        if (esp_lcd_panel_draw_bitmap(panel, 0, y, CARD_W, y + STRIP_H, strip) != ESP_OK) {
+        panel_rect_t a = rotation_pack(rotation.angle, y, strip, wire);
+        if (esp_lcd_panel_draw_bitmap(panel, a.x, a.y, a.x + a.width, a.y + a.height, wire) != ESP_OK) {
             ESP_LOGE(TAG, "display transfer failed");
             return false; // nothing queued, so the buffer is free
         }
@@ -161,10 +164,17 @@ static bool lcd_draw(void) {
             return false;
         }
     }
+    drawn_angle = (int)rotation.angle;
     return true;
 }
 
-// The card is redrawn on each wake only, then the panel and backlight sleep until the next wake.
+static bool set_backlight(bool on) {
+    if (gpio_set_level(PIN_LCD_BL, on) != ESP_OK) return false;
+    backlight = on;
+    return true;
+}
+
+// A turn redraws a lit card without waking a sleeping panel or extending its timeout.
 // The backlight comes on only after a complete draw.
 static bool display(bool on) {
     lit = on;
@@ -183,16 +193,16 @@ static bool display(bool on) {
             ESP_LOGE(TAG, "card draw failed: backlight left off");
             return false;
         }
-        return gpio_set_level(PIN_LCD_BL, 1) == ESP_OK;
+        return set_backlight(true);
     } else {
-        gpio_set_level(PIN_LCD_BL, 0);
+        set_backlight(false);
         if (esp_lcd_panel_disp_sleep(panel, true) != ESP_OK) ESP_LOGW(TAG, "panel sleep failed");
     }
     return true;
 }
 
 static bool redraw_card(void) {
-    if (gpio_set_level(PIN_LCD_BL, 0) != ESP_OK) return false;
+    if (!set_backlight(false)) return false;
     wake_request(&wake, now_ms(), WAKE_SERIAL);
     return display(true);
 }
@@ -270,6 +280,13 @@ static void usb_input(int c, uint32_t now) {
                  gpio_get_level(PIN_BUTTON) == 0, gpio_get_level(PIN_MINUS) == 0,
                  (int)edith_question_view().state);
     }
+    if (c == 'o') {
+        // Report only motion and display state. Never force a wake or read the mic.
+        printf("O %d %d %d %d %d %d %d %u\n", imu_ok, accel[0], accel[1], accel[2],
+               (int)rotation.angle, drawn_angle, backlight,
+               (unsigned)wake.count[WAKE_LIFT]);
+        fflush(stdout);
+    }
     if (c == 'p') power_report();
     if (c == 'i') power_interval();
     if (c == 'w') wake_request(&wake, now, WAKE_SERIAL);
@@ -329,6 +346,7 @@ static bool imu_start(void) {
 static void imu_poll(uint32_t now) {
     uint8_t b[6];
     if (imu_read(0x35, b, sizeof b) != ESP_OK) {
+        rotation_interrupted(&rotation);
         imu_errors++;
         if (++imu_fails >= 10) {
             imu_ok = false;
@@ -340,6 +358,7 @@ static void imu_poll(uint32_t now) {
     imu_reads++;
     for (int i = 0; i < 3; i++)
         accel[i] = (int16_t)(b[2 * i] | b[2 * i + 1] << 8) * 1000 / 4096;
+    rotation_sample(&rotation, now, accel[0], accel[1], accel[2]);
     wake_accel(&wake, now, accel[0], accel[1], accel[2]);
 }
 
@@ -370,7 +389,7 @@ void app_main(void) {
     gpio_config(&in);
 
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "EDITH B46 %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
+    ESP_LOGI(TAG, "EDITH %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
     ESP_LOGI(TAG, "Bluetooth on demand only. Audio off");
 
@@ -419,7 +438,7 @@ void app_main(void) {
         now = now_ms();
         assignment_tick(&name_card);
         if (name_expire(&name_card, now) && lit && !discovering && view.state == EDITH_QUESTION_IDLE) {
-            gpio_set_level(PIN_LCD_BL, 0);
+            set_backlight(false);
             display(true);
         }
         bool plus = gpio_get_level(PIN_BUTTON) == 0;
@@ -456,6 +475,7 @@ void app_main(void) {
         bool decline = released && minus_action == BUTTON_PRESS;
         radio_tick(now, accept, decline);
         power_tick(now, lit);
+        turn_t previous_angle = rotation.angle;
         if (now - last_imu >= IMU_PERIOD_MS) {
             last_imu = now;
             if (imu_ok) {
@@ -495,7 +515,8 @@ void app_main(void) {
             ESP_LOGI(TAG, "meeting state %d", (int)prompt.state);
         }
         bool started = next_card && agenda_started(next_card, now);
-        bool changed = next_card != session_card || started != session_started || alert ||
+        bool changed = previous_angle != rotation.angle ||
+            next_card != session_card || started != session_started || alert ||
             next.generation != view.generation || next.backed != view.backed || next.full != view.full ||
             discovering != radio_active() ||
             verified != peer_verified || transition || meeting.seconds != prompt.seconds ||
@@ -518,7 +539,7 @@ void app_main(void) {
         bool drew = false;
         if (should_light != lit) drew = display(should_light) && should_light;
         else if (lit && changed && lcd_ok) {
-            drew = lcd_draw() && gpio_set_level(PIN_LCD_BL, 1) == ESP_OK;
+            drew = lcd_draw() && set_backlight(true);
         }
         if (meeting.state != MEET_IDLE && (changed || !meeting_shown)) {
             meeting_shown = drew && view.state == EDITH_QUESTION_IDLE;

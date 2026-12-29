@@ -1,4 +1,4 @@
 cmake_minimum_required(VERSION 3.16)
-set(PROJECT_VER "0.52.0")
+set(PROJECT_VER "0.53.1")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(edith)

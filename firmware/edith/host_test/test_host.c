@@ -4,6 +4,7 @@
 #include "checksum.h"
 #include "fleet_policy.h"
 #include "qa_link.h"
+#include "rotation.h"
 #include "wake.h"
 #include <stdio.h>
 #include <string.h>
@@ -25,12 +26,12 @@ typedef struct {
 } Sim;
 
 // Postures in mg. The screen faces up when Z is negative.
-#define HANG  0, -1000, 0   // on a lanyard: screen vertical
+#define HANG  0, 1000, 0    // native top up on the compact panel
 #define FLAT  0, 0, -1000   // on a desk, screen up
-#define VIEW  0, -707, -707 // held at 45 degrees, screen towards the eyes
+#define VIEW  0, 707, -707  // native top up at 45 degrees
 #define DOWN  0, 0, 1000    // face down
-#define STAND 0, -500, -866 // 30 degrees from facing up: a desk stand inside the view range
-#define BAND  0, -924, -383 // 67 degrees from facing up: between rest and view
+#define STAND 0, 500, -866  // 30 degrees from facing up: a desk stand inside the view range
+#define BAND  0, 924, -383  // 67 degrees from facing up: between rest and view
 
 static void start(Sim *s, uint32_t t) {
     s->t = t;
@@ -188,6 +189,77 @@ static void test_lift(void) {
     CHECK(lifts(&s) == 0);
 }
 
+static void test_rotation(void) {
+    rotation_t r = {0};
+    uint32_t t = UINT32_MAX - 125; // first change crosses the tick wrap
+    CHECK(r.angle == TURN_0);
+    const struct { int x, y, z; turn_t angle; } poses[] = {
+        {-808, 20, -527, TURN_90}, {0, -707, -707, TURN_180},
+        {559, 27, -925, TURN_270}, {HANG, TURN_0}
+    };
+    for (unsigned i = 0; i < sizeof poses / sizeof *poses; ++i) {
+        turn_t before = r.angle;
+        for (int j = 0; j <= 4; ++j, t += DT) {
+            rotation_sample(&r, t, poses[i].x + (j % 2 ? 20 : -20), poses[i].y, poses[i].z);
+            CHECK(r.angle == (j < 4 ? before : poses[i].angle));
+        }
+    }
+    // Every ambiguous pose should preserve a non-default orientation.
+    for (int j = 0; j < 6; ++j, t += DT) rotation_sample(&r, t, 900, 0, -400);
+    CHECK(r.angle == TURN_270);
+    const int ignore[][3] = {
+        {FLAT}, {DOWN}, {0, 250, -968}, {720, 690, 0}, {690, 720, 0},
+        {0, 707, 707}, {0, 0, 0}, {0, 1800, 0}, {0, -600, 0}
+    };
+    for (unsigned i = 0; i < sizeof ignore / sizeof *ignore; ++i)
+        for (int j = 0; j < 10; ++j, t += DT) {
+            rotation_sample(&r, t, ignore[i][0], ignore[i][1], ignore[i][2]);
+            CHECK(r.angle == TURN_270);
+        }
+    // Swinging past an edge, losing a read and pausing the task cannot combine holds.
+    for (int j = 0; j < 20; ++j, t += DT)
+        rotation_sample(&r, t, 0, j % 2 ? -950 : 950, 0);
+    for (int j = 0; j < 4; ++j, t += DT) rotation_sample(&r, t, HANG);
+    rotation_interrupted(&r);
+    for (int j = 0; j < 4; ++j, t += DT) rotation_sample(&r, t, HANG);
+    t += 3000;
+    rotation_sample(&r, t, HANG);
+    CHECK(r.angle == TURN_270);
+    // A slow sweep through the same sector never stays in one pose for 200 ms.
+    for (int j = 1; j <= 6; ++j) {
+        t += DT;
+        rotation_sample(&r, t, 0, 1000 - j * 50, -100 * j);
+        CHECK(r.angle == TURN_270);
+    }
+}
+
+static void test_wearer_flip(void) {
+    Sim s;
+    rotation_t r = {0};
+    start(&s, 0);
+    settle(&s, HANG);
+    // Lift the lower edge past horizontal. The first drawing on wake should
+    // already have the wearer's orientation, without a separate wake request.
+    for (int j = 0; j < 12; ++j) {
+        rotation_sample(&r, s.t, 0, -707, -707);
+        hold(&s, DT, 0, -707, -707, 0);
+        if (s.w.on) CHECK(r.angle == TURN_180);
+    }
+    CHECK(s.w.on && lifts(&s) == 1 && r.angle == TURN_180);
+    uint32_t deadline = s.w.until;
+    for (int j = 0; j < 8; ++j) {
+        rotation_sample(&r, s.t, HANG);
+        hold(&s, DT, HANG, 0);
+    }
+    CHECK(r.angle == TURN_0 && s.w.until == deadline);
+    settle(&s, HANG);
+    for (int j = 0; j < 10; ++j) {
+        rotation_sample(&r, s.t, -1000, 0, 0);
+        hold(&s, DT, -1000, 0, 0, 0);
+    }
+    CHECK(r.angle == TURN_90 && !s.w.on && lifts(&s) == 1);
+}
+
 static void test_note_shortcut(void) {
     enum { SINGLE, DOUBLE, BOUNCE, LONG, BLOCKED, NEW_PROMPT, REISSUED, WRAP, AT_LIMIT };
     for (int mode = SINGLE; mode <= AT_LIMIT; ++mode) {
@@ -263,6 +335,43 @@ static void test_button(void) {
 
 static uint16_t full[CARD_W * CARD_H + 16], part[CARD_W * CARD_H];
 
+static void test_panel_strips(void) {
+    // A distinct RGB565 value at each coordinate catches missing edges,
+    // mirrored text, overlaps, incorrect stride and byte order.
+    static uint16_t wire[CARD_W * STRIP_H + 1];
+    for (int i = 0; i < CARD_W * CARD_H; ++i) full[i] = (uint16_t)(i + 1);
+    const turn_t angles[] = {TURN_0, TURN_90, TURN_180, TURN_270};
+    for (int k = 0; k < 4; ++k) {
+        memset(part, 0, sizeof part);
+        for (int top = 0; top < CARD_H; top += STRIP_H) {
+            wire[CARD_W * STRIP_H] = 0x1234;
+            panel_rect_t a = rotation_pack(angles[k], top, full + top * CARD_W, wire);
+            CHECK(wire[CARD_W * STRIP_H] == 0x1234);
+            if (a.x < 0 || a.y < 0 || a.width <= 0 || a.height <= 0 ||
+                a.x + a.width > CARD_W || a.y + a.height > CARD_H ||
+                a.width * a.height != CARD_W * STRIP_H) {
+                CHECK(0);
+                return;
+            }
+            for (int y = 0; y < a.height; ++y)
+                memcpy(part + (a.y + y) * CARD_W + a.x, wire + y * a.width, a.width * sizeof *wire);
+        }
+        int errors = 0;
+        for (int y = 0; y < CARD_H; ++y)
+            for (int x = 0; x < CARD_W; ++x) {
+                int dx = x, dy = y;
+                for (int t = 0; t < k; ++t) {
+                    int next = CARD_W - 1 - dy;
+                    dy = dx;
+                    dx = next;
+                }
+                uint16_t p = full[y * CARD_W + x];
+                if (part[dy * CARD_W + dx] != (uint16_t)(p << 8 | p >> 8)) ++errors;
+            }
+        CHECK(errors == 0);
+    }
+}
+
 static int count(int x0, int y0, int w, int h, uint16_t c) {
     int n = 0;
     for (int y = y0; y < y0 + h; y++)
@@ -284,6 +393,10 @@ static void test_agenda(void) {
     CHECK(agenda_receive("123456abcdef 0102090000012001300|Robotics|Hall B", t+30));
     item = agenda_view(t+40,true,true,&wake);
     CHECK(wake && item && !strcmp(item->title,"Robotics") && !strcmp(item->time,"13:00"));
+    card_agenda(full, 0, CARD_H, item, false);
+    for (int y = 0; y < CARD_H; y += STRIP_H)
+        card_agenda(part + y * CARD_W, y, STRIP_H, item, false);
+    CHECK(!memcmp(full, part, sizeof part));
     CHECK(!agenda_view(t+6500,true,false,&wake) && !wake);
     CHECK(!agenda_view(t+3300000,false,false,&wake) && !wake);
     item = agenda_view(t+3301000,true,false,&wake);
@@ -344,7 +457,9 @@ static void test_card(void) {
                 card_compact(part, 0, CARD_H, v, false, NULL);
                 CHECK(memcmp(full, part, sizeof part) == 0);
             }
-            for (int h = 7; h <= 24; h += 17) {
+            const int heights[] = {7, STRIP_H, 24};
+            for (int j = 0; j < 3; ++j) {
+                int h = heights[j];
                 for (int y = 0; y < CARD_H; y += h) {
                     int rows = y + h <= CARD_H ? h : CARD_H - y;
                     card_compact(part + y * CARD_W, y, rows, v, discovery != 0, NULL);
@@ -436,8 +551,8 @@ static void test_name(void) {
     card_compact(full, 0, CARD_H, v, false, &card);
     CHECK(count(36, 80, 1, NAME_H, 0x18e3) == NAME_H);
     CHECK(count(37, 80, 1, NAME_H, 0xf79c) == NAME_H);
-    for (int y = 0; y < CARD_H; y += 24)
-        card_compact(part + y * CARD_W, y, 24, v, false, &card);
+    for (int y = 0; y < CARD_H; y += STRIP_H)
+        card_compact(part + y * CARD_W, y, STRIP_H, v, false, &card);
     CHECK(!memcmp(full, part, sizeof part));
     card_compact(full, 0, CARD_H, v, true, &card);
     card_compact(part, 0, CARD_H, v, true, NULL);
@@ -611,8 +726,8 @@ static void test_meeting(void) {
     for (int i = MEET_COMPARE; i <= MEET_PENDING; i++) {
         meet_view_t m = {(meet_state_t)i, 7, 30, true};
         card_meeting(full, 0, CARD_H, m);
-        for (int y = 0; y < CARD_H; y += 24)
-            card_meeting(part + y * CARD_W, y, 24, m);
+        for (int y = 0; y < CARD_H; y += STRIP_H)
+            card_meeting(part + y * CARD_W, y, STRIP_H, m);
         CHECK(!memcmp(full, part, sizeof part));
     }
 }
@@ -711,8 +826,8 @@ static void test_shortlist(void) {
     CHECK(!shortlist_available(intro, intro->dismissed_at + INTRO_COOLDOWN_MS - 1));
     CHECK(shortlist_available(intro, intro->dismissed_at + INTRO_COOLDOWN_MS));
     card_introduction(full, 0, CARD_H, intro);
-    for (int y = 0; y < CARD_H; y += 24)
-        card_introduction(part + y * CARD_W, y, 24, intro);
+    for (int y = 0; y < CARD_H; y += STRIP_H)
+        card_introduction(part + y * CARD_W, y, STRIP_H, intro);
     CHECK(!memcmp(full, part, sizeof part));
     CHECK(shortlist_decode(&list, "-", owner) && list.count == 0);
 }
@@ -724,6 +839,9 @@ int main(void) {
     test_link();
     test_display();
     test_lift();
+    test_rotation();
+    test_wearer_flip();
+    test_panel_strips();
     test_button();
     test_note_shortcut();
     test_card();

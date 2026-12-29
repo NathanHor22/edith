@@ -11,6 +11,55 @@ pending question has a one-use recovery profile. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The identity card works
 without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Four-way screen rotation
+
+When the lower edge of a hanging badge comes up past horizontal and stays
+above the lanyard edge, the display turns 180° for the wearer. The two side
+positions turn the content by 90° or 270°. Returning to the hanging position
+restores 0°. These are the only four display positions. The sensor measures
+tilt and cannot tell who is looking. Near flat, face down or between two
+edges the badge keeps its last stable orientation.
+
+The [rotation filter](src/rotation.c) uses the existing 50 ms accelerometer
+poll. It requires a stable direction for 200 ms, with a clear dominant axis,
+before changing the display. A failed reading or a gap over 100 ms breaks
+the hold. Rotation keeps working while the panel sleeps so a normal
+400 ms lift can wake directly into the new position. Turning alone never
+requests a wake, extends a timeout or changes a button assignment. All
+cards share the same rotation step. The separate touch target is unchanged.
+
+The [host tests](host_test/test_host.c) exercise all four directions, a
+wearer flip through the lift detector, ambiguous poses, an interrupted
+hold, tick wrap and all 57,600 pixel positions in each orientation. The
+0.53.1 mapping corrects an inverted first trial. It uses positive Y for
+the top edge up, negative X for the right edge up and negative Z for
+screen up. The wearer confirmed the corrected flip on the test badge.
+Check all four physical edges on the assembled badge before deployment.
+
+### USB rotation test · 0.53.1
+
+For a returned, idle compact badge, run this from the repository root
+with the selected badge's USB port and the pilot card dependencies.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.rotation --port COM14
+```
+
+Hold each edge uppermost for two seconds. Check that the text is upright
+in each position. The check uses `w` every four seconds to keep the screen
+lit. It stops at four confirmed orientations or after 90 seconds. It reads
+no audio and changes no assignment. To check lift-to-wake separately,
+wait for the panel to go dark and for the two-second cooldown. Let the
+badge hang before bringing the lower edge up toward your face.
+
+USB `o` reads one line without changing the wake timer.
+`O <imu_ok> <x_mg> <y_mg> <z_mg> <selected> <drawn> <backlight> <lifts>`
+reports the latest sensor sample, selected angle, last fully transferred
+frame angle (−1 for no completed draw or a failed transfer), last successful
+backlight command and lift count. Only a stable, matching, lit frame counts.
+These checks cannot verify the physical orientation of the glass or whether
+the backlight actually illuminated.
+
 ## Batch 080 · Idle work and power
 
 The idle audio worker sleeps until a notification or a one-second maintenance
@@ -403,7 +452,8 @@ per second. An early stop or a closing question window can shorten this.
 The lower strip identifies the physical keys available in each state. The
 comparison touchscreen shows only the identity, with no PLUS or MINUS hint.
 
-The compact build draws the face into the existing 24-row buffer. Its countdown
+The compact build splits the same 11,520-byte buffer into 12 rows of
+rendered pixels and 12 rows of rotated SPI data. Its countdown
 updates on a change of seconds. The display sleeps on the original schedule.
 The [lettering generator](face/generate.py) documents the pinned Inter source
 and regeneration command. The compiled subset and dial geometry ship in
@@ -464,6 +514,7 @@ with the badge idle (state 0). It never arms Q&A or requests audio.
 |---|---|
 | `src/main.c` | Board bring-up, ST7789 over hardware SPI (`esp_lcd`), QMI8658 over I2C, main loop. |
 | `src/wake.c`, `src/wake.h` | Portable wake policy and button debounce. |
+| `src/rotation.c`, `src/rotation.h` | Four-way orientation filter and RGB565 strip rotation for the compact badge. |
 | `src/card.c`, `src/card.h` | Portable 240x240 RGB565 identity, discovery, prompts and countdown. |
 | `src/name_card.c`, `src/name_card.h` | USB row order, integrity check, expiry and clearing. |
 | `src/journal.c`, `src/journal.h` | Portable power-cut-safe receipt journal, plus a C stdio file backend. |
@@ -611,10 +662,11 @@ Each lift wakes the display once. Holding the badge at the viewing angle, walkin
 tilted stand cannot keep the display awake, because another lift needs a new rest first. There is a
 2 s cooldown after the display sleeps.
 
-The sign of the screen-up axis comes from the B01 bench traces (`WAKE_UP_Z` in `wake.h`). All
-thresholds are in `wake.h`.
+The sign of the screen-up axis comes from the B01 bench traces (`WAKE_UP_Z` in `wake.h`).
+Lift thresholds are in `wake.h`. Rotation uses a separate hold timer.
 
-The card is redrawn on each wake only. The backlight comes on only after a complete draw. If a
+The card redraws on wake and when visible content or orientation changes.
+On wake the backlight comes on only after a complete draw. If a
 display transfer times out, the display is disabled rather than touching a buffer the DMA may still
 be reading.
 
@@ -733,3 +785,9 @@ Not in B03: an internal store for when no card is present, and acknowledgements 
     `append DUPLICATE`.
 11. Remove power during the first `t` on a fresh card, then reboot and send `j`: the store reports
     `ok`, or `ok, torn tail ignored`, never `DAMAGED`.
+12. With a synthetic card, hold each of the four edges uppermost in turn.
+    Check that text reads upright, the dial is centered and no edge is cut
+    off. Flip the lower edge up to read, return it to hanging, then try
+    near-flat and diagonal holds. Check that movement alone never opens
+    the mic. Repeat during a Q&A countdown and verify the key labels
+    and six-second identity timeout.
