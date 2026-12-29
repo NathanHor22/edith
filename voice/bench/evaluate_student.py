@@ -40,7 +40,8 @@ def route(readings, teacher, cutoff):
 def metrics(refs, texts):
     score = evaluate(refs, texts)
     if "phrases_checked" in score:
-        score["hits"] = score["phrases_checked"] - len(score.pop("missed_clips"))
+        score["hits"] = score.pop("phrase_hits")
+        score.pop("missed_clips")
         score.pop("alternative_only")
     return score
 

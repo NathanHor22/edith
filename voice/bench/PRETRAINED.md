@@ -71,10 +71,13 @@ the model.
 | --- | ---: | ---: | ---: | ---: |
 | Scicom v8 CTC | 116 | 7 | 23 | 394 |
 | Scicom v8 Transducer | 118 | 11 | 26 | 482 |
-| Malaysian Whisper Tiny | 420 | 0 | 13 | 605 |
-| Malaysian Whisper Base | 302 | 0 | 16 | 596 |
+| Malaysian Whisper Tiny | 420 | 0 | 14 | 605 |
+| Malaysian Whisper Base | 302 | 0 | 17 | 596 |
 | Multilingual Whisper Base | 151 | 0 | 23 | 919 |
 | [Earlier venue pair](DISTILL.md) | 30 | 0 | 43 | 417 |
+
+The scorer now reports phrase hits directly. The Tiny and Base short
+rows use the rerun with this counter, correcting a manual count.
 
 **Keep the paired reader.** CTC reduced total long edits versus that earlier
 run, but missed 25 key phrases on the short set. Seven short Malay inputs

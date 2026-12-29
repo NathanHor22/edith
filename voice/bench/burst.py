@@ -362,6 +362,10 @@ def main():
     trial_arguments(parser)
     add_cooling_argument(parser)
     parser.add_argument("--count", type=int, default=500)
+    parser.add_argument("--score-references", type=Path,
+                        help="after a private burst, score the completed drafts against ordered references")
+    parser.add_argument("--score-joined-from", type=Path,
+                        help="verify each long synthetic clip against its cyclic source WAVs")
     parser.add_argument("--online", type=int, help="total connected badges, including silent listeners")
     parser.add_argument("--closing-rush", type=int, default=0, help="finish the last N private questions together")
     parser.add_argument("--measure-gpu", type=int, metavar="INDEX",
@@ -395,6 +399,16 @@ def main():
         parser.error("screen tests need --simultaneous")
     if not 1 <= args.count <= 500 or not __debug__:
         parser.error("use 1 to 500 clips with assertions enabled")
+    if args.score_joined_from and not args.score_references:
+        parser.error("--score-joined-from needs --score-references")
+    if args.score_references:
+        if not args.private or args.spread is not None:
+            parser.error("scoring requires a simultaneous private burst without spread labels")
+        from score import burst_references, score_burst
+        try:
+            refs = burst_references(args.clips, args.score_references, args.count, args.score_joined_from)
+        except (ValueError, OSError, wave.Error, EOFError) as error:
+            parser.error(str(error))
     staff = secrets.token_urlsafe(32)
     screen = secrets.token_urlsafe(32) if args.dashboard or args.private else None
     badges = [secrets.token_urlsafe(32) for _ in range(args.online or args.count)]
@@ -428,6 +442,11 @@ def main():
                                   args.at_close or args.last_second, args.last_second, screen, args.spread,
                                   private=args.private, measure_gpu=args.measure_gpu, cooling=cooling,
                                   rush=args.closing_rush)
+                    if args.score_references:
+                        # After the independent browser/receipt checks, outside the timed path.
+                        with store.transaction() as db:
+                            rows = db.execute("SELECT device,transcript FROM questions").fetchall()
+                        print("Completed draft scores", score_burst(refs, rows), flush=True)
                     return
                 asyncio.run(upload(url, staff, badges, clips, store.lease_limit))
         # Deliberately restart the service before draining the persisted backlog.

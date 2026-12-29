@@ -24,6 +24,13 @@ when one is empty. Break ties by arrival. Keep **In the list**, **On screen** an
 
 ## Evidence and limits
 
+**Latest transcription trial.** [Pretrained language detection with Small](../voice/bench/GUIDED.md)
+delivered 500 completed private drafts in 58.570, 56.032 and 57.109 seconds.
+All three tests used the same RTX 3060 and repeated 12 synthetic recordings.
+The last two scored all 500 drafts against the scripts. Roughly 50 edits
+per 100 reference units remain. Keep the existing venue reader and test
+speaker diversity, room noise and critical wording before deployment.
+
 **Accuracy follow-up.** [Distillation and selective second passes](../voice/bench/DISTILL.md)
 reduced edits from 201 to 36 on 48 new short synthetic questions. The
 existing paired reader made 30 edits. In a separate 500-client burst,

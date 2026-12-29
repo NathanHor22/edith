@@ -5,6 +5,11 @@ request upload permits together**. It ends when the private speaker browser
 has 500 completed drafts. A receipt, preview, first draft, percentile or
 grouped topic count cannot stand in for the last draft.
 
+**Latest result.** [Tiny language guidance](GUIDED.md#score-the-actual-500-drafts)
+finished three synthetic bursts in 56.032 to 58.570 seconds. The two
+bursts with wording checks both had about 50% mixed-unit error. Keep
+this experimental until accuracy improves.
+
 The [distillation and cascade follow-up](DISTILL.md) isolates training
 from second-pass routing. It includes a new 48-question test set and
 separate 500-question runs on this same PC.

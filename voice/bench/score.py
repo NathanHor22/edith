@@ -44,7 +44,7 @@ def parse_reference(index, line):
     return reference, phrases
 
 
-def joined_references(clips, sources, lines):
+def joined_references(clips, sources, lines, *, count=None):
     """Recover labels for the cyclic long stress fixtures only after checking the PCM."""
     def pcm(folder, index):
         with wave.open(str(folder / f"{index}.wav"), "rb") as wav:
@@ -60,7 +60,7 @@ def joined_references(clips, sources, lines):
         raise ValueError("use sentence references without phrase columns for joined recordings")
     parts = [pcm(sources, i) for i in range(len(lines))]
     joined = []
-    for i in range(len(lines)):
+    for i in range(len(lines) if count is None else count):
         samples = pcm(clips, i)
         words = []
         for offset in range(len(lines)):
@@ -98,7 +98,7 @@ def evaluate(references, readings):
     scores = {"clips": len(references), "exact": correct, "empty": missing,
               "edits": errors, "units": total, "mixed_error_percent": round(100 * errors / total, 2)}
     if checked:
-        scores.update(phrases_checked=checked, missed_clips=missed,
+        scores.update(phrases_checked=checked, phrase_hits=checked - len(missed), missed_clips=missed,
                       alternative_only=alternative_hits)
     return scores
 
@@ -107,6 +107,32 @@ def student_references(clips):
     """The corpus builder assigns a numbered WAV to each row in file order."""
     rows = json.loads((clips / "labels.json").read_text(encoding="utf-8"))
     return ["\t".join([r["reference"], *r["targets"]]) for r in rows]
+
+
+def burst_references(clips, source, count, joined_from=None):
+    lines = source.read_text(encoding="utf-8-sig").splitlines()
+    if not lines:
+        raise ValueError("empty reference file")
+    for i, line in enumerate(lines):
+        parse_reference(i, line)
+    if joined_from is not None:
+        return joined_references(clips, joined_from, lines, count=count)
+    if len(lines) != count:
+        raise ValueError("expected one reference per badge")
+    return lines
+
+
+def score_burst(references, rows):
+    """Use the final private draft of badge N for fixture N, regardless of arrival order."""
+    by_device = dict(rows)
+    keys = [f"badge-{i}" for i in range(len(references))]
+    if len(rows) != len(keys) or set(by_device) != set(keys):
+        raise ValueError("missing, duplicate or unexpected draft")
+    result = evaluate(references, [by_device[device] for device in keys])
+    if "phrases_checked" in result:
+        result.pop("missed_clips")
+        result.pop("alternative_only")
+    return result
 
 
 def main():

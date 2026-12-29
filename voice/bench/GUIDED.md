@@ -62,7 +62,7 @@ together. All 500 private drafts appeared by 60 s. First 1.852 s, median
 30.925 s, p95 55.832 s. Last receipt 12.731 s. The server limited uploads
 to 25, all badges stayed online, the projector stayed clear and there were
 no cooling pauses. Peak sampled GPU temperature was 77°C. This leaves
-only **1.430 s** of margin. Repeat before relying on the result.
+only **1.430 s** of margin. Two repeats are recorded below.
 
 The 500 full Opus files repeat the 12 joined recordings, with independent
 decodes. The 48 short and 12 long accuracy scores came from separate
@@ -73,3 +73,47 @@ moderation. See the [benchmark definition](MINUTE.md).
 including the negative “bukan”. Short edits rose from the paired reader's
 30 to 67. The long edit rate was 50.14%. The target includes preserving
 the question. None of these configurations has earned automatic publication.
+
+## Score the actual 500 drafts
+
+The optional burst scorer checks wording under load, including changes
+that come from different GPU batch membership. It validates the reference
+count and all source PCM before starting. Each badge has its own ID,
+receipt and database row, even when two people say the same thing.
+After the browser and receipt checks finish, it matches the final text
+of `badge-i` with the reference for `i.wav` and prints aggregate counts.
+It never sends labels into the recognition model. It excludes the
+scoring work from the latency measurement.
+
+```powershell
+& $v -B -u voice/bench/burst.py @a @load --score-references voice/bench/rojak-references.txt --score-joined-from "$s/mixed"
+```
+
+For independent recordings, omit `--score-joined-from` and supply a
+UTF-8 text file containing one reference per badge in numeric order.
+Optionally append a required phrase and accepted variants as tab-separated
+fields. The scorer rejects missing or extra labels. Use the private
+simultaneous test. Spread tests add timing labels to drafts.
+
+The long fixture count is 500 with 29,403 reference units in total.
+There are only 12 distinct scripts. This is a timing and regression
+test with repeated voices. An edit is a word, numeric token or Han
+character inserted, substituted or deleted. A 50% edit rate does
+not mean that half the questions have the wrong meaning.
+
+| Run | First | Median | p95 | Last | Completed by 60 s | Edits on the 500 drafts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First, before burst scoring | 1.852 s | 30.925 s | 55.832 s | 58.570 s | 500 | Unmeasured |
+| Repeat | 1.821 s | 31.058 s | 54.644 s | 56.032 s | 500 | 14,739 (50.13%) |
+| Second repeat | 1.706 s | 29.800 s | 54.218 s | 57.109 s | 500 | 14,733 (50.11%) |
+
+All three runs used the same inference settings. Each kept all clients
+online, peaked at 25 active uploads on the server and showed zero public
+drafts. Neither repeat paused for cooling. Peak sampled temperature was
+78°C for both. No long recording matched its entire reference on either
+repeat, and none returned empty. Both scored runs confirm the wording
+problem even when all drafts arrive on time.
+
+The next accuracy check should isolate missing negatives, amounts and
+language switches. Use different, consented speakers for validation.
+Keep the [release checks](MINUTE.md#3-qualify-a-candidate) in place.

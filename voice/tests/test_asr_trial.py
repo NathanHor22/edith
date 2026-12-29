@@ -125,7 +125,7 @@ def test_preparation_releases_slot_before_inference_and_after_failure(trial, mon
 
 
 def test_joined_references_verify_all_audio_before_scoring(tmp_path, trial):
-    from score import joined_references
+    from score import burst_references, joined_references
 
     def write(folder, i, samples):
         with wave.open(str(folder / f"{i}.wav"), "wb") as out:
@@ -142,12 +142,35 @@ def test_joined_references_verify_all_audio_before_scoring(tmp_path, trial):
         write(short, i, part)
         write(long, i, part + parts[(i + 1) % len(parts)])
     assert joined_references(long, short, lines) == ["One Two", "Two Three", "Three One"]
+    source = tmp_path / "labels.txt"
+    source.write_text("\n".join(lines), encoding="utf-8")
+    assert burst_references(long, source, 3) == lines
+    with pytest.raises(ValueError, match="one reference"):
+        burst_references(long, source, 4)
+    write(long, 3, b"aabb")
+    assert burst_references(long, source, 4, short)[3] == "One Two"
+    write(long, 3, b"bbcc")
+    with pytest.raises(ValueError, match="clip 3"):
+        burst_references(long, source, 4, short)
     with pytest.raises(ValueError, match="phrase columns"):
         joined_references(long, short, ["x\tx"])
     for wrong in (b"ccaaXX", b"cc", b"bbcc"):
         write(long, 2, wrong)
         with pytest.raises(ValueError, match="clip 2"):
             joined_references(long, short, lines)
+
+
+def test_burst_scoring_matches_badge_ids_and_counts_duplicate_wording(trial):
+    from score import score_burst
+
+    refs = ["one five\tfive\t5", "two\ttwo", "two\ttwo"]
+    rows = [("badge-2", "two"), ("badge-0", "one 5"), ("badge-1", "three")]
+    result = score_burst(refs, rows)
+    assert (result["exact"], result["edits"], result["units"], result["phrase_hits"]) == (1, 2, 4, 2)
+    assert "missed_clips" not in result
+    for wrong in [rows[1:], rows + rows[:1], rows[:2] + [rows[0]], rows[:2] + [("badge-9", "two")]]:
+        with pytest.raises(ValueError, match="draft"):
+            score_burst(refs, wrong)
 
 
 def test_separate_process_returns_prepared_clip_and_shuts_down(trial):
