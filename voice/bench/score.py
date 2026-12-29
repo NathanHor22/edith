@@ -2,12 +2,14 @@
 import argparse
 import re
 import unicodedata
+import wave
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, nullcontext
 from pathlib import Path
 
 from edith_voice.rojak import Drafts
 from edith_voice.worker import load_model, model_arguments
+from asr_trial import trial_arguments, trial_model
 
 
 def units(text):
@@ -41,6 +43,37 @@ def parse_reference(index, line):
     return reference, phrases
 
 
+def joined_references(clips, sources, lines):
+    """Recover labels for the cyclic long stress fixtures only after checking the PCM."""
+    def pcm(folder, index):
+        with wave.open(str(folder / f"{index}.wav"), "rb") as wav:
+            frames = wav.getnframes()
+            if wav.getparams()[:3] != (1, 2, 16000) or not 0 < frames <= 320000:
+                raise ValueError(f"invalid 16 kHz mono PCM fixture at index {index}")
+            samples = wav.readframes(frames)
+            if len(samples) != frames * 2:
+                raise ValueError(f"truncated fixture at index {index}")
+            return samples
+
+    if any("\t" in line for line in lines):
+        raise ValueError("use sentence references without phrase columns for joined recordings")
+    parts = [pcm(sources, i) for i in range(len(lines))]
+    joined = []
+    for i in range(len(lines)):
+        samples = pcm(clips, i)
+        words = []
+        for offset in range(len(lines)):
+            j = (i + offset) % len(lines)
+            if not samples.startswith(parts[j]):
+                break
+            words.append(lines[j])
+            samples = samples[len(parts[j]):]
+        if samples or len(words) < 2:
+            raise ValueError(f"clip {i} does not match the cyclic source recordings")
+        joined.append(" ".join(words))
+    return joined
+
+
 def evaluate(references, readings):
     total = errors = correct = missing = checked = 0
     missed = []
@@ -72,7 +105,10 @@ def evaluate(references, readings):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     model_arguments(parser)
+    trial_arguments(parser)
     parser.add_argument("--clips", type=Path, required=True)
+    parser.add_argument("--joined-from", type=Path,
+                        help="verify and score one long cyclic recording per original sentence WAV")
     parser.add_argument("--wav", action="store_true", help="score the original PCM WAV as the badge sends it")
     parser.add_argument("--references", type=Path, required=True,
                         help="UTF-8, one line per WAV from 0.wav. Optional tab columns: required phrase, variants")
@@ -83,13 +119,15 @@ def main():
     try:
         for index, line in enumerate(lines):
             parse_reference(index, line)
-    except ValueError as error:
+        if args.joined_from:
+            lines = joined_references(args.clips, args.joined_from, lines)
+    except (ValueError, OSError, wave.Error, EOFError) as error:
         parser.error(str(error))
     if any(not (args.clips / f"{i}.wav").is_file() for i in range(len(lines))):
         parser.error("each reference needs its own numbered WAV file")
     from burst import encode
 
-    model = load_model(args)
+    model = trial_model(parser, args, load_model)
     previews = [""] * len(lines)
 
     def transcribe(i):

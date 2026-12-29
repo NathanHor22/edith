@@ -1,5 +1,8 @@
 # Edith live Q&A · Batch 028.4
 
+For the follow-up test with 500 simultaneous long clips on the same GPU,
+see the [one-minute benchmark and speech quality checks](MINUTE.md).
+
 The useful clock starts when an attendee finishes their question. Open
 collection during the talk so the speaker has questions ready by the time
 the discussion begins. Keep recording optional. No microphone runs in the

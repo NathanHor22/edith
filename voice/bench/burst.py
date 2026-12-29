@@ -28,6 +28,7 @@ from edith_voice.cooling import add_cooling_argument, cooling_from_args
 from edith_voice.dispatch import keys, mirror_pending, pending, redis_client
 from edith_voice.store import SHARDS
 from edith_voice.worker import load_model, model_arguments, run_pool
+from asr_trial import trial_arguments, trial_model
 
 
 def encode(path, *, raw=False):
@@ -358,6 +359,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clips", type=Path, required=True)
     model_arguments(parser)
+    trial_arguments(parser)
     add_cooling_argument(parser)
     parser.add_argument("--count", type=int, default=500)
     parser.add_argument("--online", type=int, help="total connected badges, including silent listeners")
@@ -401,10 +403,11 @@ def main():
         clips, durations = zip(*encoders.map(lambda path: encode(path, raw=args.wav), paths))
     print(f"{len(clips)} x {'PCM WAV' if args.wav else '20s Opus'}, {sum(map(len, clips))} bytes, "
           f"mean source duration before padding {sum(durations)/len(durations):.2f}s", flush=True)
-    model = load_model(args)
+    model = trial_model(parser, args, load_model)
     with closing(model) if hasattr(model, "close") else nullcontext(), \
             tempfile.TemporaryDirectory(prefix="edith-burst-") as directory:
-        if not model(clips[0]):
+        warm = model.warm if args.trial_cascade is not None else model
+        if not warm(clips[0]):
             raise RuntimeError("check synthetic speech and local model")
         path = Path(directory) / "burst.db"
         with closing(VoiceStore(path)) as store:
