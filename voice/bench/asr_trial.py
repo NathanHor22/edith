@@ -13,6 +13,8 @@ from edith_voice.speech import prepare
 
 
 def trial_arguments(parser):
+    parser.add_argument("--trial-guided", metavar="TINY_DIR",
+                        help="use a local Whisper Tiny language hint and shorter padding on CUDA")
     parser.add_argument("--trial-scicom", choices=("transducer", "ctc"),
                         help="score one local Scicom reader alone on CPU, using --model and --cpu-slots")
     parser.add_argument("--trial-cascade", type=float, metavar="CUTOFF",
@@ -67,6 +69,16 @@ class MalaysianCTC(MalaysianTransducer):
 
 def trial_model(parser, args, load_model):
     slots = args.trial_prep_slots or args.trial_prep_processes
+    if args.trial_guided:
+        from guided import GuidedWhisper
+
+        if (args.device != "cuda" or args.device_index or args.batch_size < 2
+                or args.workers < args.batch_size or args.trial_beam_size not in (None, 1)
+                or args.rojak_model or args.transducer or args.progressive or args.trial_scicom
+                or args.trial_cascade is not None or args.trial_teacher or args.trial_checker):
+            parser.error("guided trial uses one batched CUDA 0 reader, beam 1 and a language detector")
+        return PreparedReader(GuidedWhisper(args.model, args.trial_guided, args.batch_size),
+                              slots or 2, processes=bool(args.trial_prep_processes))
     if args.trial_scicom:
         if (args.device != "cpu" or args.device_index or args.batch_size != 1 or args.progressive
                 or args.rojak_model or args.transducer or args.trial_beam_size

@@ -1,5 +1,8 @@
 # Pretrained readers for the 500-question trial
 
+The [follow-up test](GUIDED.md) uses pretrained Tiny to help choose the
+language of one transcription. It includes a 500-question timing run.
+
 Screen the existing checkpoints before considering more training. Only model
 files came from the Hub. All recognition ran locally. The [voice worker](../edith_voice/worker.py)
 still uses the selected venue configuration. These switches exist only in
