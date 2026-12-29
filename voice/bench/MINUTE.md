@@ -8,6 +8,8 @@ grouped topic count cannot stand in for the last draft.
 The [distillation and cascade follow-up](DISTILL.md) isolates training
 from second-pass routing. It includes a new 48-question test set and
 separate 500-question runs on this same PC.
+The [pretrained model screen](PRETRAINED.md) tests five other local
+checkpoints on the same scripts before further training.
 
 ## What the test measures
 

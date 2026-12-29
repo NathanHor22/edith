@@ -1,4 +1,5 @@
 import argparse
+import json
 import wave
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -29,6 +30,34 @@ def trial(monkeypatch):
 
 
 GPU = ("--device", "cuda", "--workers", "8", "--batch-size", "8")
+
+
+def test_scicom_alone_never_loads_whisper(trial, monkeypatch, tmp_path):
+    module, build = trial
+    with pytest.raises(ValueError, match="CTC bundle"):
+        module.MalaysianCTC(tmp_path, 1)
+    for kind, name in [("ctc", "MalaysianCTC"), ("transducer", "MalaysianTransducer")]:
+        flags = ("--trial-scicom", kind)
+        for invalid in (GPU, ("--trial-cascade", "0"), ("--transducer", "other"),
+                        ("--progressive",), ("--trial-beam-size", "1")):
+            with pytest.raises(SystemExit):
+                build(None, *flags, *invalid)
+        monkeypatch.setattr(module, name, lambda path, slots: lambda clip: (clip, path, slots))
+        monkeypatch.setattr(module, "prepare", lambda data: data + b" prepared")
+        model = build(None, *flags, "--cpu-slots", "4")
+        assert model(b"audio") == (b"audio prepared", "unused", 4)
+        model.close()
+
+
+def test_synthetic_labels_keep_file_order_and_variants(trial, tmp_path):
+    from score import evaluate, student_references
+
+    rows = [{"reference": "fee is five", "targets": ["five", "5"], "language": "en"},
+            {"reference": "boleh tak", "targets": ["tak"], "language": "ms"}]
+    (tmp_path / "labels.json").write_text(json.dumps(rows), encoding="utf-8")
+    refs = student_references(tmp_path)
+    assert refs == ["fee is five\tfive\t5", "boleh tak\ttak"]
+    assert evaluate(refs, ["fee is 5", "boleh"])["missed_clips"] == [1]
 
 
 def test_defaults_unchanged_and_incompatible_trials_rejected(trial):

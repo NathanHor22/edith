@@ -3,13 +3,18 @@ import math
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
+from pathlib import Path
+from queue import SimpleQueue
 from threading import BoundedSemaphore
 
+from edith_voice.malaysian import MalaysianTransducer
 from edith_voice.rojak import RojakWhisper
 from edith_voice.speech import prepare
 
 
 def trial_arguments(parser):
+    parser.add_argument("--trial-scicom", choices=("transducer", "ctc"),
+                        help="score one local Scicom reader alone on CPU, using --model and --cpu-slots")
     parser.add_argument("--trial-cascade", type=float, metavar="CUTOFF",
                         help="send uncertain fast readings to a second local pass")
     parser.add_argument("--trial-teacher", help="local large Whisper directory for the cascade")
@@ -40,11 +45,36 @@ class PreparedReader:
     def close(self):
         if self.pool:
             self.pool.shutdown()
-        self.reader.close()
+        if hasattr(self.reader, "close"):
+            self.reader.close()
+
+
+class MalaysianCTC(MalaysianTransducer):
+    """Use exactly the same VAD, context and one-stream-per-clip policy as the transducer."""
+
+    def __init__(self, directory, slots):
+        root = Path(directory)
+        model, tokens = root / "model.int8.onnx", root / "tokens.txt"
+        if not model.is_file() or not tokens.is_file():
+            raise ValueError("expected a local Tiny Malaysian STT CTC bundle")
+        from sherpa_onnx import OfflineRecognizer
+
+        self.available = SimpleQueue()
+        for _ in range(slots):
+            self.available.put(OfflineRecognizer.from_zipformer_ctc(
+                model=str(model), tokens=str(tokens), num_threads=1, feature_dim=80, sample_rate=16000))
 
 
 def trial_model(parser, args, load_model):
     slots = args.trial_prep_slots or args.trial_prep_processes
+    if args.trial_scicom:
+        if (args.device != "cpu" or args.device_index or args.batch_size != 1 or args.progressive
+                or args.rojak_model or args.transducer or args.trial_beam_size
+                or args.trial_cascade is not None or args.trial_teacher or args.trial_checker):
+            parser.error("standalone Scicom needs CPU, batch 1 and no Whisper or cascade options")
+        reader = MalaysianCTC if args.trial_scicom == "ctc" else MalaysianTransducer
+        return PreparedReader(reader(args.model, args.cpu_slots), slots or 2,
+                              processes=bool(args.trial_prep_processes))
     if args.trial_cascade is not None:
         from cascade import Cascade, ScoredWhisper, teacher_model
 

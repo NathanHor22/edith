@@ -1,5 +1,6 @@
 """Compare local ASR drafts with reference text. Never print speech or call a provider."""
 import argparse
+import json
 import re
 import unicodedata
 import wave
@@ -102,6 +103,12 @@ def evaluate(references, readings):
     return scores
 
 
+def student_references(clips):
+    """The corpus builder assigns a numbered WAV to each row in file order."""
+    rows = json.loads((clips / "labels.json").read_text(encoding="utf-8"))
+    return ["\t".join([r["reference"], *r["targets"]]) for r in rows]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     model_arguments(parser)
@@ -110,10 +117,14 @@ def main():
     parser.add_argument("--joined-from", type=Path,
                         help="verify and score one long cyclic recording per original sentence WAV")
     parser.add_argument("--wav", action="store_true", help="score the original PCM WAV as the badge sends it")
-    parser.add_argument("--references", type=Path, required=True,
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--references", type=Path,
                         help="UTF-8, one line per WAV from 0.wav. Optional tab columns: required phrase, variants")
+    source.add_argument("--student-labels", action="store_true",
+                        help="read references and phrase variants from the synthetic split's labels.json")
     args = parser.parse_args()
-    lines = args.references.read_text(encoding="utf-8-sig").splitlines()
+    lines = (student_references(args.clips) if args.student_labels
+             else args.references.read_text(encoding="utf-8-sig").splitlines())
     if not lines:
         parser.error("expected one nonempty reference per clip")
     try:
