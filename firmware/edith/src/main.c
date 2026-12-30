@@ -209,7 +209,8 @@ static bool redraw_card(void) {
 }
 
 static void sound_result(cue_t cue, bool completed) {
-    printf("I SOUND %d %s\n", (int)cue, completed ? "OK" : "ERR");
+    if (cue == CUE_BENCH) puts(completed ? "I BEEP OK" : "I BEEP ERR");
+    else printf("I SOUND %d %s\n", (int)cue, completed ? "OK" : "ERR");
     fflush(stdout);
 }
 
@@ -228,11 +229,15 @@ static void name_command(const char *line, uint32_t now) {
     } else if (!strcmp(line, "I STATUS")) {
         puts(name_card.visible ? "I ACTIVE" : name_card.lifetime_ms ? "I LOADING" :
              assignment_has_records() ? "I CHECK" : "I EMPTY");
-    } else if (!strncmp(line, "I SOUND ", 8)) {
+    } else if (!strcmp(line, "I BEEP") || !strncmp(line, "I SOUND ", 8)) {
         // Replay just the cue. Never simulate a button, a recording or a meeting.
-        if (strlen(line) != 9 || line[8] < '1' || line[8] > '3') puts("I ERR");
+        cue_t cue = CUE_NONE;
+        if (!strcmp(line, "I BEEP")) cue = CUE_BENCH;
+        else if (strlen(line) == 9 && line[8] >= '1' && line[8] <= '3') cue = (cue_t)(line[8] - '0');
+        if (cue == CUE_NONE) puts("I ERR");
         else if (update_locked() || assignment_has_records() || !assignment_empty(&name_card) ||
-                 !edith_audio_cue(i2c, (cue_t)(line[8] - '0'), sound_result)) puts("I BUSY");
+                 !edith_audio_cue(i2c, cue, sound_result)) puts("I BUSY");
+        else if (cue == CUE_BENCH) wake_request(&wake, now, WAKE_SERIAL);
     } else if (!assignment_allows(line)) {
         puts("I ERR");
     } else {

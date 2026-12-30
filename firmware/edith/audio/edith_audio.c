@@ -89,12 +89,12 @@ static void cue_task(void *arg)
     if (!dac || dac->set_fs(dac, &format) != ESP_CODEC_DEV_OK ||
         dac->enable(dac, true) != ESP_CODEC_DEV_OK) goto finish;
     enabled = true;
-    if (dac->set_vol(dac, -12.0f) != ESP_CODEC_DEV_OK || atomic_load(&capture_busy) ||
+    // Only the explicitly requested bench tone uses the higher output level.
+    if (dac->set_vol(dac, cue == CUE_BENCH ? -4.0f : -12.0f) != ESP_CODEC_DEV_OK ||
+        atomic_load(&capture_busy) ||
         gpio_set_level(PIN_PA, 1) != ESP_OK) goto finish;
-    // Lead with silence, then clock out the final three DMA descriptors before muting.
-    for (unsigned i = 0; i < 3; ++i)
-        if (!write_frame(tx, data)) goto finish;
-    for (unsigned i = 0; i < cue_frames(cue) + 4; ++i) {
+    // Feed silence during amplifier startup so capture can still preempt every frame.
+    for (unsigned i = 0; i < cue_frames(cue); ++i) {
         cue_render(cue, i, data);
         if (!write_frame(tx, data)) goto finish;
     }

@@ -861,24 +861,32 @@ static void test_cues(void) {
     before.note = false;
     CHECK(cue_transition(before, after, MEET_IDLE, MEET_IDLE) == CUE_NONE);
     CHECK(cue_frames(CUE_NONE) == 0);
-    for (int id = CUE_START; id <= CUE_QUESTION; ++id) {
+    const unsigned tone[] = {0, 28, 22, 16, 400};
+    CHECK(CUE_WARMUP * CUE_FRAME == 3200); // 200 ms at 16 kHz
+    CHECK(CUE_DRAIN >= 3);
+    for (int id = CUE_START; id <= CUE_BENCH; ++id) {
         cue_t cue = (cue_t)id;
         unsigned frames = cue_frames(cue);
-        CHECK(frames >= 16 && frames <= 28);
-        int peak = 0;
+        unsigned end = CUE_WARMUP + tone[id];
+        CHECK(frames == end + CUE_DRAIN);
+        int peak = 0, previous = 0, cycles = 0;
+        int limit = cue == CUE_BENCH ? 26000 : 4200;
         for (unsigned f = 0; f <= frames; ++f) {
             int16_t pcm[CUE_FRAME * 2];
             cue_render(cue, f, pcm);
             for (unsigned i = 0; i < CUE_FRAME; ++i) {
                 int sample = pcm[2*i];
                 CHECK(sample == pcm[2*i+1]);
-                CHECK(sample >= -4200 && sample <= 4200);
+                CHECK(sample >= -limit && sample <= limit);
+                if (previous <= 0 && sample > 0) ++cycles;
+                previous = sample;
                 if (sample > peak) peak = sample;
-                if (f == frames || (f == 0 && i == 0) ||
-                    (f == frames-1 && i == CUE_FRAME-1)) CHECK(sample == 0);
+                if (f < CUE_WARMUP || f >= end || (f == CUE_WARMUP && i == 0) ||
+                    (f == end-1 && i == CUE_FRAME-1)) CHECK(sample == 0);
             }
         }
-        CHECK(peak > 4000);
+        CHECK(peak > limit - 200);
+        if (cue == CUE_BENCH) CHECK(cycles == 2000);
     }
 }
 

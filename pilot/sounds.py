@@ -1,4 +1,4 @@
-"""Play the three speaker cues once on one idle, returned badge over USB."""
+"""Check the speaker on one idle, returned badge over USB."""
 import argparse
 import time
 
@@ -20,14 +20,25 @@ def play(wire):
     exchange(wire, "I STATUS", b"I EMPTY")
 
 
+def beep(wire):
+    exchange(wire, "I STATUS", b"I EMPTY")
+    print("Two-second 1 kHz speaker test. Keep the badge away from your ear.", flush=True)
+    exchange(wire, "I BEEP", b"I BEEP OK")
+    exchange(wire, "I STATUS", b"I EMPTY")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True)
+    parser.add_argument("--beep", action="store_true", help="Play one louder test tone instead of the three cues")
     args = parser.parse_args()
     try:
         connected_id(args.port)
         with usb(args.port) as wire:
-            play(wire)
+            if args.beep:
+                beep(wire)
+            else:
+                play(wire)
     except (BadgeBlocked, ValueError, OSError) as exc:
         parser.exit(1, f"Sound check stopped. {exc}\n")
-    print("All three outputs completed. Check the speaker by ear.")
+    print("Playback completed. Check the speaker by ear.")

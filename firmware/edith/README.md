@@ -11,10 +11,13 @@ pending question has a one-use recovery profile. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The identity card works
 without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
-## Speaker cues · 0.54.1
+## Speaker cues · 0.54.4
 
 The [cue generator](audio/cues.c) plays short, tapered sweeps on the
 compact badge. It uses the ES8311 output and an attached speaker.
+It clocks out 200 ms of silence after enabling the NS4150B to allow
+for the [typical 120 ms startup](https://datasheet.lcsc.com/lcsc/Shenzhen-Nsiway-Tech-NS4150_C189961.pdf#page=3).
+The durations below are the audible portions.
 
 | Event | Sound | Meaning |
 | --- | --- | --- |
@@ -40,10 +43,19 @@ without opening the microphone or creating an exchange or question.
 An `OK` reply confirms the audio driver finished. Check volume and
 speaker connection by ear.
 
-On one enrolled 0.54.1 badge, both USB passes completed all three cues.
-The badge rejected invalid cue numbers and a trailing suffix, stayed
-idle and returned a healthy storage report. This test covers playback
-on demand. It cannot measure sound pressure or confirm an audible result.
+For a single louder beep, keep the badge away from your ear and add
+`--beep`. This explicit USB test (`I BEEP`) wakes the display and ramps
+up a 1 kHz tone for a two-second test. It leaves the microphone off.
+The normal cues keep their original volume. Both USB checks require
+an idle badge with no active assignment, pending records or update.
+
+On one enrolled badge, temporary instrumentation measured the same
+1 kHz tone before and after a speaker swap. The electrical reference
+was present both times. Only the replacement produced clear microphone
+readings and an audible beep. The [schematic](https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-1.54/ESP32-S3-LCD-1.54-Schematic.pdf)
+shows that the reference is upstream of the amplifier. A silent test
+can still indicate a fault in the speaker, lead or plug. The measurement
+command is absent from 0.54.4.
 
 The host tests check event selection, durations, amplitude and silent
 endpoints. On a compact test unit, check the level and listen for clicks

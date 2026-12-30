@@ -27,11 +27,25 @@ def test_only_cue_commands_and_status(monkeypatch):
     assert len(pauses) == 2
 
 
+def test_beep_sends_one_explicit_command():
+    wire = Wire(b"I EMPTY", b"I BEEP OK", b"I EMPTY")
+    sounds.beep(wire)
+    assert wire.writes == [b"I STATUS\n", b"I BEEP\n", b"I STATUS\n"]
+
+
+def test_beep_does_not_retry_or_accept_a_cue_reply():
+    wire = Wire(b"I EMPTY", b"I SOUND 1 OK")
+    with pytest.raises(ValueError):
+        sounds.beep(wire)
+    assert wire.writes == [b"I STATUS\n", b"I BEEP\n"]
+
+
+@pytest.mark.parametrize("run", [sounds.play, sounds.beep])
 @pytest.mark.parametrize("reply", [b"I ACTIVE", b"I LOADING", b"I CHECK", b"I BUSY"])
-def test_unavailable_badge_stays_quiet(reply):
+def test_unavailable_badge_stays_quiet(reply, run):
     wire = Wire(reply)
     with pytest.raises((ValueError, sounds.BadgeBlocked)):
-        sounds.play(wire)
+        run(wire)
     assert wire.writes == [b"I STATUS\n"]
 
 
