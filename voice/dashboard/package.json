@@ -1,0 +1,21 @@
+{
+  "name": "edith-qa",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npm run build && uv --directory .. run --locked --inexact uvicorn edith_voice.rehearsal:app --factory --host 127.0.0.1 --port 8783 --no-access-log",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && esbuild src/live.tsx --bundle --minify --target=es2022 --legal-comments=eof --outdir=../edith_voice/web/dist",
+    "watch": "esbuild src/live.tsx --bundle --target=es2022 --watch --outdir=../edith_voice/web/dist"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}

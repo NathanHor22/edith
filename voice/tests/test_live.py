@@ -160,6 +160,33 @@ def test_private_burst_checks_each_receipt_and_preserves_duplicates(monkeypatch)
         check_private(rows, "room", receipts, feed, editors[::-1])
 
 
+@pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1" or os.getenv("EDITH_VOICE_FULL_BURST") != "1",
+                    reason="requires the local browser and full burst flags")
+def test_react_review_pages_publish_every_synthetic_row(venue, monkeypatch):
+    # Exercise the benchmark against more than one 20-editor window. All
+    # transcripts are ready before review. This does not measure inference.
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "bench"))
+    from display import report_all, screens
+    from edith_voice.store import receipt
+
+    client, worker = venue
+    sid = open_room(client)
+
+    async def exercise():
+        async with screens(str(client.base_url).rstrip("/"), sid, ADMIN, SCREEN, measure_all=True) as pages:
+            then = time.time()
+            with worker.transaction(write=True) as db:
+                for i in range(500):
+                    db.execute("""INSERT INTO questions
+                        (session,device,id,digest,received,shard,attempts,state,transcript)
+                        VALUES (?,?,'q1',?,?,?,1,'review','A sample panel question')""",
+                        (sid, f"badge-{i}", str(i), time.time(), i % 5))
+                receipts = [receipt(row) for row in db.execute("SELECT * FROM questions ORDER BY received")]
+            await report_all(pages, receipts, [then] * 500)
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1", reason="requires a local browser")
 def test_private_burst_keeps_three_views_consistent(venue, monkeypatch, capsys):
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "bench"))

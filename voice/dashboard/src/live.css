@@ -1,0 +1,110 @@
+:root {
+  --paper: #f7f6f1;
+  --ink: #1a2421;
+  --muted: #59655f;
+  --accent: #b93a1e;
+  --line: #d4d7cd;
+  --card: #fffefa;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.45 "Helvetica Neue", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+* {box-sizing: border-box}
+[hidden] {display: none !important}
+body {margin: 0 auto; width: min(90%, 1580px); padding-bottom: 7vh}
+header, .brand, #status, #tools, .actions, h2, nav, .roles {
+  display: flex; align-items: center; gap: 1rem;
+}
+header {min-height: 80px; border-bottom: 2px solid; font-weight: 600}
+.brand {letter-spacing: .15em; gap: .6rem}
+.brand i {
+  width: 1.12em; height: .92em; display: grid; align-items: center;
+  border-block: .2em solid var(--accent); transform: skewX(-14deg);
+}
+.brand i::after {content: ""; width: 76%; height: .2em; background: var(--accent)}
+#room {border-left: 1px solid var(--line); padding-left: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+#status {margin-left: auto; gap: .55em}
+#status::before {content: ""; width: .65rem; height: .65rem; border-radius: 50%; background: var(--muted)}
+#status[data-state="live"]::before {background: #287443; box-shadow: 0 0 0 4px #28744316}
+#status[data-state="stale"]::before {background: var(--accent)}
+button, input, select, textarea {font: inherit; color: inherit; border: 1px solid var(--line); padding: .75rem; border-radius: 8px}
+input, select, textarea {background: var(--card); width: 100%; min-width: 0; font-weight: 400}
+button {padding: .68rem 1.08rem; background: var(--ink); color: white; border: 0; font-size: .9rem; font-weight: 600; cursor: pointer}
+button:disabled {opacity: .55; cursor: default}
+button.plain {background: transparent; color: var(--muted); padding: .5rem 0}
+button:hover:not(:disabled), a:hover {text-decoration: underline; text-underline-offset: .22em}
+:focus-visible {outline: 3px solid #267193; outline-offset: 2px}
+a {color: var(--ink); text-underline-offset: .22em}
+.entry {display:grid; grid-template-columns: 1fr minmax(360px, 440px); gap: 5vw; margin: clamp(40px, 11vh, 130px) auto; max-width: 1080px}
+.intro {padding-top: 2rem}
+.eyebrow, .demo-label strong {color: var(--accent)}
+h1 {font-size: clamp(52px, 7.6vw, 118px); line-height: 1.04; letter-spacing: -.073em; margin: .2em 0}
+.intro p {font-size: clamp(18px, 1.7vw, 24px); max-width: 30ch; color: var(--muted); letter-spacing: -.02em}
+#login {padding: clamp(18px, 3vw, 32px); background: var(--card); border: 1px solid var(--line); border-radius: 15px; min-width: 0}
+fieldset {margin: 0; min-width: 0; padding: 0; border: none; display: grid; gap: 1.2rem}
+label {display: grid; gap: .4rem; font-weight: 600; font-size: .94rem; min-width: 0}
+#enter {width: 100%; background: var(--accent); padding: .94rem; font-size: 1rem}
+#error {color: var(--accent)}
+nav {padding: 1.2rem 0; border-bottom: 1px solid var(--line); flex-wrap: wrap}
+.demo-label {margin-right: auto; display: grid; gap: .15rem}
+.demo-label span {color: var(--muted); font-size: .9rem}
+.roles {gap: 3px; padding: 4px; border-radius: 10px; background: #e8eae3}
+.roles button {padding: .5rem 1rem; color: var(--muted); background: none}
+.roles [aria-pressed=true] {color: var(--ink); background: var(--card); box-shadow: 0 1px 3px #1a24211a}
+.replay {background: var(--accent)}
+.meters {display: flex; justify-content: space-between; align-items: baseline; gap: 1.4rem; padding: clamp(20px, 4vh, 44px) 0; border-bottom: 2px solid}
+.meters span, #status, h2, .eyebrow, .demo-label strong {
+  font-size: clamp(12px, 1.02vw, 19px); font-weight: 650; letter-spacing: .09em; text-transform: uppercase;
+}
+.meters strong {display: block; font-size: clamp(50px, min(9.5vw, 15vh), 195px); line-height: 1; letter-spacing: -.063em; margin: .09em 0 0 -.04em}
+.meters div:last-child {text-align: right}
+#received, #approved, #pending, #unavailable {color: var(--accent)}
+#tools {padding: 1rem 0; font-size: .85rem; flex-wrap: wrap; color: var(--muted); border-bottom: 1px solid var(--line)}
+#tools code {overflow-wrap: anywhere}
+#tools a {margin-left: auto}
+.private #columns {display: grid; grid-template-columns: 1.1fr 1fr; gap: 5vw}
+#columns section {min-width: 0}
+h2 {margin: 0; padding: 1.7rem 0 1rem; justify-content: space-between; border-bottom: 1px solid var(--line); color: var(--muted)}
+.empty {color: var(--muted); margin: 5vh 0; font-size: clamp(24px, 3vw, 50px); letter-spacing: -.035em}
+.question {display: flex; align-items: baseline; justify-content: space-between; gap: 2rem; padding: .72em 0; border-bottom: 1px solid var(--line);
+  font-size: clamp(26px, 2.8vw, 58px); line-height: 1.18; letter-spacing: -.035em}
+.stage .question:first-child {font-size: clamp(32px, 4.45vw, 88px); font-weight: 600; letter-spacing: -.048em}
+.question span {overflow-wrap: anywhere; white-space: pre-wrap}
+.question b {color: var(--accent); font-size: .85em; letter-spacing: -.04em; white-space: nowrap}
+.speaker .question b {font-size: .6em; letter-spacing: 0}
+.question.preview b {color: var(--muted)}
+.private .question, .private .empty {font-size: clamp(20px, 1.7vw, 32px)}
+.private .meters strong {font-size: clamp(38px, 5.5vw, 82px)}
+.draft {padding: 1rem 0; border-bottom: 1px solid var(--line)}
+.draft textarea {resize: vertical; font-size: 1.1rem}
+.alternative, .match {border-left: 3px solid var(--accent); padding: 0 .75rem; margin: .8rem 0}
+.alternative span, .match span, .match-status {color: var(--muted); font-size: .9rem}
+.match-status:empty {display: none}
+.alternative p, .match p {margin: .3rem 0; white-space: pre-wrap; overflow-wrap: anywhere}
+.actions {justify-content: flex-end; margin-top: .45rem; flex-wrap: wrap; gap: .45rem 1rem}
+.listen {margin-right: auto}
+@media(max-width: 880px) {
+  .entry {display: block; max-width: 480px; margin-top: 2rem}
+  .intro {padding: 0}
+  .private #columns {display: block}
+  nav {gap: 10px}
+  .demo-label {flex: 1}
+  .roles {order: 3; width: 100%}
+  .roles button {flex: 1}
+}
+@media(max-width: 560px) {
+  :root {font-size: 15px}
+  header {min-height: 64px; gap: .75rem}
+  #room {padding-left: .75rem; font-size: 13px}
+  #status {font-size: 11px}
+  .roles button {padding: .5rem .25rem; font-size: 13px}
+  .meters {gap: .5rem}
+  .meters span {font-size: 11px; letter-spacing: .04em}
+  .private .meters span {font-size: 10px; letter-spacing: 0; display: block}
+  .private .meters strong {font-size: clamp(28px, 8vw, 44px)}
+  .question {gap: 1rem}
+  #tools a {margin: 0}
+  .actions {gap: .45rem .7rem}
+}
+@media(max-width: 430px) {header:has(#exit) #room {display: none}}

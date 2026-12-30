@@ -1,0 +1,52 @@
+name: edith-qa
+services:
+  rehearsal:
+    build:
+      context: .
+      target: dashboard
+    ports:
+      - "127.0.0.1:8783:8782"
+
+  venue:
+    profiles: [venue]
+    build:
+      context: .
+      target: dashboard
+    command: ["uvicorn", "edith_voice.server:app", "--factory", "--host", "0.0.0.0", "--port", "8782", "--no-access-log"]
+    ports:
+      - "127.0.0.1:8782:8782"
+    environment:
+      EDITH_VOICE_DB: /data/venue.sqlite
+      EDITH_VOICE_STAFF_TOKEN: ${EDITH_VOICE_STAFF_TOKEN:-}
+      EDITH_VOICE_SCREEN_TOKEN: ${EDITH_VOICE_SCREEN_TOKEN:-}
+    volumes:
+      - questions:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8782/live', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    profiles: [venue]
+    build:
+      context: .
+      target: worker
+    depends_on:
+      venue:
+        condition: service_healthy
+    environment:
+      EDITH_VOICE_DB: /data/venue.sqlite
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "1"
+    volumes:
+      - questions:/data
+      - type: bind
+        source: ${EDITH_MODEL_DIR:-./model}
+        target: /model
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  questions:

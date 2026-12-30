@@ -4,9 +4,13 @@ One FastAPI process mounts the venue API at `/venue` and the voice API at
 `/voice`. The launcher runs on `127.0.0.1` with venue test delivery.
 It uses one venue SQLite file and one voice SQLite file.
 
-From the repo root, with Python 3.11+ and uv:
+From the repo root, with Python 3.11+, uv and Node.js 22 for the
+[React Q&A dashboard](../voice/README.md#build-and-deploy). FastAPI
+serves the compiled app at `/voice/live`.
 
 ```powershell
+npm --prefix voice/dashboard ci
+npm --prefix voice/dashboard run build
 uv --directory pilot sync --locked
 uv --directory pilot run --locked pytest -q
 $env:EDITH_VENUE_SECRET = uv --project pilot run --locked python -c "import secrets; print(secrets.token_hex(32))"

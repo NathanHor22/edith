@@ -1,0 +1,101 @@
+import { useEffect, useState } from "react";
+
+export type Role = "moderator" | "speaker" | "stage";
+export type Connection = { id: string; token: string; view: Role };
+export type Draft = { device: string; id: string; text: string; alternative?: string };
+export type Group = { text: string; count: number };
+export type Reading = { text: string; approved: boolean; preview?: boolean };
+export type Match = { group: string; representative: string };
+export type Frame = {
+  room: string;
+  deadline: number;
+  finish: number;
+  now: number;
+  published: number;
+  received?: number;
+  pending?: number;
+  transcribing?: number;
+  unavailable?: number;
+  feed?: Reading[];
+  groups?: Group[];
+  queue?: Draft[];
+};
+type Message = ({ type: "snapshot" } & Frame) | ({ type: "update" } & Partial<Frame>) | { type: "closed" };
+type State = { frame?: Frame; synced: number; status: "Connecting" | "Live" | "Reconnecting" };
+
+export function request(token: string, signal: AbortSignal, body?: object): RequestInit {
+  const headers = new Headers({ Authorization: "Bearer " + token });
+  if (!body) return { headers, signal };
+  headers.set("Content-Type", "application/json");
+  return { method: "POST", body: JSON.stringify(body), headers, signal };
+}
+
+// NDJSON deltas replace complete fields. A fresh connection starts with a
+// snapshot. Never append a re-sent row or carry a draft into another view.
+export function useStream(session: Connection, onClosed: (reason: string) => void): State {
+  const [state, setState] = useState<State>({ synced: 0, status: "Connecting" });
+  useEffect(() => {
+    let disposed = false;
+    let retry: number | undefined;
+    let delay = 400;
+    let attempt: AbortController;
+    async function connect() {
+      attempt = new AbortController();
+      const timeout = () => attempt.abort();
+      let watchdog = window.setTimeout(timeout, 12000);
+      try {
+        const url = "v1/sessions/" + session.id + "/live?view=" + session.view;
+        const response = await fetch(url, request(session.token, attempt.signal));
+        if (disposed) return;
+        if ([401, 403, 404, 422].includes(response.status)) {
+          onClosed("Check the view, session ID and access token.");
+          return;
+        }
+        if (!response.ok || !response.body) throw Error();
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let partial = "";
+        let frame: Frame | undefined;
+        while (!disposed) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (disposed) return;
+          const lines = (partial + value).split("\n");
+          partial = lines.pop()!;
+          for (const line of lines) {
+            const msg: Message = JSON.parse(line);
+            if (msg.type === "closed") {
+              onClosed("Access ended. Sign in again.");
+              return;
+            }
+            if (msg.type === "snapshot") frame = msg;
+            else if (frame) frame = { ...frame, ...msg };
+            else throw Error();
+            setState({ frame, status: "Live", synced: performance.now() });
+            clearTimeout(watchdog);
+            watchdog = window.setTimeout(timeout, 12000);
+            delay = 400;
+          }
+        }
+      } catch {
+        // Network interruption or incomplete frame. Recover from the next snapshot.
+      } finally {
+        clearTimeout(watchdog);
+        attempt.abort();
+      }
+      if (disposed) return;
+      setState(last => ({
+        ...last, status: "Reconnecting",
+        frame: last.frame && { ...last.frame, feed: last.frame.feed?.filter(item => !item.preview) },
+      }));
+      retry = window.setTimeout(connect, delay);
+      delay = Math.min(5000, delay * 2);
+    }
+    void connect();
+    return () => {
+      disposed = true;
+      clearTimeout(retry);
+      attempt.abort();
+    };
+  }, [session, onClosed]);
+  return state;
+}

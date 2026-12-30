@@ -58,7 +58,8 @@ badge receipt client through check-in, upload, local speech recognition and
 three dashboard views on a laptop. Before testing speech, run the
 [microphone-off Wi-Fi check](pilot/README.md#physical-trial) on the physical badge.
 Local Whisper goes first. [Agora fallback](voice/AGORA.md) requires event opt-in.
-The [live dashboard](voice/README.md#live-dashboard) separates private moderation from the projector.
+The [React and TypeScript dashboard](voice/README.md#live-dashboard) separates private moderation from the projector.
+[Rehearse seven questions](voice/README.md#try-the-react-dashboard) locally with Docker Compose or npm and uv.
 The [wireless timing rehearsal](pilot/README.md#time-one-wireless-question) measures
 one question from microphone shutdown to the first private draft on each screen.
 The [two-badge USB check](pilot/README.md#two-badges-over-usb) verifies concurrent

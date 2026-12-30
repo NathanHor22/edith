@@ -2,11 +2,71 @@
 
 The badge sends recordings only after a deliberate question action. This Python service has no microphone access and starts with local-only transcription.
 
+## Try the React dashboard
+
+From the repository root with Docker Compose, run `docker compose -f voice/compose.yaml up --build`.
+Or use Node.js 22, npm, Python 3.11+ and uv directly on the venue computer.
+
+```powershell
+npm --prefix voice/dashboard ci
+npm --prefix voice/dashboard start
+```
+
+Open [the rehearsal](http://127.0.0.1:8783/rehearsal). Each page gets a
+disposable room with seven synthetic submissions. Switch between Projector,
+Speaker and Moderator. Five published submissions start in two groups.
+Two more await review, including a deliberate example of a misheard word.
+**Replay** starts a fresh queue. Publish one question, check a duplicate
+for a match, then publish it in the suggested group. The projector count
+updates once for each approval. No one needs to sign into a real event.
+
+The default rehearsal steps through sample text. For a local CPU transcription
+test, set `EDITH_REHEARSAL_CLIPS` to a private directory containing seven
+**synthetic** mono PCM16 16 kHz WAV files named `badge-1.wav` through
+`badge-7.wav`, each up to 20 seconds. Use the same order as
+[`SAMPLES`](edith_voice/rehearsal.py). Set `EDITH_REHEARSAL_MODEL` to an existing
+Faster-Whisper model directory and run `uv --directory voice sync --locked --extra local`
+before starting the native rehearsal. Replay then transcribes those clips
+locally. The starting snapshot still uses the example readings. The rehearsal
+skips badge Wi-Fi, permits and upload. Keep it on loopback because its
+practice credentials and any fixture audio are available to every visitor.
+
+## Build and deploy
+
+The [React and TypeScript frontend](dashboard/src/) uses Node.js and esbuild
+at build time. FastAPI serves the compiled JavaScript and CSS alongside its
+streaming endpoints. There is no Node server, CDN, external font or model
+in the browser. Build before running the pilot, browser tests or `uv build`.
+Wheels include the built assets. During development use
+`npm --prefix voice/dashboard run watch` and reload the page after edits.
+
+For the standalone **venue** profile, set `EDITH_VOICE_STAFF_TOKEN` and
+`EDITH_VOICE_SCREEN_TOKEN` to distinct random secrets of at least 24 characters.
+Set `EDITH_MODEL_DIR` to an absolute path to a local CTranslate2 Whisper
+directory containing `model.bin`. Keep models and credentials outside the
+checkout. Run the following from the repository root.
+
+```powershell
+docker compose -f voice/compose.yaml --profile venue up --build venue worker
+```
+
+The [Compose configuration](compose.yaml) runs the standalone API and a
+local CPU transcription worker. Both share a persistent SQLite volume on
+one host. Only the worker mounts the model, read-only. The dashboard is at
+[localhost on port 8782](http://127.0.0.1:8782/live). Stop them with
+`docker compose -f voice/compose.yaml --profile venue down` to retain the volume.
+This setup excludes check-in, the badge bridge and Kube32. For a connected
+badge trial use the [pilot](../pilot/README.md#wireless-qa) with the same UI.
+For the existing RTX workflow keep the native CUDA worker and venue on
+the same local database. The CPU container has no GPU configuration.
+
 ## Run locally
 
 From the repository root:
 
 ```powershell
+npm --prefix voice/dashboard ci
+npm --prefix voice/dashboard run build
 uv --directory voice sync --extra opus
 uv --directory voice run --extra opus pytest -qs
 ```
@@ -23,7 +83,7 @@ Set the same database path for the operator, the server and the workers. The ven
 
 The standalone venue server serves the dashboard at `/live`. Open
 `http://127.0.0.1:8782/live` on the venue computer or use the venue HTTPS
-address on a second screen. The two views share a session and require separate
+address on a second screen. The three views share a session and require separate
 sign-ins. Do not project the moderator view.
 
 1. Configure `EDITH_VOICE_SCREEN_TOKEN` with a separate high-entropy secret

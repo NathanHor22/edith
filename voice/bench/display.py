@@ -26,7 +26,7 @@ moderate => {
             state.published = Date.now();
             state.text = el('groups').querySelector('span').textContent;
         }
-    }).observe(el('display'), {childList:true, subtree:true});
+    }).observe(el('display'), {childList:true, subtree:true, characterData:true});
 }
 """
 
@@ -37,8 +37,8 @@ moderate => {
     const state = window.measure = {};
     new MutationObserver(() => {
         if (moderate) {
-            for (const [key, row] of drafts) {
-                const [device] = JSON.parse(key);
+            for (const row of document.querySelectorAll("#queue .draft")) {
+                const device = row.dataset.device;
                 const id = device.match(/^badge-(\d+)$/)[1];
                 if (state[id]) continue;
                 const editor = row.querySelector("textarea");
@@ -53,7 +53,8 @@ moderate => {
                 state[id] ??= Date.now();
             }
         }
-    }).observe(document.getElementById(moderate ? "queue" : "groups"), {childList:true});
+    }).observe(document.getElementById(moderate ? "queue" : "groups"),
+               {childList:true, subtree:true, characterData:true});
 }
 """
 
@@ -109,7 +110,7 @@ role => {
             }
         }
     };
-    new MutationObserver(check).observe(el("display"), {childList:true, subtree:true});
+    new MutationObserver(check).observe(el("display"), {childList:true, subtree:true, characterData:true});
     check([]);
 }
 """
@@ -156,9 +157,8 @@ async def report_private(pages, path, sid, receipts, start, finishes=(), rush=0)
         raise RuntimeError("An unapproved question appeared on the projector")
     feed = await speaker.locator("#groups .question span").all_text_contents()
     editors = await moderator.evaluate("""() => {
-        const keys = new Map([...drafts].map(([key, node]) => [node, JSON.parse(key)]));
         return [...document.getElementById("queue").children].map(row =>
-            [...keys.get(row), row.querySelector("textarea").value]);
+            [row.dataset.device, row.dataset.question, row.querySelector("textarea").value]);
     }""")
     with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row

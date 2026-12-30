@@ -1,0 +1,11 @@
+**
+!pyproject.toml
+!uv.lock
+!dashboard/
+!dashboard/package.json
+!dashboard/package-lock.json
+!dashboard/tsconfig.json
+!dashboard/src/
+!dashboard/src/**
+!edith_voice/
+!edith_voice/*.py
