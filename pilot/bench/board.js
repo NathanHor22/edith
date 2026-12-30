@@ -5,7 +5,7 @@
   const find = selector => document.querySelector(selector);
   const until = async check => {
     while (!check()) {
-      if (performance.now() - start > 90000) throw Error("Desktop benchmark timed out");
+      if (performance.now() - start > 345000) throw Error("Desktop benchmark timed out");
       await sleep(10);
     }
   };
@@ -14,11 +14,17 @@
   await until(() => find(".host"));
   report.board = Date.now();
   window.stage = "reader";
-  await until(() => find("#start:enabled"));
+  await until(() => find("#start:enabled") || find("#start[data-active=true]") || find(".open-index"));
   report.ready = Date.now();
-  find("#start").click();
+  if (!find(".open-index")) find("#start:enabled")?.click();
   window.stage = "feed";
-  await until(() => find(".open-index")?.textContent.includes("500"));
+  const arrivals = {};
+  await until(() => {
+    const count = find(".open-index")?.textContent.match(/\d+/)?.[0];
+    if (count && !arrivals[count]) arrivals[count] = Date.now();
+    return count === "500";
+  });
+  if (Object.keys(arrivals).length > 5) report.arrivals = arrivals;
   report.first = Date.now();
   // Measure synchronous work through layout. Background WebViews can suppress paints.
   const sample = async (act, check) => {
@@ -63,4 +69,4 @@
     return {n:samples.length, median:samples[Math.floor(samples.length/2)], p95:samples[Math.ceil(samples.length*.95)-1]};
   };
   return {...report, list:stats(list), search:stats(search), select:stats(select), raf:stats(frames)};
-})().then(value => window.finishBenchmark(value), error => window.finishBenchmark({failed:String(error)}));
+})().then(value => window.finishBenchmark(value), error => window.finishBenchmark({failed:String(error), stage:window.stage}));

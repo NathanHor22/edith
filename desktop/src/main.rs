@@ -47,6 +47,7 @@ impl Connection {
 
 struct Desk {
     client: Client,
+    venue: bool,
     connection: OnceCell<Result<Connection>>,
     helper: Mutex<Option<helper::Helper>>,
     stream: Mutex<Option<(String, oneshot::Sender<()>)>>,
@@ -80,6 +81,23 @@ async fn connect(desk: State<'_, Desk>) -> Result<()> {
     let ready = desk
         .connection
         .get_or_init(|| async {
+            if desk.venue {
+                // An operator launcher supplies one credential over a private
+                // pipe. The independently running service owns the room.
+                return tauri::async_runtime::spawn_blocking(|| {
+                    use std::io::Read;
+                    let invalid = "Start the venue window from an authorised local event.";
+                    let input = std::io::stdin().lock().take(4096);
+                    let connection: Connection =
+                        serde_json::from_reader(input).map_err(|_| invalid)?;
+                    if !connection.local() {
+                        return Err(invalid);
+                    }
+                    Ok(connection)
+                })
+                .await
+                .map_err(|_| OFFLINE)?;
+            }
             let (helper, connection) = tauri::async_runtime::spawn_blocking(helper::start)
                 .await
                 .map_err(|_| OFFLINE)??;
@@ -257,8 +275,9 @@ fn benchmark(app: tauri::AppHandle, report: serde_json::Value) {
 }
 
 fn main() {
+    let venue = std::env::args_os().nth(1).is_some_and(|s| s == "--venue");
     #[cfg(not(feature = "rehearsal"))]
-    let Some(_guard) = helper::instance().expect("EDITH instance lock") else {
+    let Some(_guard) = helper::instance(venue).expect("EDITH instance lock") else {
         return;
     };
     let client = Client::builder()
@@ -270,6 +289,7 @@ fn main() {
         .unwrap();
     let builder = tauri::Builder::default().manage(Desk {
         client,
+        venue,
         connection: OnceCell::new(),
         helper: Mutex::new(None),
         stream: Mutex::new(None),
@@ -284,14 +304,18 @@ fn main() {
     }).invoke_handler(tauri::generate_handler![connect,fleet,change,start,subscribe,unsubscribe,benchmark]);
     #[cfg(not(feature = "rehearsal"))]
     let builder = builder
-        .setup(|app| {
-            app.get_webview_window("main").unwrap().show()?;
+        .setup(move |app| {
+            let main = app.get_webview_window("main").unwrap();
+            if venue {
+                main.set_title("EDITH Venue")?;
+            }
+            main.show()?;
             Ok(())
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let desk = window.state::<Desk>();
-                if desk.started.load(Ordering::Acquire) && !helper::confirm() {
+                if !desk.venue && desk.started.load(Ordering::Acquire) && !helper::confirm() {
                     api.prevent_close();
                 }
             }

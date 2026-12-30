@@ -86,6 +86,7 @@ def launch():
 
 def measure(command):
     import psutil
+    os.environ["WEBVIEW2_USER_DATA_FOLDER"] = str(Path(os.environ["LOCALAPPDATA"]) / "EDITH/desk-check")
     start = time.time_ns() // 1000000
     peak = 0
     cpu = {}

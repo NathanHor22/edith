@@ -32,9 +32,13 @@ pub struct Instance {
     _guard: OwnedHandle,
 }
 
-pub fn instance() -> Result<Option<Instance>, &'static str> {
-    let name = wide(r"Local\EDITH.UsbDesk");
-    let title = wide("EDITH Q&A");
+pub fn instance(venue: bool) -> Result<Option<Instance>, &'static str> {
+    let name = wide(if venue {
+        r"Local\EDITH.VenueDesk"
+    } else {
+        r"Local\EDITH.UsbDesk"
+    });
+    let title = wide(if venue { "EDITH Venue" } else { "EDITH Q&A" });
     unsafe {
         let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
         if handle.is_null() {

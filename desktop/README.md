@@ -6,6 +6,9 @@ Windows x64, the MSVC C++ build tools, stable Rust, WebView2, npm and Node 22.
 The Python 3.12 pilot environment supplies the existing local speech and badge
 service. There is no second transcription model for the window.
 
+For the independently running venue, the USB test results and the capacity
+limits, see the [D5 rehearsal](REHEARSAL.md).
+
 From the checkout root, build the native frontend before compiling the crate.
 
 ```powershell
