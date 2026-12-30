@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .maintenance import review
 from .observe import Venue, diagnostics
-from .power import integrate
+from .power import FIRST_PACK_MAH, budget, integrate
 from .rehearsal import rehearse
 
 
@@ -23,8 +23,11 @@ def main():
     maintenance.add_argument("file", type=Path)
     power = commands.add_parser("power", help="integrate battery-side current CSV")
     power.add_argument("file", type=Path)
-    power.add_argument("--capacity-mah", type=float, default=4000)
-    power.add_argument("--reserve", type=float, default=0.2)
+    estimate = commands.add_parser("budget", help="estimate runtime at an assumed battery-side average")
+    estimate.add_argument("--average-ma", type=float, required=True)
+    for command in (power, estimate):
+        command.add_argument("--capacity-mah", type=float, default=FIRST_PACK_MAH)
+        command.add_argument("--reserve", type=float, default=0.2)
     power.add_argument("--max-gap-s", type=float, required=True)
     rehearsal = commands.add_parser("rehearse", help="simulate venue outage and reconciliation")
     rehearsal.add_argument("size", type=int, choices=(25, 100, 500))
@@ -54,6 +57,8 @@ def main():
         elif args.command == "canary":
             report = review(json.loads(args.file.read_text(encoding="utf-8-sig")))
             exit_code = {"canary_pass": 0, "stop": 1, "hold": 3}[report["decision"]]
+        elif args.command == "budget":
+            report = budget(args.average_ma, args.capacity_mah, args.reserve)
         elif args.command == "power":
             with args.file.open(encoding="utf-8-sig", newline="") as lines:
                 report = integrate(lines, args.capacity_mah, args.reserve, max_gap_s=args.max_gap_s)

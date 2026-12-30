@@ -95,8 +95,8 @@ Test power loss at every write boundary, including compaction and acknowledgemen
 replay the same operations. Require all acknowledged records to survive, zero duplicate effects
 and an explicit storage warning on full or damaged media. Measure boot time and bytes written.
 
-**Power budget.** With a nominal 4,000 mAh pack and 20% reserve, the battery-side average must
-stay below 200 mA for 16 h or about 267 mA for 12 h. These are planning limits. Measure idle,
+**Power budget.** With the first iteration's nominal 1,000 mAh pack and 20% reserve,
+allow 50 mA for 16 h or 66.67 mA for 12 h at the battery. These are planning limits. Measure idle,
 view, discovery, recording and upload with USB charging disconnected. Record time in each state
 and integrate measured current. Test both models at comparable readability. Panel sleep alone
 does not establish MCU sleep or battery life. Measure motion-triggered wake, CPU scaling and

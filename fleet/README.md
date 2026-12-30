@@ -24,7 +24,8 @@ Use `--max-gap-s` for the permitted sampling interval (default five seconds).
   was the start. Input mAh measures the observed interval only. A USB current
   reading includes board consumption and cannot stand in for pack current.
 * `runtime` reads the battery-side discharge trace described below, using
-  the 4,000 mAh planning capacity and a 20% reserve.
+  the first iteration's 1,000 mAh planning capacity and a 20% reserve.
+  Use `--capacity-mah` for a different pack or a measured usable capacity.
 * `retention` uses `time_s,resting_mv` readings under the same powered-off
   conditions. It reports elapsed time and voltage change only. Measuring
   remaining mAh requires a separate capacity measurement.
@@ -45,7 +46,8 @@ device commands. Results are JSON. The Python standard library is the only depen
 py -B -m fleet diag serial.txt
 py -B -m fleet workers worker-signals.jsonl --event pilot --as-of 75
 py -B -m fleet canary canary-evidence.json
-py -B -m fleet power current.csv --capacity-mah 4000 --reserve 0.2 --max-gap-s 2
+py -B -m fleet budget --average-ma 80
+py -B -m fleet power current.csv --capacity-mah 1000 --reserve 0.2 --max-gap-s 2
 py -B -m fleet rehearse 25
 py -B -m fleet rehearse 100
 py -B -m fleet rehearse 500

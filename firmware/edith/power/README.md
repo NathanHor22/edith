@@ -117,7 +117,29 @@ Keep traces private. USB-powered tests cannot establish battery runtime.
 
 For battery-side measurements use the [fleet integrator](../../../fleet/README.md)
 on timestamped discharge current. Average mA times hours gives mAh. A label
-of 4,000 mAh at 3.7 V implies 14.8 Wh nominal. For 12 hours with a 20% reserve,
-the planning ceiling is 3,200 / 12 = 266.7 mA at the battery. Capacity, load and
+of 1,000 mAh at 3.7 V implies 3.7 Wh nominal. For 12 hours with a 20% reserve,
+the planning ceiling is 800 / 12 = 66.67 mA at the battery. Capacity, load and
 runtime all need measurement. USB input also supplies the board and includes
 conversion losses.
+
+## First iteration · 1,000 mAh
+
+Use `python -m fleet budget --average-ma 80` from the repository root.
+Estimated hours to reserve = 800 mAh / whole-badge average mA. For example,
+80 mA gives 10 hours to reserve and 12.5 hours to nominal empty. These
+are scenarios. No battery-side current trace is available for this board.
+Integrate a representative battery trace with `python -m fleet power`
+to replace assumptions, including wake-ups, radio bursts and retries.
+
+For the [12-hour workload](../../../docs/BOARD-TRIAL.md), multiply the
+battery-side averages for session, networking, screen and Q&A respectively
+by 8, 3, 0.5 and 0.5 hours, then sum the mAh. For example, assuming 50,
+75, 120 and 150 mA gives 400 + 225 + 60 + 75 = 760 mAh. That leaves
+240 mAh, or just 40 mAh beyond the intended reserve. An extra 5 mA over
+the eight-hour session alone consumes this margin.
+
+One startup, 12 exchanges and six questions produce at most 1.94 seconds
+of sound, plus 0.665 seconds of silent output frames. At an illustrative
+100 mA extra during those frames, the contribution is 0.072 mAh before
+codec setup and shutdown. Include all of it in a real trace. Avoid adding
+it twice when the measured phase averages already cover sound.

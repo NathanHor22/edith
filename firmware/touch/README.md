@@ -38,5 +38,5 @@ The host test uses Visual Studio C tools.
   and retap. Record missed short taps, unintended wakes and any held-touch repeats.
 - Measure battery-terminal idle and viewing current at comparable readability on both
   badges. Record boot/wake current and duration, then integrate the current using
-  actual view and idle time. Compare the measured average to 200 mA for 16 h and
-  about 267 mA for 12 h, assuming a 4,000 mAh pack and 20% reserve.
+  actual view and idle time. For a matched 1,000 mAh trial with 20% reserve,
+  compare the average to 50 mA for 16 h and 66.67 mA for 12 h.

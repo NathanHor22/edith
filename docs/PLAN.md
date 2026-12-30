@@ -198,7 +198,7 @@ The harder limit is keeping 500 badges connected. The ESP32-S3 only uses 2.4 GHz
 
 ### Battery target
 
-- 12 hours from 4,000 mAh of usable capacity with 20% in reserve allows an average of **266.67 mA**. This is a design limit. Neither board has completed a discharge test.
+- The first 1,000 mAh pack allows **66.67 mA** on average for 12 hours with 20% in reserve. This is a design limit. Neither board has completed a discharge test.
 - Measure battery-side consumption across the actual event schedule and verify charging time with the intended badge and battery before planning overnight turnaround.
 
 ## 7. Data and API

@@ -4,7 +4,7 @@ import csv
 import json
 from pathlib import Path
 
-from .power import integrate, number
+from .power import FIRST_PACK_MAH, integrate, number
 
 
 def charge(lines, max_gap, *, known_start=False, stable=60):
@@ -73,6 +73,7 @@ def main():
     parser.add_argument("file", type=Path)
     parser.add_argument("--max-gap-s", type=float, default=5)
     parser.add_argument("--known-start", action="store_true")
+    parser.add_argument("--capacity-mah", type=float, default=FIRST_PACK_MAH)
     args = parser.parse_args()
     if args.known_start and args.kind != "charge":
         parser.error("--known-start applies to charging only")
@@ -81,7 +82,7 @@ def main():
             if args.kind == "charge":
                 report = charge(data, args.max_gap_s, known_start=args.known_start)
             elif args.kind == "runtime":
-                report = integrate(data, max_gap_s=args.max_gap_s)
+                report = integrate(data, capacity_mah=args.capacity_mah, max_gap_s=args.max_gap_s)
             else:
                 report = retention(data)
         print(json.dumps(report, indent=2, allow_nan=False))

@@ -52,7 +52,7 @@ Use the existing button for A. No gesture recognition is required. Keep power ma
 
 **Proposed release gates.** Finish every 12-hour run with at least 20% measured usable charge left. Require zero unintended recordings, zero lost accepted submissions and at least 95% successful match-code reads and unaided submissions across the trials. Confirm Wi-Fi reconnection and offline encounter recovery. If both pass, prefer the more comfortable design unless its question accuracy or usability is worse. If only B passes readability, test the larger display with a shorter timeout. If neither reaches the battery target, profile base current and radio duty before increasing battery size.
 
-At 4,000 mAh usable capacity the budget is 3,200 mAh for the day, or 266.67 mA averaged over all 12 hours. Every 10 mA saved throughout the day frees 120 mAh. A 100 mA reduction lasting only 30 minutes frees 50 mAh. These are sensitivity calculations, not measured board currents.
+The first iteration uses a nominal 1,000 mAh pack. With a 20% reserve the budget is 800 mAh for the day, or 66.67 mA averaged over all 12 hours. Every 10 mA saved throughout the day frees 120 mAh. A 100 mA reduction lasting 30 minutes frees 50 mAh. See the [worked estimate](../firmware/edith/power/README.md#first-iteration--1000-mah). Actual currents remain unmeasured.
 
 ## References
 

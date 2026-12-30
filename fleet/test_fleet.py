@@ -3,7 +3,7 @@ import unittest
 
 from fleet.maintenance import review
 from fleet.observe import Venue, diagnostics
-from fleet.power import integrate
+from fleet.power import budget, integrate
 from fleet.rehearsal import rehearse
 
 
@@ -96,18 +96,33 @@ class MaintenanceTest(unittest.TestCase):
 
 
 class PowerTest(unittest.TestCase):
+    def test_first_pack_budget(self):
+        result = budget(80)
+        self.assertEqual(result["capacity_mah"], 1000)
+        self.assertEqual(result["usable_mah"], 800)
+        self.assertEqual(result["projected_hours"], 10)
+        self.assertEqual(result["nominal_hours_to_empty"], 12.5)
+        self.assertAlmostEqual(result["max_average_ma_12h"], 800 / 12)
+        self.assertEqual(result["max_average_ma_16h"], 50)
+        self.assertIsNone(budget(0)["projected_hours"])
+        for args in [(-1,), (float("nan"),), (90, 0), (90, 1000, 1)]:
+            with self.assertRaises(ValueError):
+                budget(*args)
+
     def test_integral_and_state_accounting(self):
         trace = io.StringIO("time_s,current_ma,state\n0,100,idle\n3600,300,view\n7200,100,idle\n")
         result = integrate(trace, max_gap_s=3600)
         self.assertEqual(result["mah"], 400)
         self.assertEqual(result["states"]["idle"]["mah"], 200)
         self.assertEqual(result["states"]["view"]["mah"], 200)
-        self.assertEqual(result["projected_hours"], 16)
+        self.assertEqual(result["projected_hours"], 4)
         self.assertFalse(result["measured_16h_with_reserve"])
 
     def test_measurement_checkpoints_and_gap(self):
         trace = "time_s,current_ma,state\n0,200,idle\n61200,200,idle\n"
-        self.assertTrue(integrate(io.StringIO(trace), max_gap_s=61200)["measured_16h_with_reserve"])
+        self.assertFalse(integrate(io.StringIO(trace), max_gap_s=61200)["measured_12h_with_reserve"])
+        self.assertTrue(integrate(io.StringIO(trace), capacity_mah=4000,
+                                  max_gap_s=61200)["measured_16h_with_reserve"])
         with self.assertRaisesRegex(ValueError, "sample gap"):
             integrate(io.StringIO(trace), max_gap_s=1)
 

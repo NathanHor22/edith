@@ -594,7 +594,7 @@ and a full return within a single event still need checking.
    time. Any cloud audio experiment needs separate consent and retention rules.
 3. **Power and rollout.** Compare both boards on battery with the same light and task
    schedule. Integrate measured battery-side current using [fleet](../fleet/README.md).
-   A 4,000 mAh pack with 20% reserve allows 3,200 mAh. Verify 12 hours first. Require
+   The first 1,000 mAh pack with 20% reserve allows 800 mAh. Verify 12 hours first. Require
    a successful rollback on a maintenance unit before updating any cohort.
 4. **Venue trial.** Run 25, then 100, then 500 physical badges. For every run, track
    simultaneous associations, permit wait, upload and transcription latency, p95 and

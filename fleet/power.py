@@ -3,6 +3,8 @@
 import csv
 import math
 
+FIRST_PACK_MAH = 1000
+
 
 def number(value, label):
     value = float(value)
@@ -11,7 +13,21 @@ def number(value, label):
     return value
 
 
-def integrate(lines, capacity_mah=4000, reserve=0.2, *, max_gap_s):
+def budget(average_ma, capacity_mah=FIRST_PACK_MAH, reserve=0.2):
+    """Project runtime at a whole-badge average discharge current."""
+    average = number(average_ma, "average current")
+    capacity = number(capacity_mah, "capacity")
+    fraction = number(reserve, "reserve")
+    if not capacity or fraction >= 1:
+        raise ValueError("capacity must be positive and reserve must be below 1")
+    usable = capacity * (1 - fraction)
+    return {"capacity_mah": capacity, "reserve": fraction, "average_ma": average,
+            "usable_mah": usable, "projected_hours": usable / average if average else None,
+            "nominal_hours_to_empty": capacity / average if average else None,
+            "max_average_ma_12h": usable / 12, "max_average_ma_16h": usable / 16}
+
+
+def integrate(lines, capacity_mah=FIRST_PACK_MAH, reserve=0.2, *, max_gap_s):
     capacity = number(capacity_mah, "capacity")
     reserve = number(reserve, "reserve")
     max_gap = number(max_gap_s, "maximum sample gap")
@@ -56,10 +72,9 @@ def integrate(lines, capacity_mah=4000, reserve=0.2, *, max_gap_s):
         raise ValueError("at least two samples required")
     duration = sum(row["seconds"] for row in states.values())
     average = charge * 3600 / duration
-    usable = capacity * (1 - reserve)
-    runtime = usable / average if average else None
-    return {"seconds": duration, "mah": charge, "average_ma": average,
-            "usable_mah": usable, "projected_hours": runtime,
+    estimate = budget(average, capacity, reserve)
+    usable, runtime = estimate["usable_mah"], estimate["projected_hours"]
+    return {"seconds": duration, "mah": charge, **estimate,
             "projects_12h": None if runtime is None else runtime >= 12,
             "projects_16h": None if runtime is None else runtime >= 16,
             "measured_12h_with_reserve": checkpoints.get(12, math.inf) <= usable,
