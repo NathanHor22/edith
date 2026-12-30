@@ -5,6 +5,10 @@ request upload permits together**. It ends when the private speaker browser
 has 500 completed drafts. A receipt, preview, first draft, percentile or
 grouped topic count cannot stand in for the last draft.
 
+**Phase 9.** [Names, numbers and language switches](PHASE9.md) improved
+the short burst to 227 edits and 470 marked phrases. Both runs exceeded
+one minute. A fresh 48-question check matched the original pair.
+
 **Phase 8.** [Selective review of short questions](PHASE8.md) met the
 deadline in the confidence trial, with more wording errors than the
 original pair. Requiring agreement reduced that loss but exceeded the

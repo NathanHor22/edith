@@ -100,12 +100,19 @@ def renderers(voices):
     return rate, render, receive  # Keep the native callback alive.
 
 
-def scripts(*, challenge=False):
+def scripts(*, challenge=False, contrast=False, final=False):
+    if sum((challenge, contrast, final)) > 1:
+        raise ValueError("choose one check set")
     lines = Path(__file__).with_name("student-check.tsv").read_text(encoding="utf8").splitlines()
     splits = [("train", list(recipes())), ("dev", DEV), ("test", lines)]
-    if challenge:
-        extra = Path(__file__).with_name("phase8-check.tsv").read_text(encoding="utf8").splitlines()
-        splits.append(("challenge", extra))
+    # Check for overlap with every earlier split, but synthesize only the requested set.
+    if challenge or contrast or final:
+        for selected, name, file in [(challenge, "challenge", "phase8-check.tsv"),
+                                     (contrast, "contrast", "phase9-check.tsv"),
+                                     (final, "final", "phase9-final.tsv")]:
+            splits.append((name, Path(__file__).with_name(file).read_text(encoding="utf8").splitlines()))
+            if selected:
+                break
     seen = set()
     for split, items in splits:
         for item in items:
@@ -114,14 +121,14 @@ def scripts(*, challenge=False):
             if text in seen:
                 raise ValueError("repeated script across corpus")
             seen.add(text)
-    return splits[-1:] if challenge else splits
+    return splits[-1:] if challenge or contrast or final else splits
 
 
-def build(voices, out, *, challenge=False):
+def build(voices, out, *, challenge=False, contrast=False, final=False):
     import av
     import numpy as np
 
-    splits = scripts(challenge=challenge)
+    splits = scripts(challenge=challenge, contrast=contrast, final=final)
     rate, render, callback = renderers(voices)
     out.mkdir(parents=True, exist_ok=False)
     for split, items in splits:
@@ -153,6 +160,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--voices", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--challenge", action="store_true", help="only render the separate Phase 8 questions")
+    check = parser.add_mutually_exclusive_group()
+    check.add_argument("--challenge", action="store_true", help="only render the separate Phase 8 questions")
+    check.add_argument("--contrast", action="store_true", help="only render the separate Phase 9 questions")
+    check.add_argument("--final", action="store_true", help="only render the final Phase 9 evaluation")
     args = parser.parse_args()
-    build(args.voices, args.out, challenge=args.challenge)
+    build(args.voices, args.out, challenge=args.challenge, contrast=args.contrast, final=args.final)

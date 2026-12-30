@@ -7,20 +7,28 @@ from threading import Lock
 
 from cascade import Reading
 from edith_voice.batching import BatchedWhisper
-from edith_voice.rojak import RojakWhisper, candidate, key
+from edith_voice.rojak import Drafts, RojakWhisper, candidate, key
 from edith_voice.worker import LocalWhisper
 
 
 FRAMES = 1000
 TOKEN_LIMIT = 72
 CUTOFF = -0.15
+# Phase 9. Even two matching drafts can miss the same name.
+STRICT_CUTOFF = -0.05
+MIXED_CUTOFF = -0.10
+HAN = re.compile(r"[\u3400-\u9fff]")
+LATIN = re.compile(r"[A-Za-z]+")
+SENSITIVE = re.compile(
+    r"\d|[$€£%]|n['’]t\b|\b(?:only|without|no|not|cannot|never|tak|bukan|tidak|tanpa|"
+    r"sahaja|jangan|belum)\b", re.I)
 
 
 def decide(cpu, student, cutoff=CUTOFF, *, agreement=False):
     """No labels, request IDs, queue depth or language metadata in this decision."""
     if not any(c.isalnum() for c in cpu):
         return "missing"
-    if re.search(r"[\u3400-\u9fff]", cpu):
+    if HAN.search(cpu):
         return "han"
     if student is None:
         return "student"
@@ -30,6 +38,37 @@ def decide(cpu, student, cutoff=CUTOFF, *, agreement=False):
     if agreement and key(cpu) != key(student.text):
         return "disagree"
     return "accepted"
+
+
+def preserve(cpu, student):
+    """Read both fast drafts. Prefer a complete language switch to a translation."""
+    has_han = bool(HAN.search(cpu))
+    fallback = "han" if has_han else "uncertain"
+    text = student.text
+    if (student.needs_review(MIXED_CUTOFF) or student.score > 0
+            or not any(c.isalnum() for c in text)):
+        return fallback
+    # Require evidence on both sides of a switch. A single initial or
+    # isolated character is not enough. Keep the other draft for inspection.
+    words = len(LATIN.findall(text))
+    if words >= 2 and len(HAN.findall(text)) >= 2 and not SENSITIVE.search(cpu):
+        previous = len(LATIN.findall(cpu))
+        if not has_han or previous < 2 or (student.score >= STRICT_CUTOFF and words > previous):
+            return "mixed"
+    if has_han:
+        return "han"
+    if student.score < STRICT_CUTOFF or HAN.search(text):
+        return "uncertain"
+    if SENSITIVE.search(cpu) or SENSITIVE.search(text):
+        return "sensitive"
+    # Permit a missing prefix or suffix, never a substitution inside a word.
+    other = re.findall(r"\w+", cpu.casefold())
+    tokens = re.findall(r"\w+", text.casefold())
+    if not other:
+        return "missing"
+    if any(tokens[i:i + len(other)] == other for i in range(len(tokens) - len(other) + 1)):
+        return "accepted"
+    return "disagree"
 
 
 class ShortStudent(BatchedWhisper):
@@ -72,22 +111,30 @@ def combine(primary, cpu, clip):
 
 
 class ShortGate:
-    def __init__(self, pair, student, *, agreement=False):
+    def __init__(self, pair, student, *, agreement=False, cutoff=CUTOFF, preserve_switches=False):
         self.pair, self.student = pair, student
         self.agreement = agreement
+        self.cutoff = cutoff
+        self.preserve_switches = preserve_switches
         self.lock = Lock()
         self.counts = Counter()
 
     def __call__(self, clip):
         cpu = candidate(self.pair.alternate, clip)
-        choice = decide(cpu, None)
-        if choice == "student":
+        if self.preserve_switches:
             reading = self.student(clip)
-            choice = decide(cpu, reading, agreement=self.agreement)
+            choice = preserve(cpu, reading)
+        else:
+            choice = decide(cpu, None)
+            if choice == "student":
+                reading = self.student(clip)
+                choice = decide(cpu, reading, self.cutoff, agreement=self.agreement)
         with self.lock:
             self.counts[choice] += 1
         if choice == "han":
             return cpu
+        if choice == "mixed":
+            return Drafts(reading.text, cpu or None, missing=None if cpu else "alternate")
         if choice == "accepted":
             return combine(lambda _: reading.text, cpu, clip)
         return combine(self.pair.primary, cpu, clip)

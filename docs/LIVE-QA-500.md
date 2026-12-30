@@ -24,6 +24,11 @@ when one is empty. Break ties by arrival. Keep **In the list**, **On screen** an
 
 ## Evidence and limits
 
+**Phase 9.** [Preserving bilingual questions](../voice/bench/PHASE9.md)
+kept 470 of 500 marked phrases on repeated short recordings. Two runs
+took 96.279 and 101.028 seconds. On 48 fresh scripts it matched the
+original reader, missing six names and two numbers. No venue change.
+
 **Phase 8.** [Confidence routing](../voice/bench/PHASE8.md) delivered all
 500 short drafts in 54.702 seconds in an isolated test. It made 366 edits
 compared with 307 for the original pair. Requiring agreement between

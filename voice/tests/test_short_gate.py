@@ -57,6 +57,110 @@ def test_confidence_boundary_and_unusable_inputs():
         assert choice == ("accepted" if other == "15" else "disagree")
 
 
+@pytest.mark.parametrize("split", ["contrast", "final"])
+def test_contrast_corpus_and_category_counts(split):
+    from evaluate_short import contrast_hits
+    from score import evaluate, units
+    from student_corpus import scripts
+
+    def label(row):
+        speech, *targets = row.split("\t")
+        return "\t".join([" ".join(p[1:] for p in speech.split("|")), *targets])
+
+    (name, rows), = scripts(**{split: True})
+    assert name == split
+    assert len(rows) == 48
+    earlier = scripts() + scripts(challenge=True)
+    if split == "final":
+        earlier += scripts(contrast=True)
+    old = {tuple(units(label(s).split("\t")[0])) for _, group in earlier
+           for s in group}
+    refs = [label(s) for s in rows]
+    texts = [r.split("\t")[0] for r in refs]
+    seen = {tuple(units(t)) for t in texts}
+    assert len(seen) == 48 and not seen & old
+    assert ["mixed" if "|" in s else s[0] for s in rows] == [
+        group for group in ("e", "m", "z", "mixed") for _ in range(12)]
+    for i in (0, 16, 31, 44, 45, 47):
+        texts[i] = ""
+    assert contrast_hits(evaluate(refs, texts)) == dict(names=15, numbers=14, negatives=13)
+    with pytest.raises(ValueError):
+        contrast_hits(evaluate(refs[:-1], texts[:-1]))
+    with pytest.raises(ValueError):
+        scripts(challenge=True, contrast=True)
+
+
+def test_strict_reviews_agreed_errors_and_replay_matches_benchmark():
+    from cascade import Reading
+    from evaluate_short import route
+    from short_gate import STRICT_CUTOFF, ShortGate
+
+    rows = [("ask me", Reading("ask me", -.08), "ask Maya"),
+            ("50", Reading("15", -.09), "fifteen"),
+            ("can", Reading("can", -.06), "cannot"),
+            ("now", Reading("now", STRICT_CUTOFF), "later"),
+            ("", Reading("yes", 0), "no"),
+            ("今天", Reading("today", 0), "tomorrow")]
+    pair = SimpleNamespace(primary=Mock(side_effect=lambda i: rows[i][2]), alternate=lambda i: rows[i][0])
+    student = Mock(side_effect=lambda i: rows[i][1])
+    gate = ShortGate(pair, student, cutoff=STRICT_CUTOFF)
+    results = [gate(i) for i in range(len(rows))]
+    drafts, counts = route(rows, STRICT_CUTOFF)
+    assert [getattr(r, "text", r) for r in results] == drafts == [
+        "ask Maya", "fifteen", "cannot", "now", "no", "今天"]
+    assert results[0].alternative == "ask me"
+    assert gate.counts == counts == dict(uncertain=3, accepted=1, missing=1, han=1)
+    assert pair.primary.call_count == student.call_count == 4
+    assert ShortGate(pair, student, agreement=True)(0).text == "ask me"
+
+
+def test_preserve_replay_matches_both_drafts_and_empty_alternate(capsys):
+    from cascade import Reading
+    from evaluate_short import report, route
+    from short_gate import ShortGate
+
+    items = [("资料", Reading("Is this 资料", -.09), "资料"),
+             ("", Reading("Can we pay 明天", -.10), "Can we pay tomorrow"),
+             ("会员", Reading("Members only", -.001), "会员"),
+             ("station", Reading("stations", -.01), "a station"),
+             ("talk", Reading("the talk", -.01), "talk"),
+             ("十五", Reading("I saw 十五", -.11), "十五"),
+             ("not eligible", Reading("eligible", -.02), "not eligible")]
+    pair = SimpleNamespace(primary=Mock(side_effect=lambda i: items[i][2]), alternate=lambda i: items[i][0])
+    student = Mock(side_effect=lambda i: items[i][1])
+    gate = ShortGate(pair, student, preserve_switches=True)
+    actual = [gate(i) for i in range(len(items))]
+    assert actual == [Drafts("Is this 资料", "资料"), Drafts("Can we pay 明天", None, "alternate"), "会员",
+                      Drafts("a station", "station"), Drafts("the talk", "talk"), "十五",
+                      Drafts("not eligible", None)]
+    drafts, counts = route(items, preserve_switches=True)
+    assert [getattr(r, "text", r) for r in actual] == drafts
+    assert counts == gate.counts == dict(mixed=2, han=2, disagree=1, accepted=1, sensitive=1)
+    assert pair.primary.call_count == 2 and student.call_count == len(items)
+    report(["Is this 资料\tIs this", "Can we pay 明天\t明天"], items[:2])
+    summary = capsys.readouterr().out.split("Preserve")[-1]
+    assert "Recovered phrase indexes [0, 1]" in summary
+
+
+def test_preserve_checks_negatives_amounts_conflicts_and_invalid_readings():
+    from cascade import Reading
+    from short_gate import preserve
+
+    for cue in ("not", "don't", "can’t", "tanpa", "bukan", "belum", "sahaja", "-15.5", "RM20", "50%"):
+        assert preserve("pay", Reading(f"{cue} pay", -.01)) == "sensitive"
+        assert preserve(f"{cue} pay", Reading("pay", -.01)) == "sensitive"
+        assert preserve(f"{cue} pay", Reading("can pay 明天", -.01)) != "mixed"
+    assert preserve("notebook", Reading("a notebook", -.02)) == "accepted"
+    assert preserve("the ticket", Reading("the missing ticket", -.01)) == "disagree"
+    assert preserve("中文", Reading("A 中文", -.01)) == "han"
+    assert preserve("Can we 进去", Reading("Can we 进入", -.01)) == "han"
+    assert preserve("Can we 进去", Reading("Can we still 进去", -.05)) == "mixed"
+    assert preserve("Can we 进去", Reading("Can we still 进去", -.06)) == "han"
+    for invalid in (float("nan"), .2, -1, float("-inf")):
+        assert preserve("", Reading("can pay 明天", invalid)) == "uncertain"
+    assert preserve("", Reading("can pay 明天 " * 80, -.001)) == "uncertain"
+
+
 def test_short_gate_skips_only_the_expected_readers():
     from cascade import Reading
     from short_gate import ShortGate
@@ -115,9 +219,42 @@ def test_new_flags_require_the_short_pair_and_student():
     parser = argparse.ArgumentParser()
     model_arguments(parser)
     trial_arguments(parser)
-    for flags in [["--trial-short-agreement"], ["--trial-short-gate", "small"]]:
+    for flags in [["--trial-short-agreement"], ["--trial-short-gate", "small"], ["--trial-short-strict"],
+                  ["--trial-short-preserve"], ["--trial-short-preserve", "--trial-short-strict"],
+                  ["--trial-short-strict", "--trial-short-agreement"]]:
         with pytest.raises(SystemExit):
             trial_model(parser, parser.parse_args(["--model", "unused", *flags]), None)
+
+
+@pytest.mark.parametrize("flag, expected", [
+    ([], "资料"), (["--trial-short-strict"], "资料"), (["--trial-short-preserve"], "Can we get 资料"),
+])
+def test_short_policy_cli_preserves_default(monkeypatch, flag, expected):
+    import asr_trial
+    import short_gate
+    from cascade import Reading
+    from edith_voice import worker
+
+    parser = argparse.ArgumentParser()
+    model_arguments(parser)
+    asr_trial.trial_arguments(parser)
+    flags = ["--model", "large", "--device", "cuda", "--workers", "24", "--batch-size", "16",
+             "--trial-short-only", "--trial-short-pair", "large", "v6", "--trial-short-gate", "student"]
+    pair = Mock()
+    pair.alternate.return_value = "资料"
+    student = Mock(return_value=Reading("Can we get 资料", -.08))
+    monkeypatch.setattr(worker, "local_model", Mock(return_value=pair))
+    monkeypatch.setattr(short_gate, "ShortStudent", Mock(return_value=student))
+    reader = asr_trial.trial_model(parser, parser.parse_args(flags + flag), None)
+    try:
+        draft = reader.gate(object())
+        assert getattr(draft, "text", draft) == expected
+        assert reader.gate.cutoff == (-.05 if "--trial-short-strict" in flag else -.15)
+        pair.primary.assert_not_called()
+    finally:
+        reader.close()
+    pair.close.assert_called_once()
+    student.close.assert_called_once()
 
 
 def test_student_does_not_accept_silence_or_decode_limit():
