@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { HostBoard } from "./HostBoard";
-import { request, type Connection } from "../dashboard/session";
+import { httpDesk, type Desk, type Operator } from "./transport";
+import type { Connection } from "../dashboard/session";
 import { Badge } from "./Badge";
 import { links, useFleet, voices, type Frame, type Reading } from "./useFleet";
 
@@ -182,8 +183,8 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
   </section>;
 }
 
-export function Fleet() {
-  const { status, error, connect, leave, busy, session, refresh } = useFleet();
+export function Fleet({ desk = httpDesk, initial }: { desk?: Desk; initial?: Operator }) {
+  const { status, error, connect, leave, busy, session, refresh } = useFleet(desk, initial);
   const [board, setBoard] = useState<Connection>();
   const panel = useRef<HTMLDialogElement>(null);
   const [room, setRoom] = useState("main");
@@ -209,10 +210,10 @@ export function Fleet() {
   // A new session in this room also appears on other signed-in host screens.
   useEffect(() => {
     if (!session || !current?.id || current.id === board?.id) return;
-    setBoard({ id: current.id, token: session.token, view: "board", base: "/voice/" });
+    setBoard({ id: current.id, token: session.token, view: "board", stream: desk.stream });
     operation.current = undefined;
     setMessage("");
-  }, [session, current?.id, board?.id]);
+  }, [session, current?.id, board?.id, desk]);
 
   async function change(badge?: Participation) {
     if (!session || pending) return;
@@ -220,25 +221,21 @@ export function Fleet() {
     const timeout = window.setTimeout(() => controller.abort(), 10000);
     setTask(badge ? "badge" : "start");
     setMessage("");
-    const event = encodeURIComponent(session.event);
     try {
       if (badge) {
-        const options = request(session.token, controller.signal, {
-          included: !badge.included, name: badge.control.startsWith("usb-") ? badge.name : undefined,
+        const result = await desk.change(session, controller.signal, {
+          control: badge.control, included: !badge.included,
+          name: badge.control.startsWith("usb-") ? badge.name : undefined,
         });
-        const result = await fetch("/venue/v1/events/" + event + "/fleet/" + badge.control,
-          { ...options, method: "PUT", redirect: "error" });
         if (!result.ok) throw Error();
       } else {
         if (operation.current?.room !== room) operation.current = { room, id: crypto.randomUUID() };
-        const result = await fetch("/voice/v1/events/" + event + "/sessions", request(session.token, controller.signal, {
-          operation: operation.current.id, room, window_seconds: 60, upload_grace_seconds: 45, instant: true,
-        }));
+        const result = await desk.start(session, controller.signal, room, operation.current.id);
         if (!result.ok) throw Error();
         const opened: { id: string } = await result.json();
         if (controller.signal.aborted) return;
         operation.current = undefined;
-        setBoard({ id: opened.id, token: session.token, view: "board", base: "/voice/" });
+        setBoard({ id: opened.id, token: session.token, view: "board", stream: desk.stream });
       }
     } catch {
       setMessage(badge ? "Could not update this badge. Check its connection." : "Could not start Q&A. Check the room and try again.");
@@ -257,7 +254,7 @@ export function Fleet() {
     event.currentTarget.querySelector<HTMLInputElement>("#token")!.value = "";
     connect({ event: String(form.get("event")), token });
   }
-  const desktop = location.hash === "#desktop";
+  const desktop = !!initial || location.hash === "#desktop";
   if (session && status !== "connecting") {
     const readyCount = frame?.badges.filter(ready).length ?? 0;
     const unavailable = !frame ? "Reconnecting…" : frame.status === "finalised" ? "Event ended" :

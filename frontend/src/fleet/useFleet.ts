@@ -1,3 +1,4 @@
+import type { Desk, Operator } from "./transport";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export const links = { online: "Online", resting: "Resting", overdue: "Overdue", unseen: "No report" };
@@ -16,11 +17,11 @@ export type Frame = {
   sessions: { id: string | null; room: string; open: boolean }[];
   name: string; status: string; monitor: boolean; open_rooms: number; badges: Reading[];
 };
-type Session = { event: string; token: string };
+
 type Status = { frame: Frame; time: string } | "offline" | "connecting";
 
-export function useFleet() {
-  const [session, connect] = useState<Session>();
+export function useFleet(desk: Desk, initial?: Operator) {
+  const [session, connect] = useState<Operator | undefined>(initial);
   const [status, setStatus] = useState<Status>("connecting");
   const [error, setError] = useState("");
   const refreshNow = useRef<() => void>(() => {});
@@ -32,8 +33,7 @@ export function useFleet() {
 
   useEffect(() => {
     if (!session) return;
-    const url = "/venue/v1/events/" + encodeURIComponent(session.event) + "/fleet";
-    const headers = { Authorization: "Bearer " + session.token };
+    const operator = session;
     let connected = false;
     let disposed = false;
     let request: AbortController | undefined;
@@ -44,7 +44,7 @@ export function useFleet() {
       const controller = request = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 5000);
       try {
-        const res = await fetch(url, { signal: controller.signal, cache: "no-store", redirect: "error", headers });
+        const res = await desk.fleet(operator, controller.signal);
         if (disposed || controller !== request) return;
         if ([401, 403, 422].includes(res.status)) return leave("Check the event ID and operator token.");
         if (!res.ok) throw Error();
@@ -83,6 +83,6 @@ export function useFleet() {
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("pagehide", hide);
     };
-  }, [session, leave]);
+  }, [session, leave, desk]);
   return { status, error, leave, connect, session, refresh: () => refreshNow.current(), busy: !!session && status === "connecting" };
 }

@@ -19,7 +19,7 @@ import uvicorn
 from fastapi import HTTPException
 
 from edith_voice import VoiceStore, create_app, rehearsal
-from edith_voice.live import snapshot
+from edith_voice.live import changes_since, snapshot
 from edith_voice.rojak import RojakWhisper
 from edith_voice.worker import work_one
 from edith_voice.writes import BadgeWrites
@@ -28,6 +28,22 @@ ADMIN = "synthetic-admin-" + "x" * 24
 SCREEN = "synthetic-screen-" + "y" * 24
 STAFF = {"Authorization": "Bearer " + ADMIN}
 VIEW = {"Authorization": "Bearer " + SCREEN}
+
+
+def test_compact_board_only_extends_an_unchanged_suffix():
+    rows = [{"text": str(i), "count": 1, "names": ["Guest"]} for i in range(500)]
+    before = {"published": 498, "groups": rows[2:]}
+    after = {"published": 500, "groups": rows}
+    assert changes_since({}, after, True) == after
+    assert changes_since(before, after, False) == after
+    delta = changes_since(before, after, True)
+    assert delta == {"previous": 498, "published": 500, "prepend": rows[:2]}
+    assert len(json.dumps(delta)) < len(json.dumps(after)) / 100
+    assert changes_since(after, after, True) == {}
+    repeat = {"published": 501, "groups": [dict(rows[-1], count=2)] + rows[:-1]}
+    assert changes_since(after, repeat, True) == repeat
+    assert changes_since(before, repeat, True) == repeat
+    assert changes_since(after, {"groups": [], "published": 0}, True)["groups"] == []
 
 
 @contextmanager

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 
 export type Role = "moderator" | "speaker" | "stage" | "board";
-export type Connection = { id: string; token: string; view: Role; base?: string };
+export type Connection = { id: string; token: string; view: Role; base?: string;
+  stream?: (id: string, token: string, signal: AbortSignal) => Promise<Response> };
 export type Draft = { device: string; id: string; text: string; alternative?: string };
 export type Group = { text: string; count: number; names?: string[] };
 export type Reading = { text: string; approved: boolean; preview?: boolean };
@@ -21,7 +22,8 @@ export type Frame = {
   groups?: Group[];
   queue?: Draft[];
 };
-type Message = ({ type: "snapshot" } & Frame) | ({ type: "update" } & Partial<Frame>) | { type: "closed" };
+type Message = ({ type: "snapshot" } & Frame) |
+  ({ type: "update"; prepend?: Group[]; previous?: number } & Partial<Frame>) | { type: "closed" };
 type State = { frame?: Frame; synced: number; status: "Connecting" | "Live" | "Reconnecting" };
 
 export function request(token: string, signal: AbortSignal, body?: object): RequestInit {
@@ -33,7 +35,7 @@ export function request(token: string, signal: AbortSignal, body?: object): Requ
 
 const connecting: State = { synced: 0, status: "Connecting" };
 
-// NDJSON deltas replace complete fields. A fresh connection starts with a
+// Only a new prefix against a known revision can extend a field. A fresh connection starts with a
 // snapshot. Never append a re-sent row or carry a draft into another view.
 export function useStream(session: Connection | undefined, onClosed: (reason: string) => void): State {
   const [state, setState] = useState<State & { source?: Connection }>(connecting);
@@ -50,7 +52,9 @@ export function useStream(session: Connection | undefined, onClosed: (reason: st
       let watchdog = window.setTimeout(timeout, 12000);
       try {
         const url = (source.base ?? "") + "v1/sessions/" + source.id + "/live?view=" + source.view;
-        const response = await fetch(url, request(source.token, attempt.signal));
+        const response = await (source.stream
+          ? source.stream(source.id, source.token, attempt.signal)
+          : fetch(url, request(source.token, attempt.signal)));
         if (disposed) return;
         if ([401, 403, 404, 422].includes(response.status)) {
           onClosed("Check the view, session ID and access token.");
@@ -73,7 +77,15 @@ export function useStream(session: Connection | undefined, onClosed: (reason: st
               return;
             }
             if (msg.type === "snapshot") frame = msg;
-            else if (frame) frame = { ...frame, ...msg };
+            else if (frame) {
+              const { prepend, previous, ...changes } = msg;
+              if (prepend) {
+                if (!frame.groups || previous !== frame.published || !changes.published ||
+                    changes.published <= previous) throw Error("Stale board update");
+                changes.groups = [...prepend, ...frame.groups];
+              }
+              frame = { ...frame, ...changes };
+            }
             else throw Error();
             setState({ source, frame, status: "Live", synced: performance.now() });
             clearTimeout(watchdog);

@@ -406,7 +406,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
 
     @app.get("/v1/sessions/{sid}/live")
     def live(sid: Identifier, view: Literal["stage", "board", "moderator", "speaker"] = "stage",
-             authorization: str = Header("")):
+             authorization: str = Header(""), compact: bool = False):
         def authorize(event):
             if view != "stage" or screen_token is None:
                 return authenticate_staff(authorization, event)
@@ -416,7 +416,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                 raise HTTPException(401, "screen credential required")
 
         return stream(store, sid, view == "moderator", authorize, speaker=view == "speaker",
-                      board=view == "board")
+                      board=view == "board", compact=compact and view == "board")
 
     @app.get("/v1/events/{event}/presence")
     def presence(event: Identifier, authorization: str = Header("")):

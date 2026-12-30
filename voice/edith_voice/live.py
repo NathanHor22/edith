@@ -90,7 +90,19 @@ def snapshot(db, sid, moderate, *, speaker=False, instant=False, now=None, names
     return data
 
 
-def stream(store, sid, moderate, authorize, *, speaker=False, board=False):
+def changes_since(previous, data, compact):
+    changes = {key: value for key, value in data.items() if previous.get(key) != value}
+    # A burst of unique questions only adds rows at the front. Repeat counts,
+    # reordering, redaction and name changes require an authoritative replacement.
+    before, after = previous.get("groups"), changes.get("groups")
+    if (compact and before and after and len(after) > len(before)
+            and data["published"] > previous["published"] and after[-len(before):] == before):
+        del changes["groups"]
+        changes.update(prepend=after[:-len(before)], previous=previous["published"])
+    return changes
+
+
+def stream(store, sid, moderate, authorize, *, speaker=False, board=False, compact=False):
     # Authorize before sending HTTP 200, then check for revocation on every read.
     def read():
         with store.transaction() as db:
@@ -108,9 +120,7 @@ def stream(store, sid, moderate, authorize, *, speaker=False, board=False):
     async def frames():
         data, previous, sent = first, {}, 0
         while True:
-            # A slow client skips intermediate frames. Each changed field replaces
-            # the entire field, so retries and reconnects never increment a counter.
-            changes = {key: value for key, value in data.items() if previous.get(key) != value}
+            changes = changes_since(previous, data, compact)
             if changes or time.monotonic() - sent >= KEEPALIVE_SECONDS:
                 frame = {"type": "update" if previous else "snapshot", "now": store.clock(), **changes}
                 yield json.dumps(frame, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
