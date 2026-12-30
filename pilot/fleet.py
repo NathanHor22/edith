@@ -3,19 +3,13 @@ from pathlib import Path
 import sqlite3
 
 from fastapi import APIRouter, Depends, Response
-from fastapi.responses import FileResponse
 
 from edith_venue.deps import Principal, require_operator
 from edith_venue.security import mac_hex, unit_key
+from edith_voice.frontend import install_frontend
 from edith_voice.store import control_presence
 from pilot import telemetry
 from pilot.kube32 import LEASE
-
-WEB = Path(__file__).with_name("web")
-PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
-           "X-Content-Type-Options": "nosniff", "Permissions-Policy": "camera=(), microphone=()",
-           "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; "
-                                      "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}
 
 
 def voice_state(assignment, now):
@@ -77,16 +71,5 @@ def router(settings, store):
 def pages():
     routes = APIRouter(include_in_schema=False)
 
-    @routes.get("/fleet")
-    def dashboard():
-        return FileResponse(WEB / "fleet.html", headers=PRIVATE)
-
-    @routes.get("/fleet.css")
-    def styles():
-        return FileResponse(WEB / "fleet.css", media_type="text/css", headers=PRIVATE)
-
-    @routes.get("/fleet.js")
-    def script():
-        return FileResponse(WEB / "fleet.js", media_type="text/javascript", headers=PRIVATE)
-
+    install_frontend(routes, {"fleet": "Venue monitor"})
     return routes

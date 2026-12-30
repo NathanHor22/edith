@@ -9,8 +9,8 @@ From the repo root, with Python 3.11+, uv and Node.js 22 for the
 serves the compiled app at `/voice/live`.
 
 ```powershell
-npm --prefix voice/dashboard ci
-npm --prefix voice/dashboard run build
+npm --prefix frontend ci
+npm --prefix frontend run build
 uv --directory pilot sync --locked
 uv --directory pilot run --locked pytest -q
 $env:EDITH_VENUE_SECRET = uv --project pilot run --locked python -c "import secrets; print(secrets.token_hex(32))"
@@ -747,7 +747,7 @@ $reader = @('--model', 'C:/models/malaysian', '--transducer', 'C:/models/scicom-
 uv --project pilot run --locked --extra trial python -m pilot.trial @reader --protocol $env:EDITH_PROTOCOL_LIBRARY --synthetic-wav C:/fixtures/mixed/9.wav
 ```
 
-Synthetic mode never opens a serial port or listens on a LAN interface.
+The command above uses loopback only and leaves serial ports closed.
 Use a trusted local build of the native library. The test posts a permit
 request and sends PCM over HTTPS, drops the acknowledgement and gets the
 original receipt on retry. It checks for a single decode, matching speaker
@@ -767,6 +767,43 @@ trials. The replay waits a full second after the lost acknowledgement
 both readers. The slower reader determines when review can begin. Timings
 exclude speech capture, model loading, Wi-Fi and human moderation. Check
 [phrase retention](../voice/bench/ASR.md) separately from delivery.
+
+## One-badge USB rehearsal
+
+This runs the local pilot and three React views in a disposable session.
+Build [the frontend](../frontend/README.md) first. Use one idle compact
+test badge, keep both keys released, and close other serial monitors.
+Use a local model directory and substitute the actual USB port.
+
+To show the Q&A prompt on the badge while the laptop submits a **synthetic**
+question, set `EDITH_PROTOCOL_LIBRARY` as in the [protocol rehearsal](#badge-protocol-rehearsal).
+Use an existing mono PCM16 16 kHz fixture of at most 20 seconds.
+
+```powershell
+uv --project pilot run --locked --extra trial python -m pilot.trial --model LOCAL_WHISPER --protocol $env:EDITH_PROTOCOL_LIBRARY --synthetic-wav GENERATED.wav --prompt-usb COM13
+```
+
+Leave the buttons alone. The test waits for the board to confirm Q&A open,
+checks that the private drafts match, publishes the synthetic question once
+and returns the badge to idle. It never requests a recording from the badge.
+The USB state check cannot verify LCD pixels or room acoustics. Omit
+`--prompt-usb` to run the same synthetic test without contacting a board.
+
+For **one real question** with the wearer's consent, run
+
+```powershell
+uv --project pilot run --locked --extra trial python -m pilot.trial --model LOCAL_WHISPER --bench-usb COM13 --consent-test-recording
+```
+
+Once the reader is ready, tap **−** once within five minutes. This starts
+the session and opens the three local views. Wait for Q&A Open on the badge,
+then tap **+** promptly.
+Speak after **Recording** appears. Tap **+** again to finish, or **−** to
+cancel during recording. Allow time for the transfer inside the 60-second
+badge window. The USB bridge verifies the recording and receipt. Review the
+draft in the moderator window and choose Publish or Dismiss. The temporary
+voice store runs in memory. The test uses neither conference Wi-Fi nor hosted
+transcription. Use the wireless trial below to measure the radio path.
 
 ## Physical trial
 

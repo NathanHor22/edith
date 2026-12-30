@@ -3,3 +3,6 @@
 */prototype/*.html -text -diff
 */fit-study/*.html -text -diff
 *.stl -text -diff
+
+# Standalone CAD and assembly exports are generated design artifacts.
+*.html linguist-generated=true

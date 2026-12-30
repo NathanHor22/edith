@@ -2,17 +2,102 @@ import subprocess
 import time
 import io
 import wave
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from edith_venue.config import Settings
 from edith_voice.rojak import RojakWhisper
+from firmware.edith.question.bench import BenchError
+from pilot import trial
 from pilot.launcher import create_app
 from pilot.link import Link, LOCAL
 from pilot.trial import arguments, check_in, decode_one, provision, verify_pattern
 from test_pilot import rig
+
+
+def test_prompt_can_only_accompany_synthetic_audio_and_wired_speech_is_opt_in():
+    fixture = ["--model", "local", "--synthetic-wav", "question.wav", "--protocol", "local.dll"]
+    prompt = ["--prompt-usb", "COM1"]
+    wired = ["--model", "local", "--bench-usb", "COM1"]
+    consent = ["--consent-test-recording"]
+    assert arguments(fixture + prompt).prompt_usb == "COM1"
+    assert arguments(wired + consent).bench_usb == "COM1"
+    for flags in (wired, fixture + consent, wired + consent + prompt, wired + consent + ["--badge-ip", "192.168.1.2"],
+                  wired + consent + ["--protocol", "local.dll"], fixture + prompt + consent):
+        with pytest.raises(SystemExit):
+            arguments(flags)
+
+
+def test_prompt_never_touches_an_existing_session_or_pressed_button():
+    for state in ((0, 0, 0, 0, 5), (0, 0, 1, 0, 0), (0, 0, 0, 1, 0)):
+        bridge = Mock()
+        bridge.key_status.return_value = state
+        with pytest.raises(BenchError, match="Release both"):
+            with trial.badge_prompt(bridge, "mine"):
+                pytest.fail("busy badge")
+        bridge.arm.assert_not_called()
+        bridge.disarm.assert_not_called()
+
+
+def test_prompt_releases_only_this_session_if_the_panel_fails(monkeypatch):
+    wire = object()
+    bridge = Mock()
+    bridge.key_status.side_effect = [(0, 0, 0, 0, state) for state in (0, 1, 0)]
+    construct = Mock(return_value=bridge)
+    monkeypatch.setattr(trial, "usb", lambda port: nullcontext(wire))
+    monkeypatch.setattr(trial, "BenchBridge", construct)
+    with pytest.raises(RuntimeError, match="panel closed"):
+        with trial.preview_prompt("COM1", "mine"):
+            raise RuntimeError("panel closed")
+    assert construct.call_args.args[1] is None
+    bridge.arm.assert_called_once_with("mine")
+    bridge.disarm.assert_called_once_with("mine")
+    bridge.wait_for_clip.assert_not_called()
+    bridge.submit.assert_not_called()
+
+
+def test_wearer_starts_the_trial_before_any_countdown(monkeypatch):
+    bridge = Mock()
+    constructor = Mock(return_value=bridge)
+    monkeypatch.setattr(trial, "BenchBridge", constructor)
+    lines = trial.wait_for_wearer(object())
+    assert lines is constructor.call_args.args[0]
+    bridge.wait_for_minus.assert_called_once_with()
+    bridge.arm.assert_not_called()
+
+
+def test_expired_disarm_does_not_mask_capture_error():
+    bridge = Mock()
+    bridge.key_status.side_effect = [(0, 0, 0, 0, state) for state in (0, 1, 0)]
+    bridge.disarm.side_effect = BenchError("Badge refused bench command")
+    with pytest.raises(BenchError, match="closed without a clip"):
+        with trial.badge_prompt(bridge, "mine"):
+            raise BenchError("Question window closed without a clip")
+
+
+def test_wired_trial_checks_the_receipt_and_disarms_on_cancel(monkeypatch):
+    session = {"id": "mine", "opens": 10, "deadline": 70}
+    credential = {"device": "badge", "token": "fixture"}
+    lines = object()
+    monkeypatch.setattr(trial.time, "sleep", lambda _: None)
+    for cancel in (True, False):
+        bridge = Mock()
+        bridge.key_status.side_effect = [(0, 0, 0, 0, state) for state in (0, 1, 0)]
+        bridge.arm.return_value = 15
+        monkeypatch.setattr(trial, "BenchBridge", Mock(return_value=bridge))
+        if cancel:
+            bridge.wait_for_clip.side_effect = BenchError("cancelled")
+            with pytest.raises(BenchError, match="cancelled"):
+                trial.wired_question(lines, session, "http://127.0.0.1:8781", credential)
+            bridge.submit.assert_not_called()
+        else:
+            trial.wired_question(lines, session, "http://127.0.0.1:8781", credential)
+            bridge.submit.assert_called_once_with("mine", armed_at=15, venue_open=10, venue_deadline=70)
+        bridge.disarm.assert_called_once_with("mine")
 
 
 @pytest.mark.parametrize("synthetic", [True, False])

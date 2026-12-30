@@ -282,6 +282,41 @@ def test_stage_counters_private_queue_and_resync(venue):
         assert json.loads(next(updates)) == {"type": "closed"}
 
 
+@pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1", reason="requires a local browser")
+def test_battery_trial_calculates_locally_and_clears_both_boards(venue):
+    from playwright.sync_api import expect, sync_playwright
+
+    client, _ = venue
+    assert client.get("/fleet").status_code == 404
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(
+            channel="msedge" if sys.platform == "win32" else None, headless=True,
+            args=["--disable-background-networking"],
+            env={k: v for k, v in os.environ.items() if not k.startswith(("AGORA_", "EDITH_", "OPENAI_"))})
+        page = browser.new_page(viewport={"width": 360, "height": 760})
+        page.goto(str(client.base_url.join("/battery")))
+        expect(page.locator("#budget")).to_have_text("800 mAh")
+        expect(page.locator("#limit")).to_have_text("66.7 mA")
+        requests = []
+        page.on("request", lambda req: requests.append(req.url))
+        for board, currents in enumerate(((60, 80, 40, 120), (75, 75, 75, 75))):
+            for i, current in enumerate(currents):
+                page.fill(f"#v{board}{i}", str(current))
+        expect(page.locator("#result0")).to_have_text("800 mAh · Pass")
+        expect(page.locator("#result1")).to_have_text("900 mAh · Over")
+        expect(page.locator("#note")).to_contain_text("100 mAh less")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.fill("#capacity", "0")
+        expect(page.locator("#budget")).to_have_text("—")
+        page.fill("#capacity", "2000")
+        expect(page.locator("#result1")).to_have_text("900 mAh · Pass")
+        page.click("#clear")
+        expect(page.locator("#result0")).to_have_text("Awaiting data")
+        expect(page.locator("#result1")).to_have_text("Awaiting data")
+        assert not requests
+        browser.close()
+
+
 def test_live_credential_scope_and_page(venue):
     client, store = venue
     sid = open_room(client)

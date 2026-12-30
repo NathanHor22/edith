@@ -12,8 +12,8 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from .api import MAX_BYTES, create_app, validate_wav
+from .frontend import app_page
 from .grouping import question_group
-from .live import dashboard_page
 from .store import VoiceStore
 
 
@@ -71,7 +71,10 @@ def app():
 
     server = create_app(store, staff_token={"sample": staff}, screen_token={"sample": screen},
                         lifespan=lifespan)
-    server.get("/rehearsal", include_in_schema=False)(dashboard_page)
+
+    @server.get("/rehearsal", include_in_schema=False)
+    def rehearsal():
+        return app_page("live", "Q&A rehearsal")
 
     @server.get("/", include_in_schema=False)
     def index():

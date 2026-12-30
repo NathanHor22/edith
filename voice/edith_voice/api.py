@@ -16,7 +16,8 @@ from starlette.requests import ClientDisconnect
 from pydantic import BaseModel, Field
 
 from .grouping import compatible_question, group_representatives, question_group, suggest_group, wording_group
-from .live import approved_groups, install_pages, stream
+from .frontend import install_frontend
+from .live import approved_groups, stream
 from .opus import validate_opus
 from .store import OFFLINE_SECONDS, control_presence, receipt, shard_for
 from .writes import BadgeWrites
@@ -95,7 +96,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             raise ValueError("use a high-entropy staff token of at least 24 characters")
     app = FastAPI(title="Edith voice", docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
-    install_pages(app)
+    install_frontend(app, {"live": "Live Q&A", "battery": "Battery trial"})
     active_transfers = 0
     app.state.peak_active_uploads = 0
     write = BadgeWrites(store)

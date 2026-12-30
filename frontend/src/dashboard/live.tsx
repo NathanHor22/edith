@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { createRoot } from "react-dom/client";
 import { Dashboard, Header } from "./Dashboard";
 import { request, type Connection, type Role } from "./session";
-import "./live.css";
 
 const identifier = "[a-zA-Z0-9_\\-]{1,90}";
 const initialId = /^#[a-zA-Z0-9_-]{1,90}$/.test(location.hash) ? location.hash.slice(1) : "";
@@ -71,6 +69,9 @@ function Venue() {
           view === "stage" ? "Show published questions and how many people asked each one." :
           view === "speaker" ? "Read incoming questions at the lectern while the team reviews them." :
           "Review recordings, edit drafts and group similar questions for the audience."}</p>
+        {location.pathname === "/voice/live" && <div className="desk-links">
+          <a href="/fleet">Badge fleet</a><a href="battery">Battery calculator</a>
+        </div>}
       </section>
       <form id="login" autoComplete="off" onSubmit={enter}>
         <fieldset disabled={busy}>
@@ -160,6 +161,6 @@ function Rehearsal() {
     </nav>} />;
 }
 
-createRoot(document.getElementById("root")!).render(
-  location.pathname.endsWith("/rehearsal") ? <Rehearsal /> : <Venue />,
-);
+export function Live() {
+  return location.pathname.endsWith("/rehearsal") ? <Rehearsal /> : <Venue />;
+}

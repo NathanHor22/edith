@@ -1,0 +1,21 @@
+{
+  "name": "edith-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npm run build && uv --directory ../voice run --locked --inexact uvicorn edith_voice.rehearsal:app --factory --host 127.0.0.1 --port 8783 --no-access-log",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && node build.mjs",
+    "watch": "node build.mjs --watch"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}

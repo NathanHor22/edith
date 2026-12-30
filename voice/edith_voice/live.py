@@ -3,44 +3,14 @@ import asyncio
 import json
 import time
 from collections import Counter
-from pathlib import Path
 
 from fastapi import HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 
 from .grouping import group_representatives
 
-WEB = Path(__file__).with_name("web") / "dist"
 REFRESH_SECONDS = 0.08
 KEEPALIVE_SECONDS = 4
-
-
-def dashboard_page():
-    if not all((WEB / name).is_file() for name in ("live.js", "live.css")):
-        raise HTTPException(503, "Dashboard missing. Run npm ci and npm run build in voice/dashboard.")
-    return HTMLResponse("""<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Edith · Live Q&amp;A</title><link rel="stylesheet" href="live.css">
-<script src="live.js" defer></script></head><body><div id="root"></div></body></html>""", headers={
-        "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; media-src blob:; "
-                                   "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-        "Permissions-Policy": "microphone=(), camera=()",
-        "Referrer-Policy": "no-referrer",
-        "X-Content-Type-Options": "nosniff",
-    })
-
-
-def install_pages(app):
-    app.get("/live", include_in_schema=False)(dashboard_page)
-
-    @app.get("/live.css", include_in_schema=False)
-    def styles():
-        return FileResponse(WEB / "live.css", media_type="text/css")
-
-    @app.get("/live.js", include_in_schema=False)
-    def javascript():
-        return FileResponse(WEB / "live.js", media_type="text/javascript")
 
 
 def approved_groups(rows):

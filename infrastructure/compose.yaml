@@ -2,7 +2,8 @@ name: edith-qa
 services:
   rehearsal:
     build:
-      context: .
+      context: ..
+      dockerfile: infrastructure/Dockerfile
       target: dashboard
     ports:
       - "127.0.0.1:8783:8782"
@@ -10,7 +11,8 @@ services:
   venue:
     profiles: [venue]
     build:
-      context: .
+      context: ..
+      dockerfile: infrastructure/Dockerfile
       target: dashboard
     command: ["uvicorn", "edith_voice.server:app", "--factory", "--host", "0.0.0.0", "--port", "8782", "--no-access-log"]
     ports:
@@ -30,7 +32,8 @@ services:
   worker:
     profiles: [venue]
     build:
-      context: .
+      context: ..
+      dockerfile: infrastructure/Dockerfile
       target: worker
     depends_on:
       venue:

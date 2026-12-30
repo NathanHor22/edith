@@ -1,0 +1,13 @@
+**
+!voice/
+!voice/pyproject.toml
+!voice/uv.lock
+!voice/edith_voice/
+!voice/edith_voice/*.py
+!frontend/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/tsconfig.json
+!frontend/build.mjs
+!frontend/src/
+!frontend/src/**

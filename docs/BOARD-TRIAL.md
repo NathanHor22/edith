@@ -38,7 +38,7 @@ Use the existing button for A. No gesture recognition is required. Keep power ma
 
 1. **Control the variables.** Use equal verified usable battery capacity, comparable battery condition, identical test content, radio coverage, firmware features, storage policy, SD workload and perceived readability. Record board revisions, build, brightness, radio settings, battery capacity, elapsed time and ambient conditions. Log whole-device discharge from a battery-side power analyser. Exclude USB charging. For each phase use integrated mAh divided by elapsed hours, including idle intervals and radio bursts.
 2. **Separate screen load from the rest.** Repeat the same connected-idle workload with backlight off and with the identity visible for each device. Compare each board's change in draw. This comparison cannot isolate touch alone because the boards also differ in backlight, audio and power circuitry. A touch-enabled and non-touch pair of the same Waveshare model would give a tighter control if needed.
-3. **Replay this proposed day.** Each row includes the time spent asleep within that phase. Keep phase lengths and interaction counts the same. Enter the measured means in [the offline calculator](./battery-trial.html).
+3. **Replay this proposed day.** Each row includes the time spent asleep within that phase. Keep phase lengths and interaction counts the same. Enter the measured means in [the local calculator](http://127.0.0.1:8783/battery) after starting [the frontend](../frontend/README.md).
 
 | Phase | Time | Workload |
 | --- | ---: | --- |

@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from pathlib import Path
 
 import httpx
@@ -17,8 +17,10 @@ import httpx
 from edith_venue.config import Settings
 from edith_voice.rojak import Drafts
 from edith_voice.worker import load_model, model_arguments, work_one
+from firmware.edith.question.bench import BenchBridge, BenchError, USBLines, loopback_transport
 from pilot.launcher import create_app
 from pilot.link import LOCAL, check_address, serve
+from pilot.name_card import usb
 from pilot.replay import replay, sample
 
 EVENT = "one-badge"
@@ -178,8 +180,64 @@ def check_screens(pages, store, *, synthetic, began):
         stage.wait_for_timeout(30000)
 
 
+@contextmanager
+def badge_prompt(bridge, sid):
+    if bridge.key_status()[2:] != (0, 0, 0):
+        raise BenchError("Release both keys and finish the existing badge session first")
+    try:
+        # An acknowledgement can get lost even after the badge opens.
+        armed = bridge.arm(sid)
+        if bridge.key_status()[4] != 1:
+            raise BenchError("Badge did not enter the Q&A open state")
+        print("Badge confirmed Q&A open.", flush=True)
+        yield armed
+    finally:
+        try:
+            bridge.disarm(sid)
+        except BenchError:
+            # Expiry clears the session ID on the badge. A late DISARM
+            # then fails even though the requested idle state was reached.
+            if bridge.key_status()[4] != 0:
+                raise
+            print("Badge window already closed. Confirmed idle.", flush=True)
+        else:
+            if bridge.key_status()[4] != 0:
+                raise BenchError("Badge did not return to idle")
+            print("Badge confirmed idle.", flush=True)
+
+
+@contextmanager
+def preview_prompt(port, sid):
+    # The synthetic prompt has no upload transport or device credential.
+    with usb(port) as wire:
+        bridge = BenchBridge(USBLines(wire), None, "preview", "unused")
+        with badge_prompt(bridge, sid):
+            yield
+
+
+def wait_for_wearer(wire):
+    # Start neither the venue nor the firmware countdown while the wearer
+    # is getting ready. Keep the same serial connection through the receipt.
+    lines = USBLines(wire)
+    print("Ready. Tap minus once within five minutes to start the trial.", flush=True)
+    BenchBridge(lines, None, "ready", "unused").wait_for_minus()
+    return lines
+
+
+def wired_question(lines, session, desk, credential):
+    bridge = BenchBridge(lines, loopback_transport(desk + "/voice"),
+                         credential["device"], credential["token"])
+    with badge_prompt(bridge, session["id"]) as armed:
+        print("Press + and speak after Recording appears. Press - to cancel.", flush=True)
+        bridge.wait_for_clip()
+        bridge.submit(session["id"], armed_at=armed, venue_open=session["opens"],
+                      venue_deadline=session["deadline"])
+        print("Badge confirmed the USB receipt.", flush=True)
+        time.sleep(1.5)
+
+
 def run(args):
-    physical = args.live_usb is not None
+    physical = bool(args.live_usb or args.bench_usb)
     audio = sample(args.synthetic_wav) if args.synthetic_wav else None
     model = None if args.check_usb else load_model(args)
     with (closing(model) if hasattr(model, "close") else nullcontext(),
@@ -190,8 +248,12 @@ def run(args):
         screen = secrets.token_urlsafe(32)
         app = create_app(settings, Path(":memory:"), screen_token={EVENT: screen})
         with (serve(app, args.badge_ip or LOCAL, badge_port=args.badge_port) as link,
-              httpx.Client(base_url=link.desk, trust_env=False) as desk):
-            staff, credential, session = check_in(desk, settings.admin_token)
+              httpx.Client(base_url=link.desk, trust_env=False) as desk,
+              ExitStack() as cable):
+            if args.bench_usb:
+                lines = wait_for_wearer(cable.enter_context(usb(args.bench_usb)))
+            staff, credential, session = check_in(desk, settings.admin_token,
+                                                  window=60 if args.prompt_usb or args.bench_usb else 600)
             store = app.state.voice_store
             if args.check_usb:
                 began = time.monotonic()
@@ -200,13 +262,20 @@ def run(args):
                 print(f"Verified 640044 bytes over HTTPS in {time.monotonic()-began:.2f}s including USB setup.")
                 return
             with panels(link.desk, session["id"], staff, screen, physical=physical) as pages:
-                began = time.time()
-                if physical:
+                if args.bench_usb:
+                    wired_question(lines, session, link.desk, credential)
+                    cable.close()
+                elif args.live_usb:
                     provision(link, directory, credential, session, args.live_usb)
-                else:
-                    rehearse(link, session, credential, args.protocol, audio)
-                decode_one(store, model, synthetic=not physical)
-                check_screens(pages, store, synthetic=not physical, began=began)
+                prompt = preview_prompt(args.prompt_usb, session["id"]) if args.prompt_usb else nullcontext()
+                with prompt:
+                    began = time.time()
+                    if not physical:
+                        rehearse(link, session, credential, args.protocol, audio)
+                    decode_one(store, model, synthetic=not physical)
+                    check_screens(pages, store, synthetic=not physical, began=began)
+                    if args.prompt_usb:
+                        pages[0].wait_for_timeout(10000)
 
 
 def arguments(argv=None):
@@ -216,15 +285,25 @@ def arguments(argv=None):
     mode.add_argument("--check-usb", help="test the real Wi-Fi path with a generated WAV and the microphone off")
     mode.add_argument("--synthetic-wav", type=Path, help="run on loopback with a local synthetic fixture")
     mode.add_argument("--live-usb", help="provision and arm a consenting live badge on this serial port")
+    mode.add_argument("--bench-usb", help="take one physical question over private USB, without Wi-Fi")
+    parser.add_argument("--consent-test-recording", action="store_true", help="allow one wired question")
+    parser.add_argument("--prompt-usb", help="also show Q&A on an idle badge during a synthetic rehearsal")
     parser.add_argument("--protocol", type=Path, help="trusted host build of venue_protocol for synthetic mode")
     parser.add_argument("--badge-ip", help="laptop private IPv4 address, only for live mode")
     parser.add_argument("--badge-port", type=int, default=0, help="0 selects a temporary HTTPS port")
     args = parser.parse_args(argv)
+    if args.prompt_usb is not None and (not args.synthetic_wav or not args.prompt_usb.strip()):
+        parser.error("--prompt-usb requires a port and --synthetic-wav")
+    if args.consent_test_recording != (args.bench_usb is not None):
+        parser.error("use --bench-usb and --consent-test-recording together")
     if args.check_usb is None and not args.model:
         parser.error("a local model is required for speech")
     if not 0 <= args.badge_port <= 65535:
         parser.error("invalid HTTPS port")
-    if args.live_usb is not None or args.check_usb is not None:
+    if args.bench_usb is not None:
+        if not args.bench_usb.strip() or args.protocol or args.badge_ip or args.badge_port:
+            parser.error("the USB bench needs only a port and local reader")
+    elif args.live_usb is not None or args.check_usb is not None:
         if not (args.live_usb or args.check_usb) or not args.badge_ip or args.badge_ip == LOCAL or args.protocol:
             parser.error("physical trial needs a USB port and --badge-ip, without --protocol")
         try:
@@ -241,6 +320,8 @@ def arguments(argv=None):
 if __name__ == "__main__":
     try:
         run(arguments())
+    except BenchError as error:
+        raise SystemExit(str(error)) from None
     except subprocess.CalledProcessError as error:
         # The child already printed a redacted explanation. Its command includes device IDs.
         raise SystemExit(error.returncode) from None

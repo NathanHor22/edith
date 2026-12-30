@@ -1,0 +1,38 @@
+:root {background:#f7f6f1; color:#1a2421; font:16px/1.45 "Helvetica Neue",Arial,sans-serif; font-variant-numeric:tabular-nums}
+* {box-sizing:border-box}
+body {margin:0 auto 3rem; width:min(90%,800px)}
+header,.brand,.tail {display:flex;align-items:center;gap:1rem}
+header {min-height:80px;border-bottom:2px solid;font-weight:600}
+.brand {letter-spacing:.15em;gap:.6rem;border-right:1px solid #cfcec5;padding-right:1rem}
+.brand i {width:1.12em;height:.92em;display:grid;align-items:center;border-block:.2em solid #b93a1e;transform:skewX(-14deg)}
+.brand i::after {content:"";width:76%;height:.2em;background:#b93a1e}
+h1 {margin:1em 0 0;font-size:clamp(2rem,5vw,3.2rem);line-height:1.1;letter-spacing:-.04em}
+p,small {font-size:.9rem;color:#59655f}
+.summary,.entry,.result {display:grid;gap:1rem;align-items:center;grid-template-columns:repeat(3,minmax(0,1fr))}
+.summary {margin:2rem 0;font-size:.9rem}
+.metric strong {display:block;font-size:clamp(1rem,3vw,1.65rem);letter-spacing:-.03em;padding-block:.2rem}
+input,button {font:inherit;color:inherit;border:1px solid #cfcec5;background:#fffefa;border-radius:6px;padding:.65rem;min-width:0}
+input {font-size:1rem;width:100%}
+input:focus-visible,button:focus-visible {outline:2px solid #206c4d}
+input:invalid {border-color:#b93a1e}
+.entry {padding:.4rem 0}
+.entry span small {margin-left:.5em}
+.entry.heading {border-top:1px solid #cfcec5;padding-top:1rem;font-weight:600}
+.entry.heading small {display:block;margin:0;font-weight:400}
+.result {grid-template-columns:6rem minmax(20px,1fr) minmax(8rem,auto);margin:1rem 0}
+output {text-align:right;font-weight:600}
+.bar {position:relative}
+.bar:after {content:"";position:absolute;width:2px;height:18px;top:-3px;left:80%;background:#1a2421}
+progress {display:block;accent-color:#206c4d;width:100%;height:12px}
+.result + .result progress {accent-color:#315e86}
+#plot {margin:1.5rem 0 0;border-top:1px solid #cfcec5;padding-top:.5rem}
+.tail {justify-content:space-between;margin-top:1.5rem}
+button {cursor:pointer;flex-shrink:0;background:#1a2421;color:white;font-size:.9rem}
+@media(max-width:550px) {
+  .summary,.entry,.result,.tail {gap:.45rem;font-size:.8rem}
+  .summary,.heading {align-items:start}
+  .entry span small {display:block;margin:0}
+  small {font-size:.74rem}
+  .result {grid-template-columns:4.7rem 1fr auto}
+  .tail {align-items:start;flex-direction:column}
+}

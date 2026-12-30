@@ -4,12 +4,12 @@ The badge sends recordings only after a deliberate question action. This Python 
 
 ## Try the React dashboard
 
-From the repository root with Docker Compose, run `docker compose -f voice/compose.yaml up --build`.
+From the repository root with Docker Compose, run `docker compose -f infrastructure/compose.yaml up --build`.
 Or use Node.js 22, npm, Python 3.11+ and uv directly on the venue computer.
 
 ```powershell
-npm --prefix voice/dashboard ci
-npm --prefix voice/dashboard start
+npm --prefix frontend ci
+npm --prefix frontend start
 ```
 
 Open [the rehearsal](http://127.0.0.1:8783/rehearsal). Each page gets a
@@ -33,12 +33,12 @@ practice credentials and any fixture audio are available to every visitor.
 
 ## Build and deploy
 
-The [React and TypeScript frontend](dashboard/src/) uses Node.js and esbuild
+The [React and TypeScript frontend](../frontend/src/) uses Node.js and esbuild
 at build time. FastAPI serves the compiled JavaScript and CSS alongside its
 streaming endpoints. There is no Node server, CDN, external font or model
 in the browser. Build before running the pilot, browser tests or `uv build`.
 Wheels include the built assets. During development use
-`npm --prefix voice/dashboard run watch` and reload the page after edits.
+`npm --prefix frontend run watch` and reload the page after edits.
 
 For the standalone **venue** profile, set `EDITH_VOICE_STAFF_TOKEN` and
 `EDITH_VOICE_SCREEN_TOKEN` to distinct random secrets of at least 24 characters.
@@ -47,14 +47,14 @@ directory containing `model.bin`. Keep models and credentials outside the
 checkout. Run the following from the repository root.
 
 ```powershell
-docker compose -f voice/compose.yaml --profile venue up --build venue worker
+docker compose -f infrastructure/compose.yaml --profile venue up --build venue worker
 ```
 
-The [Compose configuration](compose.yaml) runs the standalone API and a
+The [Compose configuration](../infrastructure/compose.yaml) runs the standalone API and a
 local CPU transcription worker. Both share a persistent SQLite volume on
 one host. Only the worker mounts the model, read-only. The dashboard is at
 [localhost on port 8782](http://127.0.0.1:8782/live). Stop them with
-`docker compose -f voice/compose.yaml --profile venue down` to retain the volume.
+`docker compose -f infrastructure/compose.yaml --profile venue down` to retain the volume.
 This setup excludes check-in, the badge bridge and Kube32. For a connected
 badge trial use the [pilot](../pilot/README.md#wireless-qa) with the same UI.
 For the existing RTX workflow keep the native CUDA worker and venue on
@@ -65,8 +65,8 @@ the same local database. The CPU container has no GPU configuration.
 From the repository root:
 
 ```powershell
-npm --prefix voice/dashboard ci
-npm --prefix voice/dashboard run build
+npm --prefix frontend ci
+npm --prefix frontend run build
 uv --directory voice sync --extra opus
 uv --directory voice run --extra opus pytest -qs
 ```

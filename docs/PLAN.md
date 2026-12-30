@@ -16,7 +16,7 @@ The attendee's whole experience after the event is one email with their spreadsh
 
 ## 2. What changes from spec v1.1, and why
 
-**Prototype decision.** Compare the current 1.54-inch Waveshare non-touch unit with the 2.8-inch LCDWiki ES3C28P touchscreen. Start with the Waveshare for wearability. Use the [paired trial](BOARD-TRIAL.md) and [battery calculator](battery-trial.html) to decide on measured runtime, voice quality and ease of use. Keep the installed Quipus images intact during planning.
+**Prototype decision.** Compare the current 1.54-inch Waveshare non-touch unit with the 2.8-inch LCDWiki ES3C28P touchscreen. Start with the Waveshare for wearability. Use the [paired trial](BOARD-TRIAL.md) and [battery calculator](http://127.0.0.1:8783/battery) to decide on measured runtime, voice quality and ease of use. Keep the installed Quipus images intact during planning.
 
 On 27 December 2026, COM13 reported Quipus 0.15.23 on a Waveshare ESP32-S3-LCD-1.54. It enabled ES7210 stereo capture but used MIC1 for the mono stream. This supersedes the earlier comparison with the ZHENGCHEN board. COM9 matched the Quipus V2 LCDWiki hardware record and ran Quipus 0.9.6. Both units reported 8 MB PSRAM, 16 MB flash configuration and microSD mount timeouts. Verify card write and readback on each. The charging status and active wake detector observed on COM13 cannot establish Persephone battery life.
 
