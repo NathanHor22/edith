@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Board } from "./Board";
 import { Dashboard, Header } from "./Dashboard";
 import { request, type Connection, type Role } from "./session";
 
 const identifier = "[a-zA-Z0-9_\\-]{1,90}";
 const initialId = /^#[a-zA-Z0-9_-]{1,90}$/.test(location.hash) ? location.hash.slice(1) : "";
 
+// Private workflows are isolated from the live board and the rehearsal.
+const review = new URLSearchParams(location.search).has("review");
+
 function Venue() {
-  const [view, setView] = useState<Role | "open">("stage");
+  const [view, setView] = useState<Role | "open">(review || initialId ? "stage" : "open");
   const [session, setSession] = useState<Connection>();
   const [sid, setSid] = useState(initialId);
   const [busy, setBusy] = useState(false);
@@ -42,7 +46,7 @@ function Venue() {
     setBusy(true);
     try {
       const response = await fetch("v1/events/" + eventId + "/sessions", request(token, controller.signal, {
-        room, operation: opening.current.operation, upload_grace_seconds: 45, window_seconds,
+        room, operation: opening.current.operation, upload_grace_seconds: 45, window_seconds, instant: !review,
       }));
       if (!response.ok) throw Error();
       const { id }: { id: string } = await response.json();
@@ -50,39 +54,40 @@ function Venue() {
       opening.current = null;
       pending.current = null;
       setSid(id);
-      setView("moderator");
-      setSession({ id, token, view: "moderator" });
+      if (review) setView("moderator");
+      setSession({ id, token, view: review ? "moderator" : "board" });
       setBusy(false);
     } catch {
       if (!controller.signal.aborted) leave("Could not open Q&A. Check your token, connection and active room.");
     }
   }
 
-  if (session) return <Dashboard session={session} leave={leave} />;
+  if (session) return review ? <Dashboard session={session} leave={leave} /> :
+    <Board session={session} leave={leave} />;
   return <>
     <Header status={busy ? "Connecting" : "Venue"} leave={busy ? () => leave("") : undefined} />
     <main className="entry">
       <section className="intro">
-        <div className="eyebrow">Venue console</div>
+        {review && <div className="eyebrow">Venue console</div>}
         <h1>Live Q&amp;A</h1>
-        <p>{open ? "Start a question window for the badges in your room." :
+        <p>{!review ? "Questions appear here as soon as they are transcribed." : open ? "Start a question window for the badges in your room." :
           view === "stage" ? "Show published questions and how many people asked each one." :
           view === "speaker" ? "Read incoming questions at the lectern while the team reviews them." :
           "Review recordings, edit drafts and group similar questions for the audience."}</p>
-        {location.pathname === "/voice/live" && <div className="desk-links">
+        {review && location.pathname === "/voice/live" && <div className="desk-links">
           <a href="/fleet">Badge fleet</a><a href="battery">Battery calculator</a>
         </div>}
       </section>
       <form id="login" autoComplete="off" onSubmit={enter}>
         <fieldset disabled={busy}>
-          <label>View
+          {review && <label>View
             <select id="mode" value={view} onChange={e => { setView(e.target.value as Role | "open"); setMessage(""); }}>
               <option value="stage">Projector · approved only</option>
               <option value="speaker">Speaker · private incoming questions</option>
               <option value="moderator">Moderator · resume session</option>
               <option value="open">Moderator · open Q&amp;A</option>
             </select>
-          </label>
+          </label>}
           {open ? <>
             <label>Event ID<input id="event" name="event" pattern={identifier} required /></label>
             <label>Room<input id="hall" name="hall" pattern={identifier} required /></label>
@@ -108,13 +113,7 @@ function Venue() {
   </>;
 }
 
-type PracticeRoom = { id: string; staff: string; screen: string; audio: boolean; inference: boolean };
-const roles = { stage: "Projector", speaker: "Speaker", moderator: "Moderator" } as const;
-
-// This route exists only on the standalone synthetic server. A normal venue
-// never issues credentials to the browser.
 function Rehearsal() {
-  const [room, setRoom] = useState<PracticeRoom>();
   const [session, setSession] = useState<Connection>();
   const [error, setError] = useState("");
   const pending = useRef<AbortController | null>(null);
@@ -122,9 +121,6 @@ function Rehearsal() {
     setSession(undefined);
     setError(message);
   }, []);
-  function show(data: PracticeRoom, view: Role) {
-    setSession({ id: data.id, token: view === "stage" ? data.screen : data.staff, view });
-  }
   async function load(replay: boolean) {
     pending.current?.abort();
     const controller = pending.current = new AbortController();
@@ -136,10 +132,8 @@ function Rehearsal() {
         body: JSON.stringify({ replay }), signal: controller.signal,
       });
       if (!response.ok) throw Error();
-      const data: PracticeRoom = await response.json();
-      if (controller.signal.aborted) return;
-      setRoom(data);
-      show(data, replay ? "moderator" : "stage");
+      const room: { id: string; screen: string } = await response.json();
+      if (!controller.signal.aborted) setSession({ id: room.id, token: room.screen, view: "stage" });
     } catch {
       if (!controller.signal.aborted) leave("Could not load the rehearsal.");
     }
@@ -148,17 +142,10 @@ function Rehearsal() {
     void load(false);
     return () => pending.current?.abort();
   }, []);
-  if (!session || !room) return <><Header status="Rehearsal" />
+  if (!session) return <><Header status="Rehearsal" />
     {error ? <p role="alert">{error} <button onClick={() => load(false)}>Try again</button></p> :
-      <p className="empty">Preparing seven sample questions…</p>}</>;
-  return <Dashboard key={session.id + session.view} session={session} leave={leave} audio={room.audio}
-    controls={<nav aria-label="Rehearsal">
-      <div className="demo-label"><strong>Rehearsal</strong>
-        <span>7 simulated badges · {room.inference ? "Local Whisper" : "Sample transcripts"}</span></div>
-      <div className="roles">{(Object.keys(roles) as Role[]).map(view =>
-        <button key={view} aria-pressed={session.view === view} onClick={() => show(room, view)}>{roles[view]}</button>)}</div>
-      <button className="replay" onClick={() => load(true)}>Replay</button>
-    </nav>} />;
+      <p className="empty">Connecting…</p>}</>;
+  return <Board session={session} leave={leave} replay={() => load(true)} />;
 }
 
 export function Live() {

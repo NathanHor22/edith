@@ -31,6 +31,9 @@ ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,90}\Z")
 class SessionRequest(BaseModel):
     room: Identifier
     operation: Identifier
+    # The live dashboard opts in at room creation. Older private clients
+    # keep their existing policy, including when they retry an operation.
+    instant: bool = Field(default=False, strict=True)
     window_seconds: int = Field(default=60, ge=60, le=3600, strict=True)
     upload_grace_seconds: int = Field(default=20, ge=20, le=120, strict=True)
 
@@ -141,7 +144,7 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             existing = db.execute("SELECT * FROM sessions WHERE event=? AND operation=?",
                                   (event, body.operation)).fetchone()
             if existing:
-                if (existing["room"] != body.room or
+                if (existing["room"] != body.room or bool(existing["instant"]) != body.instant or
                         existing["deadline"] != existing["opens"] + body.window_seconds or
                         existing["finish"] - existing["deadline"] != body.upload_grace_seconds):
                     raise HTTPException(409, "operation reused")
@@ -152,8 +155,10 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
                 raise HTTPException(409, "session still active")
             sid = secrets.token_urlsafe(18)
             deadline = now + body.window_seconds
-            db.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?)",
-                       (sid, event, body.room, now, deadline, deadline + body.upload_grace_seconds, body.operation))
+            db.execute("""INSERT INTO sessions (id,event,room,opens,deadline,finish,operation,instant)
+                          VALUES (?,?,?,?,?,?,?,?)""",
+                       (sid, event, body.room, now, deadline, deadline + body.upload_grace_seconds,
+                        body.operation, body.instant))
             return dict(get_session(db, sid))
 
     @app.get("/v1/sessions/{sid}/recovery/{question}")
@@ -388,14 +393,15 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
     @app.get("/v1/sessions/{sid}/dashboard")
     def dashboard(sid: Identifier, authorization: str = Header("")):
         with store.transaction() as db:
-            authenticate_staff(authorization, get_session(db, sid)['event'])
+            session = get_session(db, sid)
+            authenticate_staff(authorization, session["event"])
             rows = db.execute("""SELECT group_id,approved_text,device,id FROM questions
                                  WHERE session=? AND state='approved'
                                  ORDER BY received,device,id""", (sid,))
-            return {"groups": approved_groups(rows)}
+            return {"groups": approved_groups(rows, instant=session["instant"])}
 
     @app.get("/v1/sessions/{sid}/live")
-    def live(sid: Identifier, view: Literal["stage", "moderator", "speaker"] = "stage",
+    def live(sid: Identifier, view: Literal["stage", "board", "moderator", "speaker"] = "stage",
              authorization: str = Header("")):
         def authorize(event):
             if view != "stage" or screen_token is None:

@@ -13,7 +13,7 @@
 * {box-sizing: border-box}
 [hidden] {display: none !important}
 body {margin: 0 auto; width: min(90%, 1580px); padding-bottom: 7vh}
-header, .brand, #status, #tools, .actions, h2, nav, .roles {
+header, .brand, #status, #tools, .actions, h2 {
   display: flex; align-items: center; gap: 1rem;
 }
 header {min-height: 80px; border-bottom: 2px solid; font-weight: 600}
@@ -38,7 +38,7 @@ button:hover:not(:disabled), a:hover {text-decoration: underline; text-underline
 a {color: var(--ink); text-underline-offset: .22em}
 .entry {display:grid; grid-template-columns: 1fr minmax(360px, 440px); gap: 5vw; margin: clamp(40px, 11vh, 130px) auto; max-width: 1080px}
 .intro {padding-top: 2rem}
-.eyebrow, .demo-label strong {color: var(--accent)}
+.eyebrow {color: var(--accent)}
 h1 {font-size: clamp(52px, 7.6vw, 118px); line-height: 1.04; letter-spacing: -.073em; margin: .2em 0}
 .intro p {font-size: clamp(18px, 1.7vw, 24px); max-width: 30ch; color: var(--muted); letter-spacing: -.02em}
 #login {padding: clamp(18px, 3vw, 32px); background: var(--card); border: 1px solid var(--line); border-radius: 15px; min-width: 0}
@@ -46,15 +46,9 @@ fieldset {margin: 0; min-width: 0; padding: 0; border: none; display: grid; gap:
 label {display: grid; gap: .4rem; font-weight: 600; font-size: .94rem; min-width: 0}
 #enter {width: 100%; background: var(--accent); padding: .94rem; font-size: 1rem}
 #error {color: var(--accent)}
-nav {padding: 1.2rem 0; border-bottom: 1px solid var(--line); flex-wrap: wrap}
-.demo-label {margin-right: auto; display: grid; gap: .15rem}
-.demo-label span {color: var(--muted); font-size: .9rem}
-.roles {gap: 3px; padding: 4px; border-radius: 10px; background: #e8eae3}
-.roles button {padding: .5rem 1rem; color: var(--muted); background: none}
-.roles [aria-pressed=true] {color: var(--ink); background: var(--card); box-shadow: 0 1px 3px #1a24211a}
 .replay {background: var(--accent)}
 .meters {display: flex; justify-content: space-between; align-items: baseline; gap: 1.4rem; padding: clamp(20px, 4vh, 44px) 0; border-bottom: 2px solid}
-.meters span, #status, h2, .eyebrow, .demo-label strong {
+.meters span, #status, h2, .eyebrow {
   font-size: clamp(12px, 1.02vw, 19px); font-weight: 650; letter-spacing: .09em; text-transform: uppercase;
 }
 .meters strong {display: block; font-size: clamp(50px, min(9.5vw, 15vh), 195px); line-height: 1; letter-spacing: -.063em; margin: .09em 0 0 -.04em}
@@ -88,17 +82,12 @@ h2 {margin: 0; padding: 1.7rem 0 1rem; justify-content: space-between; border-bo
   .entry {display: block; max-width: 480px; margin-top: 2rem}
   .intro {padding: 0}
   .private #columns {display: block}
-  nav {gap: 10px}
-  .demo-label {flex: 1}
-  .roles {order: 3; width: 100%}
-  .roles button {flex: 1}
 }
 @media(max-width: 560px) {
   :root {font-size: 15px}
   header {min-height: 64px; gap: .75rem}
   #room {padding-left: .75rem; font-size: 13px}
   #status {font-size: 11px}
-  .roles button {padding: .5rem .25rem; font-size: 13px}
   .meters {gap: .5rem}
   .meters span {font-size: 11px; letter-spacing: .04em}
   .private .meters span {font-size: 10px; letter-spacing: 0; display: block}
@@ -111,3 +100,29 @@ h2 {margin: 0; padding: 1.7rem 0 1rem; justify-content: space-between; border-bo
 
 .desk-links {display:flex; flex-wrap:wrap; gap:1rem; margin-top:1.25rem; font-size:.94rem}
 .desk-links a {color:var(--accent); font-weight:600}
+
+/* Live room. Only the questions and a small connection indicator stay on screen. */
+.board header {gap:clamp(.7rem,2vw,2.25rem)}
+.board h1 {font-size:clamp(1.15rem,1.9vw,2.2rem); letter-spacing:-.04em; border-left:1px solid var(--line); padding-left:clamp(.7rem,2vw,2.25rem)}
+.board #status {text-transform:none; font-size:clamp(.92rem,1.1vw,1.4rem); letter-spacing:0; color:var(--muted); font-weight:500}
+.board #groups {list-style:none; margin:0; padding:0}
+.board .question {align-items:center; padding:.92em 0; text-wrap:pretty; font-size:clamp(1.6rem,3.1vw,4.2rem)}
+.board .question span {min-width:0; max-width:42ch; text-wrap:balance}
+.board .question:first-child {font-size:clamp(2.15rem,4.7vw,6.7rem); letter-spacing:-.045em; line-height:1.1; font-weight:600}
+.board .question:first-child span {max-width:29ch}
+.board .question b {font-size:clamp(1.05rem,1.75vw,2.2rem); font-weight:600; letter-spacing:-.025em; background:#f6e7df; padding:.28em .6em; border-radius:2em}
+.waiting {display:grid; justify-items:center; align-content:center; text-align:center; min-height:66vh}
+.waiting p {font-size:clamp(2rem,5vw,6rem); margin:.35em 0 .14em; line-height:1.1; font-weight:600; letter-spacing:-.05em}
+.waiting span {color:var(--muted); font-size:clamp(1.1rem,2vw,2rem)}
+.voice-mark {display:flex; align-items:center; gap:.36em; font-size:clamp(16px,2vw,32px); color:var(--accent)}
+.voice-mark i {width:.28em; height:.74em; border-radius:1rem; background:currentColor}
+.voice-mark i:nth-child(even) {height:1.6em}
+.voice-mark i:nth-child(3) {height:2.55em}
+@media(max-width:570px) {
+  .board header {gap:.5rem}
+  .board .brand {font-size:0}
+  .board .brand i {font-size:18px}
+  .board h1 {border:0; padding:0}
+  .board #status {font-size:.78rem; gap:.33rem}
+  .board button {font-size:.84rem; padding:.58rem .64rem}
+}

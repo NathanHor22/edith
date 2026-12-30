@@ -203,7 +203,7 @@ async def screens(url, sid, staff, screen, *, measure_all=False, private=False):
             roles = ["moderator", "stage", "speaker"] if private else ["moderator", "stage"]
             for role in roles:
                 page = await browser.new_page(service_workers="block", permissions=[])
-                await page.goto(url + "/live#" + sid)
+                await page.goto(url + "/live?review#" + sid)
                 await page.select_option("#mode", role)
                 await page.fill("#key", screen if role == "stage" else staff)
                 await page.click("#enter")

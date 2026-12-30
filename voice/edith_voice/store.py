@@ -41,7 +41,7 @@ class VoiceStore:
                 CREATE TABLE IF NOT EXISTS sessions (
                     id TEXT PRIMARY KEY, event TEXT NOT NULL, room TEXT NOT NULL,
                     opens REAL NOT NULL, deadline REAL NOT NULL, finish REAL NOT NULL,
-                    operation TEXT NOT NULL, UNIQUE(event, operation)
+                    operation TEXT NOT NULL, instant INTEGER NOT NULL DEFAULT 0, UNIQUE(event, operation)
                 );
                 CREATE TABLE IF NOT EXISTS leases (
                     token TEXT PRIMARY KEY, session TEXT NOT NULL, device TEXT NOT NULL,
@@ -63,6 +63,9 @@ class VoiceStore:
                 );
             """)
         with self.transaction(write=True) as db:
+            if "instant" not in {row["name"] for row in db.execute("PRAGMA table_info(sessions)")}:
+                # Previously private drafts must stay private across an upgrade.
+                db.execute("ALTER TABLE sessions ADD COLUMN instant INTEGER NOT NULL DEFAULT 0")
             columns = {row["name"] for row in db.execute("PRAGMA table_info(questions)")}
             if "alternative" not in columns:
                 db.execute("ALTER TABLE questions ADD COLUMN alternative TEXT")

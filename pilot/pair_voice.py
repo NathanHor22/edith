@@ -112,7 +112,7 @@ def rehearse(wires, model):
                 response = client.post("/voice/v1/events/pair/sessions", headers=trial.bearer(staff),
                                        json={"operation": "test", "room": "pair", "window_seconds": 420})
                 session = response.raise_for_status().json()
-            with trial.panels(url, session["id"], staff, screen, physical=False) as pages:
+            with trial.panels(url, session["id"], staff, screen, physical=False, diagnostics=True) as pages:
                 pages[0].evaluate(OBSERVE, ".question span, #queue textarea")
                 print("Ready. Tap minus on the first port within five minutes.", flush=True)
                 bridges[0].wait_for_minus()

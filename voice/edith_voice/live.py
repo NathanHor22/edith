@@ -1,4 +1,4 @@
-"""Private, session-scoped live Q&A feeds. Only approved wording reaches a screen."""
+"""Session-scoped Q&A feeds. Screens get final wording and counts only."""
 import asyncio
 import json
 import time
@@ -13,11 +13,22 @@ REFRESH_SECONDS = 0.08
 KEEPALIVE_SECONDS = 4
 
 
-def approved_groups(rows):
+def approved_groups(rows, *, instant=False):
+    if instant:
+        # Keep the first spelling when a repeat moves back to the top.
+        groups = {}
+        for row in rows:
+            key = row["group_id"]
+            item = groups.pop(key, None)
+            if item is None:
+                item = {"text": row["approved_text"], "count": 0}
+            item["count"] += 1
+            groups[key] = item
+        return list(reversed(groups.values()))
     return [{"text": text, "count": count} for text, count in group_representatives(rows).values()]
 
 
-def snapshot(db, sid, moderate, *, speaker=False, now=None):
+def snapshot(db, sid, moderate, *, speaker=False, instant=False, now=None):
     # One statement sees a consistent commit even during cross-process GPU writes.
     # Never read BLOBs. Identifiers are used internally to find canonical group wording.
     columns = ""
@@ -46,6 +57,10 @@ def snapshot(db, sid, moderate, *, speaker=False, now=None):
             if len(feed) == 500:
                 break
         return {"received": len(rows), "published": counts["approved"], "feed": feed}
+    if instant and not moderate:
+        groups = approved_groups((row for row in rows if row["state"] == "approved"), instant=True)
+        return {"published": counts["approved"], "groups": groups,
+                "transcribing": counts["queued"] + counts["working"]}
     groups = approved_groups(row for row in rows if row["state"] == "approved")
     # Frequent questions first, latest submission first on ties.
     groups.reverse()
@@ -69,12 +84,12 @@ def stream(store, sid, moderate, authorize, *, speaker=False):
     # Authorize before sending HTTP 200, then check for revocation on every read.
     def read():
         with store.transaction() as db:
-            session = db.execute("SELECT event,room,deadline,finish FROM sessions WHERE id=?", (sid,)).fetchone()
+            session = db.execute("SELECT event,room,deadline,finish,instant FROM sessions WHERE id=?", (sid,)).fetchone()
             if session is None:
                 raise HTTPException(404, "unknown session")
             authorize(session["event"])
             return {"room": session["room"], "deadline": session["deadline"], "finish": session["finish"],
-                    **snapshot(db, sid, moderate, speaker=speaker, now=store.clock())}
+                    **snapshot(db, sid, moderate, speaker=speaker, instant=session["instant"], now=store.clock())}
 
     first = read()
 

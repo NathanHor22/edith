@@ -257,12 +257,13 @@ uv --project pilot run --locked --extra trial python -m edith_voice.worker --mod
 
 3. Check **Q&A ready** on the [venue monitor](#venue-monitor). In
    [Live Q&A](http://127.0.0.1:8781/voice/live), open the same event and
-   room as moderator. First let the prompt expire without pressing a key.
+   room with **Open Q&A**. First let the prompt expire without pressing a key.
    Confirm zero submissions. For a consented voice test, open a new window.
    Lift the badge, tap **+** at **Open**, speak when **Recording** appears
    and tap **+** again to finish. The limit is 20 seconds. **−** cancels
-   before transfer. **Saved** confirms the server receipt. Check the
-   private moderation queue before approving anything for display.
+   before transfer. **Saved** confirms the server receipt. The completed
+   transcript appears on the board automatically. Only ask questions
+   intended for the whole audience.
 4. Leave the bridge running through the upload grace period (45 seconds
    in the browser). Stop it with Ctrl+C, clear the wireless profiles
    using the procedure below and complete verified return. The ordinary
@@ -750,15 +751,12 @@ uv --project pilot run --locked --extra trial python -m pilot.trial @reader --pr
 The command above uses loopback only and leaves serial ports closed.
 Use a trusted local build of the native library. The test posts a permit
 request and sends PCM over HTTPS, drops the acknowledgement and gets the
-original receipt on retry. It checks for a single decode, matching speaker
-and moderator drafts, a blank projector before approval and exactly one
-approved question afterwards. Only synthetic mode clicks Publish automatically.
-The trial reports timings without printing the transcript. With two readers,
-the synthetic check also requires usable text from both. In a physical trial
-a missing reader triggers a warning and the remaining draft stays available
-for manual review. A reported disagreement means the operator should listen.
+original receipt on retry. One local decode must produce exactly one
+question on the board without any review action. The trial checks the
+wording in memory and reports timing without printing it. With two
+readers the synthetic check also requires usable text from both.
 
-With an RTX 3060, synthetic fixtures 1 and 9 from the
+In the earlier three-view benchmark on an RTX 3060, synthetic fixtures 1 and 9 from the
 [mixed set](../voice/bench/rojak-references.txt) took 1.91 and 1.79 seconds
 from submission to matching projector text. Fixture 10 failed the paired
 check because the primary returned no usable text. These are single-question
@@ -770,7 +768,7 @@ exclude speech capture, model loading, Wi-Fi and human moderation. Check
 
 ## One-badge USB rehearsal
 
-This runs the local pilot and three React views in a disposable session.
+This runs the local pilot and one React board in a disposable session.
 Build [the frontend](../frontend/README.md) first. Use one idle compact
 test badge, keep both keys released, and close other serial monitors.
 Use a local model directory and substitute the actual USB port.
@@ -784,7 +782,7 @@ uv --project pilot run --locked --extra trial python -m pilot.trial --model LOCA
 ```
 
 Leave the buttons alone. The test waits for the board to confirm Q&A open,
-checks that the private drafts match, publishes the synthetic question once
+checks that the synthetic question automatically appears exactly once
 and returns the badge to idle. It never requests a recording from the badge.
 The USB state check cannot verify LCD pixels or room acoustics. Omit
 `--prompt-usb` to run the same synthetic test without contacting a board.
@@ -796,12 +794,13 @@ uv --project pilot run --locked --extra trial python -m pilot.trial --model LOCA
 ```
 
 Once the reader is ready, tap **−** once within five minutes. This starts
-the session and opens the three local views. Wait for Q&A Open on the badge,
+the session and opens one dashboard. Wait for Q&A Open on the badge,
 then tap **+** promptly.
 Speak after **Recording** appears. Tap **+** again to finish, or **−** to
 cancel during recording. Allow time for the transfer inside the 60-second
-badge window. The USB bridge verifies the recording and receipt. Review the
-draft in the moderator window and choose Publish or Dismiss. The temporary
+badge window. The USB bridge verifies the recording and receipt. As soon
+as transcription finishes the question appears on the screen. The board
+stays open for up to 60 seconds. The temporary
 voice store runs in memory. The test uses neither conference Wi-Fi nor hosted
 transcription. Use the wireless trial below to measure the radio path.
 
@@ -842,15 +841,13 @@ uv --project pilot run --locked --extra trial python -m pilot.trial @reader --ba
 This command explicitly provisions and arms one badge over USB. It starts
 the local models and dashboard before arming. The HTTPS listener accepts only
 the permit and audio upload routes under `/voice`. The separate operator
-listener stays on loopback. The speaker and moderator use staff access.
-Only the stage window uses the projector credential. Keep staff windows
-off audience screens.
+listener stays on loopback. The trial signs the single dashboard in with a
+read-only screen credential.
 
 Press **+** to begin. A second **+**, the silence detector or 20 seconds
 finishes and sends a usable question. **−** cancels during capture.
-After a receipt, check the private wording, edit if necessary and publish
-or dismiss. The windows close 30 seconds after publication. The disposable
-trial stores speech, transcripts and review decisions in memory only. A crash
+The completed transcript appears immediately and the trial closes 60 seconds
+later. The disposable trial keeps speech and transcripts in memory. A crash
 loses them even after a receipt. Use the persistent launcher for venue data.
 On normal exit the test roster database and TLS files are removed. Badge credentials
 expire in RAM. If the trial is interrupted, wait for expiry or clear the

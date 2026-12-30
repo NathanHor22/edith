@@ -13,10 +13,10 @@ npm --prefix frontend start
 
 | View | Local address | Purpose |
 | --- | --- | --- |
-| [Rehearsal](src/dashboard/live.tsx) | [Open rehearsal](http://127.0.0.1:8783/rehearsal) | Try seven simulated attendees without a live event. |
+| [Rehearsal](src/dashboard/live.tsx) | [Open rehearsal](http://127.0.0.1:8783/rehearsal) | Replay seven questions on one board. |
 | [Battery](src/analytics/Battery.tsx) | [Open calculator](http://127.0.0.1:8783/battery) | Estimate use from measured currents. The 1,000 mAh capacity is editable. |
 | [Fleet](src/fleet/Fleet.tsx) | [Open monitor](http://127.0.0.1:8781/fleet) | Requires the pilot and an event operator token. |
-| [Live Q&A](src/dashboard/Dashboard.tsx) | [Open Q&A](http://127.0.0.1:8781/voice/live) | Requires the pilot and a screen or staff credential. |
+| [Live Q&A](src/dashboard/Board.tsx) | [Open Q&A](http://127.0.0.1:8781/voice/live) | Open the room once. Each finished transcript appears automatically. |
 
 The [pilot](../pilot/README.md) also serves the calculator at
 `/voice/battery`. The rehearsal process has no access to the operational

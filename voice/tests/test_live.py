@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import sqlite3
 import sys
 import time
 import wave
@@ -99,6 +100,91 @@ def enqueue(store, sid, count=1):
             db.execute("""INSERT INTO questions(session,device,id,digest,audio,received,shard)
                           VALUES (?,?,'q1','private-digest',?,?,0)""",
                        (sid, f"private-badge-{i}", b"private-audio", i))
+
+
+def test_upgrading_a_private_session_does_not_show_existing_or_pending_speech(tmp_path):
+    path = tmp_path / "old.db"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            CREATE TABLE sessions(id TEXT PRIMARY KEY, event TEXT, room TEXT, opens REAL, deadline REAL,
+                                  finish REAL, operation TEXT, UNIQUE(event, operation));
+            INSERT INTO sessions VALUES ('old','demo','hall',1,61,81,'open');
+        """)
+    with closing(VoiceStore(path)) as worker:
+        enqueue(worker, "old", 2)
+        with worker.transaction(write=True) as db:
+            db.execute("UPDATE questions SET state='review', transcript='Private' WHERE received=0")
+        assert work_one(worker, lambda _: "Pending before upgrade")
+        with worker.transaction() as db:
+            assert db.execute("SELECT instant FROM sessions WHERE id='old'").fetchone()[0] == 0
+            assert snapshot(db, "old", False)["groups"] == []
+            assert snapshot(db, "old", True)["pending"] == 2
+
+
+def test_instant_session_shows_only_final_text_and_merges_repeats(venue):
+    client, worker = venue
+    endpoint = "/v1/events/demo/sessions"
+    request = {"room": "stage", "operation": "event", "instant": True}
+    sid = client.post(endpoint, headers=STAFF, json=request).raise_for_status().json()["id"]
+    assert client.post(endpoint, headers=STAFF, json=request).json()["id"] == sid
+    assert client.post(endpoint, headers=STAFF, json={**request, "instant": False}).status_code == 409
+    enqueue(worker, sid, 5)
+    first = "Does it work without Wi-Fi?"
+    second = "Does it work with Wi-Fi?"
+    for question in (first, second, first.upper(), " ", "How much is it?"):
+        assert work_one(worker, lambda _: question, max_attempts=1)
+    path = f"/v1/sessions/{sid}/live"
+    for view, headers in (("stage", VIEW), ("board", STAFF)):
+        with client.stream("GET", path + "?view=" + view, headers=headers) as response:
+            frame = json.loads(next(response.iter_lines()))
+        assert frame["groups"] == [{"text": "How much is it?", "count": 1},
+                                   {"text": first, "count": 2}, {"text": second, "count": 1}]
+        assert frame["transcribing"] == 0 and frame["published"] == 4
+        assert "private" not in str(frame) and "queue" not in frame
+    assert client.get(path + "?view=board", headers=VIEW).status_code == 401
+    with worker.transaction() as db:
+        assert db.execute("SELECT count(*) FROM reviews").fetchone()[0] == 0
+
+
+@pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1", reason="requires a local browser")
+def test_default_live_dashboard_updates_without_review_or_other_windows(venue):
+    from playwright.sync_api import sync_playwright, expect
+
+    client, worker = venue
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(
+            channel="msedge" if sys.platform == "win32" else None,
+            args=["--disable-background-networking"],
+            env={k: v for k, v in os.environ.items() if not k.startswith(("AGORA_", "EDITH_", "OPENAI_"))})
+        page = browser.new_page(viewport={"width": 360, "height": 740})
+        requests = []
+        page.on("request", lambda req: requests.append(req.url))
+        page.goto(str(client.base_url.join("/live")))
+        expect(page.locator("#mode")).to_have_count(0)
+        page.fill("#event", "demo")
+        page.fill("#hall", "Studio")
+        page.fill("#key", ADMIN)
+        with page.expect_response(lambda r: r.url.endswith("/sessions")) as opened:
+            page.click("#enter")
+        sid = opened.value.json()["id"]
+        expect(page.locator("#display")).to_be_visible()
+        count = 500 if os.getenv("EDITH_VOICE_FULL_BURST") == "1" else 5
+        enqueue(worker, sid, count)
+        expect(page.locator("#status")).to_contain_text("Transcribing")
+        assert work_one(worker, lambda _: "When does the event start?")
+        expect(page.locator(".question span")).to_have_text("When does the event start?")
+        for i in range(1, count):
+            assert work_one(worker, lambda _: "Where is room " + str(i % 4) + "?")
+        expect(page.locator("#status")).to_have_text("Live")
+        expect(page.locator(".question")).to_have_count(5)
+        expect(page.locator(".question span").first).to_have_text("Where is room " + str((count - 1) % 4) + "?")
+        assert page.locator(".question").evaluate_all(
+            "rows => rows.reduce((n,r) => n + Number(r.querySelector('b')?.textContent.slice(1) ?? 1), 0)") == count
+        assert not page.locator("button, textarea, #queue, #tools, #mode").count()
+        assert not any(url.endswith(("/review", "/audio")) for url in requests)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert len(browser.contexts) == len(page.context.pages) == 1
+        browser.close()
 
 
 def test_group_suggestion_is_private_and_join_preserves_wording_and_receipts(venue):
@@ -429,7 +515,7 @@ def test_browser_publication_and_reconnect(venue, tmp_path):
         for page in [staff, stage]:
             page.on("pageerror", lambda error: errors.append(error))
             page.set_default_timeout(6000)
-        staff.goto(str(client.base_url.join("/live")))
+        staff.goto(str(client.base_url.join("/live?review")))
         staff.select_option("#mode", "open")
         staff.select_option("#duration", "360")
         staff.fill("#event", "demo")
@@ -470,7 +556,7 @@ def test_browser_publication_and_reconnect(venue, tmp_path):
         assert work_one(worker, lambda _: "Another private draft")
         expect(staff.locator("#pending")).to_have_text("2")
         speaker = browser.new_page(viewport={"width": 360, "height": 740})
-        speaker.goto(str(client.base_url.join("/live")) + "#" + sid)
+        speaker.goto(str(client.base_url.join("/live?review")) + "#" + sid)
         speaker.select_option("#mode", "speaker")
         speaker.fill("#key", ADMIN)
         speaker.click("#enter")
@@ -536,7 +622,7 @@ def test_browser_merges_only_after_review_during_projector_disconnect(venue):
           window.fetch = (url, options) => request(url, url.includes('/live?') && !line.signal.aborted
             ? {...options, signal: AbortSignal.any([options.signal, line.signal])} : options);
         }""")
-        page_url = str(client.base_url.join("/live")) + "#" + sid
+        page_url = str(client.base_url.join("/live?review")) + "#" + sid
         for page, view, token in [(moderator, "moderator", ADMIN), (projector, "stage", SCREEN),
                                   (speaker, "speaker", ADMIN)]:
             page.set_default_timeout(6000)

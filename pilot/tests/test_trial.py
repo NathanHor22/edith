@@ -88,14 +88,17 @@ def test_wired_trial_checks_the_receipt_and_disarms_on_cancel(monkeypatch):
         bridge = Mock()
         bridge.key_status.side_effect = [(0, 0, 0, 0, state) for state in (0, 1, 0)]
         bridge.arm.return_value = 15
+        received = Mock()
         monkeypatch.setattr(trial, "BenchBridge", Mock(return_value=bridge))
         if cancel:
             bridge.wait_for_clip.side_effect = BenchError("cancelled")
             with pytest.raises(BenchError, match="cancelled"):
-                trial.wired_question(lines, session, "http://127.0.0.1:8781", credential)
+                trial.wired_question(lines, session, "http://127.0.0.1:8781", credential, received)
             bridge.submit.assert_not_called()
+            received.assert_not_called()
         else:
-            trial.wired_question(lines, session, "http://127.0.0.1:8781", credential)
+            trial.wired_question(lines, session, "http://127.0.0.1:8781", credential, received)
+            received.assert_called_once_with()
             bridge.submit.assert_called_once_with("mine", armed_at=15, venue_open=10, venue_deadline=70)
         bridge.disarm.assert_called_once_with("mine")
 

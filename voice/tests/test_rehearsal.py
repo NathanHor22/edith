@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from edith_voice import VoiceStore, create_app, rehearsal
+from edith_voice.live import snapshot
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +29,19 @@ def test_live_server_has_no_rehearsal_or_practice_tokens():
         assert client.post("/practice", json={"replay": False}).status_code == 404
 
 
-def test_demo_shares_real_grouping_and_review_and_is_disposable(monkeypatch, tmp_path):
+@pytest.fixture
+def readings(monkeypatch):
+    store = VoiceStore(":memory:")
+    monkeypatch.setattr(rehearsal, "VoiceStore", lambda path: store)
+
+    def current(room):
+        with store.transaction() as db:
+            return snapshot(db, room["id"], False, instant=True)
+
+    return current
+
+
+def test_demo_groups_all_seven_and_gives_out_only_screen_access(monkeypatch, tmp_path, readings):
     real = tmp_path / "private.sqlite"
     monkeypatch.setenv("EDITH_VOICE_DB", str(real))
     monkeypatch.setenv("EDITH_VOICE_STAFF_TOKEN", "venue" * 8)
@@ -38,24 +51,24 @@ def test_demo_shares_real_grouping_and_review_and_is_disposable(monkeypatch, tmp
         assert response.headers["cache-control"] == "no-store"
         room = response.json()
         path = "/v1/sessions/" + room["id"]
-        assert not room["audio"] and not room["inference"]
+        assert set(room) == {"screen", "id", "inference"}
+        assert not room["inference"]
         assert client.get(path + "/dashboard", headers=auth("venue" * 8)).status_code == 401
         assert client.get(path + "/dashboard", headers=auth(room["screen"])).status_code == 401
-        staff = auth(room["staff"])
-        groups = client.get(path + "/dashboard", headers=staff).json()["groups"]
-        assert [(g["text"], g["count"]) for g in groups] == [(rehearsal.BATTERY, 3), (rehearsal.WIFI, 2)]
-        assert client.get(path + "/questions/badge-3/q3/suggestion", headers=staff).json()["suggestion"] is None
-        result = client.post(path + "/questions/q6/review", headers=staff,
-                             json={"operation": "one", "device": "badge-6", "decision": "approve"})
-        assert result.is_success
-        assert len(client.get(path + "/dashboard", headers=staff).json()["groups"]) == 3
+        assert client.get(path + "/questions/badge-1/q1/audio", headers=auth(room["screen"])).status_code == 401
+        assert readings(room)["groups"] == [
+            {"text": rehearsal.BATTERY, "count": 4},
+            {"text": "Where are the recordings stored?", "count": 1},
+            {"text": rehearsal.WIFI, "count": 2},
+        ]
         new = client.post("/practice", json={"replay": True}).json()
         assert new["id"] != room["id"]
-        assert client.get("/v1/sessions/" + new["id"] + "/dashboard", headers=staff).json() == {"groups": []}
+        assert readings(new)["groups"] == []
+        assert readings(room)["published"] == 7
     assert not real.exists()
 
 
-def test_local_replay_uses_seven_clips_and_keeps_results_private(tmp_path, monkeypatch):
+def test_local_replay_shows_each_result_without_approval(tmp_path, monkeypatch, readings):
     import edith_voice.worker as worker
 
     audio = io.BytesIO()
@@ -75,17 +88,11 @@ def test_local_replay_uses_seven_clips_and_keeps_results_private(tmp_path, monke
     monkeypatch.setenv("EDITH_REHEARSAL_MODEL", "fake-local-model")
     with TestClient(rehearsal.app()) as client:
         room = client.post("/practice", json={"replay": True}).json()
-        assert room["inference"] and room["audio"]
-        staff = auth(room["staff"])
-        path = "/v1/sessions/" + room["id"]
+        assert room["inference"]
         until = time.monotonic() + 3
-        while True:
-            queue = client.get("/v1/events/sample/moderation", headers=staff).json()
-            if all(q["state"] == "review" for q in queue):
-                break
+        while readings(room)["transcribing"]:
             assert time.monotonic() < until
             time.sleep(.02)
         assert calls == [audio.getvalue()] * 7
-        assert [q["transcript"] for q in queue] == [f"Draft {i}" for i in range(1, 8)]
-        assert client.get(path + "/dashboard", headers=staff).json() == {"groups": []}
-        assert client.get(path + "/questions/badge-1/q1/audio", headers=staff).content == audio.getvalue()
+        assert readings(room)["groups"] == [
+            {"text": f"Draft {i}", "count": 1} for i in range(7, 0, -1)]

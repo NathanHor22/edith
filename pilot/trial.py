@@ -31,7 +31,7 @@ def bearer(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def check_in(desk, admin, *, device="test-unit", window=600):
+def check_in(desk, admin, *, device="test-unit", window=600, instant=False):
     """Use the real event, assignment and voice APIs with a disposable test identity."""
     def post(path, token, body=None):
         result = desk.post(path, headers=bearer(token), json=body)
@@ -50,7 +50,7 @@ def check_in(desk, admin, *, device="test-unit", window=600):
     })["package"]["assignment_id"]
     credential = post(f"{event}/assignments/{assignment}/voice", staff)
     session = post(f"/voice/v1/events/{EVENT}/sessions", staff, {
-        "room": "Studio", "operation": "opening", "window_seconds": window,
+        "room": "Studio", "operation": "opening", "window_seconds": window, "instant": instant,
     })
     return staff, credential, session
 
@@ -81,8 +81,8 @@ def verify_pattern(store, session, credential):
 
 
 @contextmanager
-def panels(url, sid, staff, screen, *, physical):
-    from playwright.sync_api import sync_playwright
+def panels(url, sid, staff, screen, *, physical, diagnostics=False):
+    from playwright.sync_api import Error, sync_playwright
 
     if not url.startswith("http://127.0.0.1:"):
         raise ValueError("staff sign-in requires the local desk")
@@ -94,15 +94,21 @@ def panels(url, sid, staff, screen, *, physical):
         )
         try:
             pages = []
-            for role in ("stage", "speaker", "moderator"):
+            roles = ("stage", "speaker", "moderator") if diagnostics else ("stage",)
+            path = "live?review" if diagnostics else "live"
+            for role in roles:
                 page = browser.new_page(service_workers="block", permissions=[])
-                page.goto(f"{url}/voice/live#{sid}")
-                page.select_option("#mode", role)
+                page.goto(f"{url}/voice/{path}#{sid}")
+                if diagnostics:
+                    page.select_option("#mode", role)
                 page.fill("#key", screen if role == "stage" else staff)
                 page.click("#enter")
                 page.wait_for_selector('#status[data-state="live"]', timeout=10000)
                 pages.append(page)
             yield pages
+        except Error:
+            # Browser call logs can contain the contents of matched elements.
+            raise RuntimeError("Dashboard closed or unavailable during the test.") from None
         finally:
             browser.close()
 
@@ -142,42 +148,32 @@ def rehearse(link, session, credential, library, audio):
             raise RuntimeError("lost receipt did not recover on the second permit request")
 
 
-def check_screens(pages, store, *, synthetic, began):
-    stage, speaker, moderator = pages
-    editor = moderator.locator("#queue textarea").first
-    editor.wait_for(timeout=10000)
+def check_board(page, store, *, synthetic, began):
+    displayed = page.locator(".question span")
+    displayed.first.wait_for(timeout=10000)
     ready = time.time()
-    speaker.locator(".question span").first.wait_for(timeout=5000)
-    text = editor.input_value()
-    if not text.strip() or speaker.locator(".question span").all_text_contents() != [text]:
-        raise RuntimeError("private views disagree")
-    if stage.locator(".question, #queue textarea").count():
-        raise RuntimeError("projector showed an unapproved question")
     with store.transaction() as db:
-        questions = db.execute("SELECT received,attempts,state FROM questions").fetchall()
-    if len(questions) != 1 or questions[0]["state"] != "review" or questions[0]["attempts"] != 1:
-        raise RuntimeError("expected one receipt and one completed local decode")
-    print(f"One receipt. Moderator and speaker agree. Receipt to review {ready-questions[0]['received']:.2f}s.",
-          flush=True)
+        questions = db.execute("SELECT received,attempts,state,approved_text FROM questions").fetchall()
+        decisions = db.execute("SELECT count(*) FROM reviews").fetchone()[0]
+    if len(questions) != 1 or questions[0]["attempts"] != 1 or questions[0]["state"] != "approved":
+        raise RuntimeError("Expected one receipt and one completed local decode.")
+    if decisions or page.locator("#queue, [data-decision]").count():
+        raise RuntimeError("Unexpected manual review in an automatic session.")
+    if not questions[0]["approved_text"] or displayed.all_text_contents() != [questions[0]["approved_text"]]:
+        raise RuntimeError("Expected the completed transcript exactly once on the board.")
+    print(f"One receipt. One question displayed automatically in {ready-questions[0]['received']:.2f}s "
+          "after receipt.", flush=True)
     if synthetic:
-        moderator.click('[data-decision="approve"]')
+        print(f"Synthetic HTTPS submission to display {ready-began:.2f}s.", flush=True)
     else:
-        print("Review the draft on the laptop. Publish or dismiss it there.", flush=True)
-        editor.wait_for(state="detached", timeout=180000)
-        with store.transaction() as db:
-            row = db.execute("SELECT state, approved_text FROM questions").fetchone()
-        if row["state"] == "rejected":
-            print("Dismissed. The question was kept off the projector.")
-            return
-        text = row["approved_text"]
-    stage.locator(".question span").first.wait_for(timeout=5000)
-    if stage.locator(".question span").all_text_contents() != [text]:
-        raise RuntimeError("expected the approved wording once on the projector")
-    if synthetic:
-        print(f"Synthetic HTTPS submission to projector {time.time()-began:.2f}s with immediate approval.")
-    else:
-        print("Published. The temporary rehearsal closes in 30 seconds.", flush=True)
-        stage.wait_for_timeout(30000)
+        print("The question is on screen. The local test closes in 60 seconds.", flush=True)
+        # A wearer can close the window as soon as they are finished reading.
+        from playwright.sync_api import Error
+        try:
+            page.wait_for_timeout(60000)
+        except Error:
+            if not page.is_closed():
+                raise
 
 
 @contextmanager
@@ -224,7 +220,7 @@ def wait_for_wearer(wire):
     return lines
 
 
-def wired_question(lines, session, desk, credential):
+def wired_question(lines, session, desk, credential, on_receipt):
     bridge = BenchBridge(lines, loopback_transport(desk + "/voice"),
                          credential["device"], credential["token"])
     with badge_prompt(bridge, session["id"]) as armed:
@@ -233,7 +229,10 @@ def wired_question(lines, session, desk, credential):
         bridge.submit(session["id"], armed_at=armed, venue_open=session["opens"],
                       venue_deadline=session["deadline"])
         print("Badge confirmed the USB receipt.", flush=True)
-        time.sleep(1.5)
+        # Keep the badge confirmation visible while transcription starts.
+        show_until = time.monotonic() + 1.5
+        on_receipt()
+        time.sleep(max(0, show_until - time.monotonic()))
 
 
 def run(args):
@@ -253,7 +252,7 @@ def run(args):
             if args.bench_usb:
                 lines = wait_for_wearer(cable.enter_context(usb(args.bench_usb)))
             staff, credential, session = check_in(desk, settings.admin_token,
-                                                  window=60 if args.prompt_usb or args.bench_usb else 600)
+                                                  window=60 if args.prompt_usb or args.bench_usb else 600, instant=True)
             store = app.state.voice_store
             if args.check_usb:
                 began = time.monotonic()
@@ -261,9 +260,11 @@ def run(args):
                 verify_pattern(store, session, credential)
                 print(f"Verified 640044 bytes over HTTPS in {time.monotonic()-began:.2f}s including USB setup.")
                 return
-            with panels(link.desk, session["id"], staff, screen, physical=physical) as pages:
+            with panels(link.desk, session["id"], staff, screen,
+                        physical=physical or bool(args.prompt_usb)) as pages:
                 if args.bench_usb:
-                    wired_question(lines, session, link.desk, credential)
+                    wired_question(lines, session, link.desk, credential,
+                                   lambda: decode_one(store, model, synthetic=False))
                     cable.close()
                 elif args.live_usb:
                     provision(link, directory, credential, session, args.live_usb)
@@ -272,8 +273,9 @@ def run(args):
                     began = time.time()
                     if not physical:
                         rehearse(link, session, credential, args.protocol, audio)
-                    decode_one(store, model, synthetic=not physical)
-                    check_screens(pages, store, synthetic=not physical, began=began)
+                    if not args.bench_usb:
+                        decode_one(store, model, synthetic=not physical)
+                    check_board(pages[0], store, synthetic=not physical, began=began)
                     if args.prompt_usb:
                         pages[0].wait_for_timeout(10000)
 

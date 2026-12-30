@@ -12,13 +12,10 @@ npm --prefix frontend ci
 npm --prefix frontend start
 ```
 
-Open [the rehearsal](http://127.0.0.1:8783/rehearsal). Each page gets a
-disposable room with seven synthetic submissions. Switch between Projector,
-Speaker and Moderator. Five published submissions start in two groups.
-Two more await review, including a deliberate example of a misheard word.
-**Replay** starts a fresh queue. Publish one question, check a duplicate
-for a match, then publish it in the suggested group. The projector count
-updates once for each approval. No one needs to sign into a real event.
+Open [the rehearsal](http://127.0.0.1:8783/rehearsal). Seven sample
+questions appear on a single board. Choose **Replay** to watch them arrive
+one at a time. Each completed reading appears immediately. Repeated wording
+moves to the top with an updated count.
 
 The default rehearsal steps through sample text. For a local CPU transcription
 test, set `EDITH_REHEARSAL_CLIPS` to a private directory containing seven
@@ -27,7 +24,11 @@ test, set `EDITH_REHEARSAL_CLIPS` to a private directory containing seven
 [`SAMPLES`](edith_voice/rehearsal.py). Set `EDITH_REHEARSAL_MODEL` to an existing
 Faster-Whisper model directory and run `uv --directory voice sync --locked --extra local`
 before starting the native rehearsal. Replay then transcribes those clips
-locally. The starting snapshot still uses the example readings. The rehearsal
+locally. For CUDA set `EDITH_REHEARSAL_DEVICE=cuda` before startup on a
+configured machine. Optionally set `EDITH_VOICE_HOTWORDS` to a short list
+of event terms such as `Edith, badge, Wi-Fi` in the local Whisper process.
+This gives the recognizer vocabulary hints and leaves the returned text
+intact. The starting snapshot still uses the example readings. The rehearsal
 skips badge Wi-Fi, permits and upload. Keep it on loopback because its
 practice credentials and any fixture audio are available to every visitor.
 
@@ -81,34 +82,32 @@ Set the same database path for the operator, the server and the workers. The ven
 
 ## Live dashboard
 
-The standalone venue server serves the dashboard at `/live`. Open
-`http://127.0.0.1:8782/live` on the venue computer or use the venue HTTPS
-address on a second screen. The three views share a session and require separate
-sign-ins. Do not project the moderator view.
+On the operator laptop open [the standalone board](http://127.0.0.1:8782/live)
+or [the pilot board](http://127.0.0.1:8781/voice/live). Enter the event, room
+and staff token, select the duration and click **Open Q&A**. The same window
+becomes the board. Attendees tap **+**, ask their question and finish by
+pausing or tapping **+**. A session can receive questions from many badges.
 
-1. Configure `EDITH_VOICE_SCREEN_TOKEN` with a separate high-entropy secret
-   of at least 24 characters before starting the server. This credential can
-   only read the stage stream. With this setting omitted, the staff token can
-   display both views on a trusted machine. Never put the staff token on a
-   shared projector. The standalone credentials cover the whole deployment.
-   For a multi-event service pass separate event-to-token maps as `staff_token`
-   and `screen_token` when creating the app.
-2. Select **Moderator · open Q&A**, enter the event ID, room and staff token.
-   Choose a window from one minute to one hour, with 45 seconds to finish uploading.
-   For a rolling pilot, see [finish-to-screen measurements](bench/LATENCY.md).
-   For an existing window, use **Moderator · resume session** with its session ID.
-3. Open **Open projector** on the presentation screen or use the same session ID
-   in **Projector · approved only**. The link contains the session ID only.
-   Sign in with the screen token. A page reload requires the token again.
-4. The private receipt count changes as the venue commits each valid recording. The moderator
-   sees how many are transcribing and can edit, publish or dismiss a draft.
-   The queue shows the first 20 waiting questions and the total still pending.
-   Only approved wording and counts reach the projector. The most frequent
-   groups come first. **Leave** signs out of that view and leaves the session running.
-5. **Speaker · private incoming questions** uses a staff credential on a
-   trusted lectern. It shows up to 500 questions by newest submission,
-   including pending drafts, even while the review queue is busy.
-   Keep it off the audience screen.
+The badge uploads a finished recording. The board shows **Transcribing…**
+while the worker processes it and then shows the final text automatically.
+New questions appear first. Identical wording, ignoring case, whitespace
+and trailing sentence punctuation, updates one count. Neither failed clips,
+alternative readings, audio nor private notes appear on the board.
+
+The dashboard creates sessions with `instant: true`. Existing private
+sessions stay private. API integrations that omit this field retain their
+review workflow. Use the same venue and worker version, and run the venue
+first to migrate existing databases. On a separate projector, open
+`/live#SESSION_ID` (or `/voice/live#SESSION_ID` on the pilot) with a read-only
+screen token. Configure `EDITH_VOICE_SCREEN_TOKEN` as a separate random secret of
+at least 24 characters. Only the operator's computer needs staff access.
+
+### Private diagnostics
+
+Existing moderated sessions and private benchmark tools use `/live?review`
+and their original staff and screen credentials. Keep the private tools
+off a shared screen. These sessions use the review API and are isolated
+from the automatic board.
 
 ### Early private drafts
 
@@ -183,7 +182,7 @@ Badge requests and the control handshake use `Authorization: Bearer <device toke
 
 | Route | Contract |
 | --- | --- |
-| `POST /v1/events/{event}/sessions` | Staff sends `room` and an idempotent `operation`. The response includes an opaque session ID and a window to start recording. Set `window_seconds` from 60 to 3600 (default 60). Staff can set `upload_grace_seconds` from 20 to 120 (default 20, tested with 45 for a burst at close). This extends upload time only. |
+| `POST /v1/events/{event}/sessions` | Staff sends `room`, an idempotent `operation` and `instant: true` for automatic display. The response includes an opaque session ID and a window to start recording. Set `window_seconds` from 60 to 3600 (default 60). Staff can set `upload_grace_seconds` from 20 to 120 (default 20, tested with 45 for a burst at close). This extends upload time only. |
 | `WS /v1/events/{event}/control` | Badge gets a versioned current snapshot and cursor after connecting, including after reconnect with `?cursor=...`. Send `{"type":"heartbeat"}` every five seconds to receive updates. Optional `sleep_seconds` declares a planned sleep. |
 | `GET /v1/events/{event}/presence` | Staff sees online, offline or sleeping status. A device without a heartbeat for 15 seconds is offline unless it declared planned sleep. |
 | `POST /v1/sessions/{id}/permits` | Send `question` and optionally `started_at` estimated from venue session time. During the grace period a new permit requires a claimed start in the original window. A repeat returns a live permit or the prior receipt. At capacity the server returns 429. Retry with jitter and the same ID. |
@@ -192,8 +191,8 @@ Badge requests and the control handshake use `Authorization: Bearer <device toke
 | `GET /v1/sessions/{sid}/questions/{device}/{id}/audio` | Staff can review the original until audio retention expires. |
 | `POST /v1/sessions/{sid}/questions/{id}/review` | Staff sends `operation`, `device` and `decision` (approve or reject). Optional `text` edits the transcript and optional `group` merges related questions. Automatic grouping uses Unicode NFC, folds case and whitespace and ignores trailing `. ! ? 。 ？ ！`. It preserves internal punctuation, signs and technical terms such as C++ and C#. |
 | `GET /v1/sessions/{sid}/questions/{device}/{id}/suggestion` | Staff can inspect a semantic group suggestion for a question awaiting review. Requires an injected local embedding callable. |
-| `GET /v1/sessions/{sid}/dashboard` | Staff can poll representative approved questions with exact counts as moderation progresses. An idempotent moderation retry cannot increase a count. |
-| `GET /v1/sessions/{sid}/live` | Authenticated newline-delimited JSON. Default `view=stage` returns published count, approved groups and timing. Staff-only `view=moderator` adds the received total, private drafts and queue counts. Staff-only `view=speaker` sends the received total and a private `feed` of draft and approved text, with approval status. Replace fields as they arrive. A snapshot resets all state and a closed frame ends access. |
+| `GET /v1/sessions/{sid}/dashboard` | Staff can poll visible questions and group counts. An idempotent moderation retry cannot increase a count. |
+| `GET /v1/sessions/{sid}/live` | Authenticated newline-delimited JSON. Default `view=stage` shows final question groups with a screen credential. The operator uses `view=board` with a staff credential to see the same results. Staff-only `view=moderator` adds the received total, private drafts and queue counts. Staff-only `view=speaker` sends the received total and a private `feed` of draft and approved text, with approval status. Replace fields as they arrive. A snapshot resets all state and a closed frame ends access. |
 
 The scheduler has one 25-permit cap across all sessions and rooms in the database. Permits expire in at most 12 seconds. Bodies are streamed to a temporary file with a size and timeout bound. The server accepts canonical 16 kHz PCM mono WAV (16-bit, at most 20 seconds), and with the `opus` extra it accepts single-stream mono Ogg Opus declared as captured at 16 kHz and decoded to verify duration. Compressed input is additionally checked for page bounds, sequence and checksums.
 

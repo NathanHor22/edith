@@ -313,7 +313,7 @@ def run(args, model):
                 staff, credential, session = trial.check_in(desk, settings.admin_token, device=device, window=300)
                 source = (enrolled(args, master, desk, staff, credential, device) if args.live_usb else
                           nullcontext((Fixture(audio, session["id"], timing), None)))
-                with (trial.panels(url, session["id"], staff, screen, physical=False) as pages,
+                with (trial.panels(url, session["id"], staff, screen, physical=False, diagnostics=True) as pages,
                       source as (radio, wire)):
                     if session["deadline"] < time.time() + 60:
                         raise TimeoutError("Insufficient session time remaining")

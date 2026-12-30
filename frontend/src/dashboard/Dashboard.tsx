@@ -60,7 +60,7 @@ export function Dashboard({ session, leave, controls, audio = true }: {
           {moderator && <div id="tools">
             {!!frame.unavailable && <span id="unavailable" role="status">{frame.unavailable} unavailable</span>}
             <span>Session <code id="session">{session.id}</code></span>
-            {!controls && <a id="link" target="_blank" rel="noopener" href={"live#" + session.id}>Open projector ↗</a>}
+            {!controls && <a id="link" target="_blank" rel="noopener" href={"live?review#" + session.id}>Open projector ↗</a>}
           </div>}
           <div id="columns">
             {moderator && <section id="backstage">

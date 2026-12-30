@@ -22,9 +22,10 @@ shows assigned badges, voltage, firmware, storage and Q&A control status.
 Staff can [update returned badges](pilot/UPDATES.md)
 one at a time over Wi-Fi, with USB supervision and automatic rollback during the trial boot. The separate
 [fleet tools](fleet/README.md) analyse saved observations. The pilot uses synthetic attendees.
-After check-in and Wi-Fi setup, a moderator can open [wireless Q&A](pilot/README.md#wireless-qa)
+After check-in and Wi-Fi setup, the host can open [wireless Q&A](pilot/README.md#wireless-qa)
 from the dashboard. Only the wearer can start the microphone. The laptop retrieves
-each question with a permit and sends it to the private moderation queue.
+each question with a permit. As soon as local transcription finishes, the
+question appears on the board. Repeated wording gets one row and a count.
 An enrolled badge can keep one [encrypted question on microSD](pilot/README.md#recovering-a-question)
 through a restart. With `--recover` at Wi-Fi setup it can reconnect once to
 finish that question. The normal name and Q&A session still require reissue.
@@ -55,12 +56,12 @@ covers the pilot databases and interrupted transfers.
 **One badge first.** Run the [USB check and local voice trial](firmware/edith/question/README.md#one-badge-voice-check).
 The [HTTPS rehearsal](pilot/README.md#one-badge-https-rehearsal) runs the compiled
 badge receipt client through check-in, upload, local speech recognition and
-three dashboard views on a laptop. Before testing speech, run the
+one live dashboard on a laptop. Before testing speech, run the
 [microphone-off Wi-Fi check](pilot/README.md#physical-trial) on the physical badge.
 Local Whisper goes first. [Agora fallback](voice/AGORA.md) requires event opt-in.
 The [React and TypeScript app](frontend/README.md) brings together Q&A,
 the fleet monitor and the battery calculator. Its [live dashboard](voice/README.md#live-dashboard)
-separates private moderation from the projector.
+shows the latest questions automatically.
 [Rehearse seven questions](voice/README.md#try-the-react-dashboard) locally with Docker Compose or npm and uv.
 Use the [USB rehearsal](pilot/README.md#one-badge-usb-rehearsal) to open
 Q&A on one badge while a synthetic question passes through the dashboard.

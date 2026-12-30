@@ -28,7 +28,7 @@ def test_standalone_server_works_without_redis(tmp_path, monkeypatch):
 
 def seed(store, count=1):
     with store.transaction(write=True) as db:
-        db.execute("INSERT INTO sessions VALUES ('session','private','main',1,61,81,'open')")
+        db.execute("INSERT INTO sessions (id,event,room,opens,deadline,finish,operation) VALUES ('session','private','main',1,61,81,'open')")
         for i in range(count):
             badge = f"device-{i}"
             db.execute("""INSERT INTO questions (session,device,id,digest,audio,received,shard)

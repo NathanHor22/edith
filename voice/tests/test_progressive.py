@@ -20,7 +20,7 @@ def studio(tmp_path, monkeypatch):
     clock = [10.]
     with closing(VoiceStore(tmp_path / "demo.db", clock=lambda: clock[0])) as store:
         with store.transaction(write=True) as db:
-            db.execute("INSERT INTO sessions VALUES ('s','test','room',0,60,80,'op')")
+            db.execute("INSERT INTO sessions (id,event,room,opens,deadline,finish,operation) VALUES ('s','test','room',0,60,80,'op')")
             db.execute("""INSERT INTO questions(session,device,id,digest,audio,received,shard)
                           VALUES ('s','badge','q','test',?,5,0)""", (b"clip",))
         monkeypatch.setattr(speech, "prepare", lambda data: data)
@@ -172,7 +172,7 @@ def test_digital_silence_is_not_retried_or_published(tmp_path, monkeypatch):
     with closing(VoiceStore(tmp_path / "silent.db")) as store, \
             closing(RojakWhisper(unexpected, unexpected, progressive=True)) as pair:
         with store.transaction(write=True) as db:
-            db.execute("INSERT INTO sessions VALUES ('s','test','room',0,60,80,'op')")
+            db.execute("INSERT INTO sessions (id,event,room,opens,deadline,finish,operation) VALUES ('s','test','room',0,60,80,'op')")
             for device, clip in enumerate([path.read_bytes(), opus]):
                 db.execute("""INSERT INTO questions(session,device,id,digest,audio,received,shard)
                               VALUES ('s',?,'q','test',?,5,0)""", (device, clip))

@@ -8,6 +8,7 @@ from threading import Event
 
 from .store import SHARDS, VoiceStore
 from .cooling import add_cooling_argument, cooling_from_args
+from .grouping import wording_group
 from .speech import SilentClip
 from .rojak import Drafts, RojakWhisper
 from .dispatch import mirror_pending as mirror_pending  # keep the original operator import
@@ -24,6 +25,7 @@ class LocalWhisper:
         self.model = WhisperModel(str(model_directory), device=device, compute_type=precision,
                                   num_workers=workers, local_files_only=True, device_index=device_index)
         self.multilingual = self.model.model.is_multilingual
+        self.hotwords = os.getenv("EDITH_VOICE_HOTWORDS", "").strip() or None
         # Decode a short silent clip to initialize the local model before serving.
         import wave
         sample = io.BytesIO()
@@ -33,7 +35,7 @@ class LocalWhisper:
         self(sample.getvalue())
 
     def __call__(self, audio):
-        segments, _ = self.model.transcribe(io.BytesIO(audio), vad_filter=True)
+        segments, _ = self.model.transcribe(io.BytesIO(audio), vad_filter=True, hotwords=self.hotwords)
         return " ".join(segment.text.strip() for segment in segments).strip()
 
 
@@ -112,7 +114,7 @@ def _claim(store, shard, before_claim=None, *, work_timeout=180, max_attempts=3)
                       WHERE (? IS NULL OR shard=?) AND state='working' AND work_until<=? AND attempts>=?""",
                    (shard, shard, now, max_attempts))
         item = db.execute("""
-            SELECT q.rowid AS job,q.session,q.device,q.id,q.attempts,s.event
+            SELECT q.rowid AS job,q.session,q.device,q.id,q.attempts,s.event,s.instant
             FROM questions q JOIN sessions s ON s.id=q.session
             WHERE (? IS NULL OR q.shard=?) AND q.audio IS NOT NULL
               AND (q.state='queued' OR (q.state='working' AND q.work_until<=?))
@@ -159,17 +161,22 @@ def _finish(store, job, transcribe, hosted):
         if not isinstance(text, str) or not text.strip():
             raise ValueError("no words returned")
         transcript = text.strip()[:4000]
-        state = "review"
+        state = "approved" if item["instant"] else "review"
     except SilentClip:
         transcript = alternative = None
         state = "failed"
     except Exception:
         transcript = alternative = None
         state = "failed" if item["attempts"] + 1 >= max_attempts else "queued"
+    # One atomic write makes the final text visible, even if the browser is
+    # disconnected. Never project previews, alternative readings or failed jobs.
+    visible = transcript if state == "approved" else None
+    group = wording_group(visible) if visible else None
     with store.transaction(write=True) as db:
-        db.execute("""UPDATE questions SET state=?,transcript=?,alternative=?,work_token=NULL,work_until=NULL,preview=NULL
+        db.execute("""UPDATE questions SET state=?,transcript=?,alternative=?,approved_text=?,group_id=?,
+                      work_token=NULL,work_until=NULL,preview=NULL
                       WHERE session=? AND device=? AND id=? AND work_token=?""",
-                   (state, transcript, alternative, *key, token))
+                   (state, transcript, alternative, visible, group, *key, token))
 
 
 def run_pool(store, local, *, hosted=None, workers=1, shard=None, stop=None, wake=None, cooling=None):

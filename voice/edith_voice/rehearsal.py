@@ -13,16 +13,13 @@ from pydantic import BaseModel
 
 from .api import MAX_BYTES, create_app, validate_wav
 from .frontend import app_page
-from .grouping import question_group
+from .grouping import wording_group
 from .store import VoiceStore
 
 
 BATTERY = "How long does the badge battery last?"
 WIFI = "Can the badge work without Wi-Fi?"
-# Seven synthetic readings from the CPU rehearsal, including one misheard word.
-SAMPLES = (BATTERY, WIFI, "How long does the batch battery last?", BATTERY,
-           WIFI, "Where are the recordings stored?", BATTERY)
-PUBLISHED = {1: 1, 2: 2, 4: 1, 5: 2, 7: 1}
+SAMPLES = (BATTERY, WIFI, BATTERY, BATTERY, WIFI, "Where are the recordings stored?", BATTERY)
 
 
 class Practice(BaseModel):
@@ -50,12 +47,12 @@ def app():
         if not clips:
             raise ValueError("Local replay requires EDITH_REHEARSAL_CLIPS")
         from .worker import LocalWhisper
-        reader = LocalWhisper(model, device="cpu")
+        reader = LocalWhisper(model, device=os.environ.get("EDITH_REHEARSAL_DEVICE", "cpu"))
 
     # Rehearsal credentials can only address this disposable store. Neither
     # EDITH_VOICE_DB nor production staff/screen credentials are used here.
     store = VoiceStore(":memory:")
-    staff, screen = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    screen = secrets.token_urlsafe(32)
     tasks = set()
     inference = asyncio.Lock()
 
@@ -69,7 +66,7 @@ def app():
             await asyncio.gather(*tasks, return_exceptions=True)
             store.close()
 
-    server = create_app(store, staff_token={"sample": staff}, screen_token={"sample": screen},
+    server = create_app(store, staff_token={"sample": secrets.token_urlsafe(32)}, screen_token={"sample": screen},
                         lifespan=lifespan)
 
     @server.get("/rehearsal", include_in_schema=False)
@@ -91,10 +88,12 @@ def app():
             else:
                 await asyncio.sleep(0.65)
                 text = sample
+            visible = text.strip()[:4000] or None
             with store.transaction(write=True) as db:
-                updated = db.execute("""UPDATE questions SET state=?, transcript=?
+                updated = db.execute("""UPDATE questions SET state=?,transcript=?,approved_text=?,group_id=?
                     WHERE session=? AND id=? AND state='queued'""",
-                    ("review" if text.strip() else "failed", text or None, sid, f"q{i+1}"))
+                    ("approved" if visible else "failed", visible, visible,
+                     wording_group(visible) if visible else None, sid, f"q{i+1}"))
                 if not updated.rowcount:
                     return
 
@@ -109,23 +108,21 @@ def app():
             for row in db.execute("SELECT id FROM sessions ORDER BY opens DESC LIMIT -1 OFFSET 7").fetchall():
                 db.execute("DELETE FROM questions WHERE session=?", (row["id"],))
                 db.execute("DELETE FROM sessions WHERE id=?", (row["id"],))
-            db.execute("DELETE FROM reviews WHERE rowid NOT IN (SELECT rowid FROM reviews ORDER BY rowid DESC LIMIT 256)")
-            db.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?)",
-                       (sid, "sample", "Hall-A", now, now + 60, now + 105, sid))
+            db.execute("""INSERT INTO sessions (id,event,room,opens,deadline,finish,operation,instant)
+                          VALUES (?,?,?,?,?,?,?,1)""", (sid, "sample", "Hall-A", now, now + 60, now + 105, sid))
             for i, sample in enumerate(SAMPLES, 1):
-                root = None if options.replay else PUBLISHED.get(i)
-                group = question_group(f"badge-{root}", f"q{root}") if root else None
-                state = "queued" if options.replay else "approved" if root else "review"
+                visible = None if options.replay else sample
                 db.execute("""INSERT INTO questions
-                    (session,device,id,digest,audio,received,shard,state,transcript,approved_text,group_id)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?)""", (
-                    sid, f"badge-{i}", f"q{i}", "synthetic", clips[i-1] if clips else None,
-                    now, 0, state, None if options.replay else sample, sample if root else None, group))
+                    (session,device,id,digest,received,shard,state,transcript,approved_text,group_id)
+                    VALUES (?,?,?,?,?,?,?,?,?,?)""", (
+                    sid, f"badge-{i}", f"q{i}", "synthetic", now + i / 1000, 0,
+                    "queued" if options.replay else "approved", visible, visible,
+                    wording_group(visible) if visible else None))
         if options.replay:
             task = asyncio.create_task(replay(sid))
             tasks.add(task)
             task.add_done_callback(tasks.discard)
-        return {"id": sid, "staff": staff, "screen": screen, "audio": bool(clips),
+        return {"id": sid, "screen": screen,
                 "inference": bool(options.replay and reader)}
 
     return server

@@ -14,7 +14,7 @@ def test_keep_mixed_wording_and_hide_variants_from_projector(tmp_path):
     with closing(VoiceStore(tmp_path / "local.db")) as store:
         audio = b"one local recording"
         with store.transaction(write=True) as db:
-            db.execute("INSERT INTO sessions VALUES ('s','event','main',1,61,81,'open')")
+            db.execute("INSERT INTO sessions (id,event,room,opens,deadline,finish,operation) VALUES ('s','event','main',1,61,81,'open')")
             db.execute("""INSERT INTO questions(session,device,id,digest,audio,received,shard)
                           VALUES ('s','d','q1','digest',?,1,0)""", (audio,))
         calls = []

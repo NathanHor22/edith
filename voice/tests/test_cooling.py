@@ -14,7 +14,7 @@ from edith_voice.worker import run_pool, work_one
 
 def queued(store):
     with store.transaction(write=True) as db:
-        db.execute("INSERT INTO sessions VALUES ('s','test','room',0,60,80,'op')")
+        db.execute("INSERT INTO sessions (id,event,room,opens,deadline,finish,operation) VALUES ('s','test','room',0,60,80,'op')")
         db.execute("""INSERT INTO questions(session,device,id,digest,audio,received,shard)
                       VALUES ('s','badge','q','test',?,5,0)""", (b"first",))
 

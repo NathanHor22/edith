@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export type Role = "moderator" | "speaker" | "stage";
+export type Role = "moderator" | "speaker" | "stage" | "board";
 export type Connection = { id: string; token: string; view: Role };
 export type Draft = { device: string; id: string; text: string; alternative?: string };
 export type Group = { text: string; count: number };

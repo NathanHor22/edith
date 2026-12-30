@@ -190,7 +190,7 @@ def test_separate_worker_connections_can_share_all_shards(tmp_path):
     start = Barrier(2, timeout=5)
     with closing(VoiceStore(path)) as first, closing(VoiceStore(path)) as second:
         with first.transaction(write=True) as db:
-            db.execute("INSERT INTO sessions VALUES ('s','event','main',1,61,81,'open')")
+            db.execute("INSERT INTO sessions (id,event,room,opens,deadline,finish,operation) VALUES ('s','event','main',1,61,81,'open')")
             db.executemany("""INSERT INTO questions(session,device,id,digest,audio,received,shard)
                               VALUES ('s',?,'same','digest',?,?,?)""",
                            [(str(i), str(i).encode(), i, i % 5) for i in range(100)])
