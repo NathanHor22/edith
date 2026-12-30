@@ -24,7 +24,13 @@ when one is empty. Break ties by arrival. Keep **In the list**, **On screen** an
 
 ## Evidence and limits
 
-**Latest transcription trial.** [Pretrained language detection with Small](../voice/bench/GUIDED.md)
+**Phase 6.** [Splitting work across the CPU and GPU](../voice/bench/PHASE6.md)
+finished in 56.545 seconds on a separate workload of 500 submissions
+repeating 24 joined human recordings. The edit rate fell from 56.71%
+with GPU recognition alone to 41.18% with the split. Keep the experiment
+out of the live worker. This workload does not reproduce a noisy hall.
+
+**Earlier transcription trial.** [Pretrained language detection with Small](../voice/bench/GUIDED.md)
 delivered 500 completed private drafts in 58.570, 56.032 and 57.109 seconds.
 All three tests used the same RTX 3060 and repeated 12 synthetic recordings.
 The last two scored all 500 drafts against the scripts. Roughly 50 edits

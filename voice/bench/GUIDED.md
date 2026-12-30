@@ -5,6 +5,9 @@ uses the [existing Small export](DISTILL.md) and the
 [pretrained multilingual Whisper Tiny from Systran](https://huggingface.co/Systran/faster-whisper-tiny/tree/d90ca5fe260221311c53c58e660288d3deb8d356).
 No new fine-tuning. No audio leaves the PC. The deployed reader is unchanged.
 
+The [Phase 6 evaluation](PHASE6.md) adds public human speech, simulated
+overlap and a split between the CPU transducer and this guided decoder.
+
 ## Why use Tiny
 
 On the six Mandarin-only development clips the tuned Small reader chose

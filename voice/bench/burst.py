@@ -266,7 +266,7 @@ def drain(store, model, count, workers, cancel=None, cooling=None):
     if cooling is not None:
         print(f"Cooling pauses {cooling.pauses}, waited {cooling.wait_seconds:.2f}s", flush=True)
     latencies = sorted(done.values())
-    print(f"Whisper {count} in {now-started:.2f}s. Receipt to review "
+    print(f"Recognition {count} in {now-started:.2f}s. Receipt to review "
           f"p50 {latencies[math.ceil(count*.50)-1]:.2f}s, p95 {latencies[math.ceil(count*.95)-1]:.2f}s, "
           f"max {latencies[-1]:.2f}s.", flush=True)
 
@@ -420,7 +420,7 @@ def main():
     model = trial_model(parser, args, load_model)
     with closing(model) if hasattr(model, "close") else nullcontext(), \
             tempfile.TemporaryDirectory(prefix="edith-burst-") as directory:
-        warm = model.warm if args.trial_cascade is not None else model
+        warm = getattr(model, "warm", model)
         if not warm(clips[0]):
             raise RuntimeError("check synthetic speech and local model")
         path = Path(directory) / "burst.db"

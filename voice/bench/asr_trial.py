@@ -5,7 +5,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from queue import SimpleQueue
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 
 from edith_voice.malaysian import MalaysianTransducer
 from edith_voice.rojak import RojakWhisper
@@ -13,6 +13,8 @@ from edith_voice.speech import prepare
 
 
 def trial_arguments(parser):
+    parser.add_argument("--trial-offload", metavar="TRANSDUCER_DIR",
+                        help="let free CPU readers take long clips from the guided trial")
     parser.add_argument("--trial-guided", metavar="TINY_DIR",
                         help="use a local Whisper Tiny language hint and shorter padding on CUDA")
     parser.add_argument("--trial-scicom", choices=("transducer", "ctc"),
@@ -39,16 +41,56 @@ class PreparedReader:
         self.pool = (ProcessPoolExecutor(max_workers=slots, mp_context=multiprocessing.get_context("spawn"))
                      if processes else None)
 
-    def __call__(self, audio):
+    def prepared(self, audio):
         with self.preparing:
-            clip = self.pool.submit(prepare, audio).result() if self.pool else prepare(audio)
-        return self.reader(clip)
+            return self.pool.submit(prepare, audio).result() if self.pool else prepare(audio)
+
+    def __call__(self, audio):
+        return self.reader(self.prepared(audio))
 
     def close(self):
         if self.pool:
             self.pool.shutdown()
         if hasattr(self.reader, "close"):
             self.reader.close()
+
+
+class SplitReader(PreparedReader):
+    """Give long speech to an idle CPU slot without queuing behind a busy one."""
+
+    def __init__(self, reader, cpu, limit, slots, *, processes=False):
+        super().__init__(reader, slots, processes=processes)
+        self.cpu = cpu
+        self.free = BoundedSemaphore(limit)
+        self.lock = Lock()
+        self.accepted = self.retries = self.calls = 0
+
+    def warm(self, audio):
+        clip = self.prepared(audio)
+        self.cpu(clip)
+        return self.reader(clip)
+
+    def __call__(self, audio):
+        clip = self.prepared(audio)
+        length = sum(r["end"] - r["start"] for r in clip.regions)
+        with self.lock:
+            self.calls += 1
+        # Measure detected speech, not the duration of a padded transport file.
+        if length >= 8 * 16000 and self.free.acquire(blocking=False):
+            try:
+                text = self.cpu(clip).strip()
+            finally:
+                self.free.release()
+            with self.lock:
+                if any(c.isalnum() for c in text):
+                    self.accepted += 1
+                    return text
+                self.retries += 1
+        return self.reader(clip)
+
+    def close(self):
+        super().close()
+        print(f"CPU completed {self.accepted}/{self.calls}, empty CPU retries {self.retries}", flush=True)
 
 
 class MalaysianCTC(MalaysianTransducer):
@@ -69,6 +111,8 @@ class MalaysianCTC(MalaysianTransducer):
 
 def trial_model(parser, args, load_model):
     slots = args.trial_prep_slots or args.trial_prep_processes
+    if args.trial_offload and not args.trial_guided:
+        parser.error("CPU offload requires --trial-guided")
     if args.trial_guided:
         from guided import GuidedWhisper
 
@@ -77,6 +121,12 @@ def trial_model(parser, args, load_model):
                 or args.rojak_model or args.transducer or args.progressive or args.trial_scicom
                 or args.trial_cascade is not None or args.trial_teacher or args.trial_checker):
             parser.error("guided trial uses one batched CUDA 0 reader, beam 1 and a language detector")
+        if args.trial_offload:
+            if args.workers < args.batch_size + args.cpu_slots:
+                parser.error("provide one worker for each CPU slot in addition to the GPU batch")
+            cpu = MalaysianTransducer(args.trial_offload, args.cpu_slots)
+            return SplitReader(GuidedWhisper(args.model, args.trial_guided, args.batch_size),
+                               cpu, args.cpu_slots, slots or 2, processes=bool(args.trial_prep_processes))
         return PreparedReader(GuidedWhisper(args.model, args.trial_guided, args.batch_size),
                               slots or 2, processes=bool(args.trial_prep_processes))
     if args.trial_scicom:

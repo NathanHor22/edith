@@ -44,11 +44,14 @@ def test_guided_only_runs_explicit_batched_trial(monkeypatch):
     loader = Mock()
     monkeypatch.setattr(guided, "GuidedWhisper", loader)
     for extra in [["--device", "cpu"], ["--batch-size", "1"], ["--workers", "8"],
+                  ["--workers", "24", "--trial-offload", "cpu"],
                   ["--trial-beam-size", "5"], ["--trial-cascade", "0"], ["--trial-scicom", "ctc"],
                   ["--progressive"], ["--transducer", "other"], ["--device-index", "1"]]:
         with pytest.raises(SystemExit):
             asr_trial.trial_model(parser, parser.parse_args(path + options + extra), None)
     loader.assert_not_called()
+    with pytest.raises(SystemExit):
+        asr_trial.trial_model(parser, parser.parse_args(["--model", "x", "--trial-offload", "cpu"]), None)
     model = asr_trial.trial_model(parser, parser.parse_args(path + options), None)
     loader.assert_called_once_with("primary", "tiny", 24)
     model.close()
@@ -90,3 +93,44 @@ def test_guided_batch_retains_last_speech_and_retries_weak_readings():
     with pytest.raises(RuntimeError, match="1 guided"):
         reader.close()
     reader.decoder.close.assert_called_once()
+
+
+def test_busy_cpu_never_holds_up_gpu_or_crosses_badge_results(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    import asr_trial
+
+    entered, release = Event(), Event()
+
+    def prepare(audio):
+        # All files can have identical padded duration. Route on speech alone.
+        length = 127999 if audio == "short" else 128000
+        return SimpleNamespace(audio=audio, regions=[{"start": 0, "end": length}])
+
+    def cpu(clip):
+        if clip.audio == "first":
+            entered.set()
+            assert release.wait(5)
+        if clip.audio == "failure":
+            raise RuntimeError("cpu unavailable")
+        return "..." if clip.audio == "empty" else "cpu " + clip.audio
+
+    monkeypatch.setattr(asr_trial, "prepare", prepare)
+    reader = asr_trial.SplitReader(lambda clip: "gpu " + clip.audio, cpu, 1, 1)
+    assert reader.warm("warmup") == "gpu warmup"
+    assert reader.calls == 0
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(reader, "first")
+        try:
+            assert entered.wait(3)
+            assert pool.submit(reader, "second").result(timeout=2) == "gpu second"
+        finally:
+            release.set()
+        assert first.result() == "cpu first"
+    assert reader("short") == "gpu short"
+    assert reader("empty") == "gpu empty"
+    assert (reader.accepted, reader.calls, reader.retries) == (1, 4, 1)
+    with pytest.raises(RuntimeError, match="cpu unavailable"):
+        reader("failure")
+    assert reader("again") == "cpu again"
+    reader.close()

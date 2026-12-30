@@ -145,6 +145,10 @@ def test_joined_references_verify_all_audio_before_scoring(tmp_path, trial):
     source = tmp_path / "labels.txt"
     source.write_text("\n".join(lines), encoding="utf-8")
     assert burst_references(long, source, 3) == lines
+    other = short / "refs.txt"
+    other.write_text(source.read_text(), encoding="utf-8")
+    with pytest.raises(ValueError, match="different audio"):
+        burst_references(long, other, 3)
     with pytest.raises(ValueError, match="one reference"):
         burst_references(long, source, 4)
     write(long, 3, b"aabb")

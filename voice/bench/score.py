@@ -110,6 +110,10 @@ def student_references(clips):
 
 
 def burst_references(clips, source, count, joined_from=None):
+    # A packed dataset ships its labels beside the audio. Accidentally
+    # selecting another 500-file folder would still pass a count check.
+    if joined_from is None and (source.parent / "0.wav").is_file() and not source.parent.samefile(clips):
+        raise ValueError("the references belong to a different audio directory")
     lines = source.read_text(encoding="utf-8-sig").splitlines()
     if not lines:
         raise ValueError("empty reference file")
