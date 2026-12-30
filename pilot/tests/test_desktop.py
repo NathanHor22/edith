@@ -54,6 +54,7 @@ def exercise():
             try:
                 assert app.events.loaded.wait(10)
                 wait_for("!!document.querySelector('#start:enabled')")
+                assert not app.run_js("!!document.querySelector('#leave')")
                 app.run_js("document.querySelector('#start').click()")
                 wait_for("document.querySelector('.current .byline')?.innerText === 'Mei'")
                 app.run_js("document.querySelector('.current .question').click()")

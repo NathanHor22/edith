@@ -72,6 +72,11 @@ class PilotVoiceStore(VoiceStore):
             """)
             yield conn
 
+    def board_activity(self, sid):
+        if self.usb_desk is None:
+            return {}
+        return {"capture": self.usb_desk.activity(sid)}
+
     def board_names(self, db, sid, event):
         # Use the same name printed on the card. Only join current assignments
         # that actually submitted a visible question, never the hardware serial.

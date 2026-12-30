@@ -523,7 +523,9 @@ badges in the app. When given a port, the shortcut saves the public name
 and the unit ID of that connected badge. It follows the badge when its
 port changes and ignores other boards until you add them.
 
-Open **EDITH Q&A** on the desktop. Launching it again brings the open
+Open **EDITH Q&A** on the desktop. You can add badges while the local
+transcriber loads. When a badge has responded and transcription is
+ready, choose **Start Q&A**. Launching the app again brings the open
 window forward. The shortcut uses this checkout, its pilot environment
 and the model directory. It is local to this PC. For terminal diagnostics,
 run `pilot.desktop` in place of `pilot.usb_desk` below with `--extra desktop`
@@ -556,7 +558,12 @@ To send a question, tap **+**, speak when **Recording** appears and tap
 **Retry**, press **+** to try again while the window is open. The wired firmware
 has a hard 60-second limit including transfer, so start early. The desk
 accepts one recording per USB badge per window. A local worker transcribes
-it and updates the board automatically.
+it and updates the board automatically. The host sees recording, retry
+and transfer feedback without a microphone prompt on the PC. The reader
+keeps the round clock visible and lets you move to older or newer questions
+with the arrow keys. For larger rounds, **All questions** lets you search
+by question or badge name. After the 60-second window, the board shows
+how long uploads can still finish. **Start next round** clears the table.
 
 Closing the desk window stops the USB readers and clears the in-memory
 voice store. The disposable roster uses test identities. The USB test

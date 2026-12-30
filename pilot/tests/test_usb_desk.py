@@ -153,15 +153,16 @@ def test_dashboard_add_remove_start_and_return(rig, monkeypatch):
         page.fill("#token", staff)
         page.click("#enter")
         launch = page.locator("#start")
-        expect(launch).to_be_disabled()
+        expect(page.locator("#setup")).to_have_text("Add badges")
+        expect(launch).to_have_count(0)
         expect(page.locator("#display .waiting")).not_to_contain_text("Press +")
-        manage = page.get_by_role("button", name="Badges")
-        manage.click()
+        manage = page.locator("#manage")
+        page.locator("#setup").click()
         for i, name in enumerate(("Nathan", "Mei"), start=1):
             page.get_by_label(f"Badge name for COM{i}").fill(name)
             page.get_by_role("button", name=f"Add COM{i}", exact=True).click()
             expect(page.get_by_role("button", name=f"Remove COM{i}")).to_be_visible()
-        expect(launch).to_be_disabled()  # A serial port alone is not a heartbeat.
+        expect(launch).to_have_count(0)  # A serial port alone is not a heartbeat.
         first, second = [call.args[5] for call in pool.submit.call_args_list]
         assert heartbeat(store, first) is None and heartbeat(store, second) is None
         page.get_by_role("button", name="Remove COM2").click()
@@ -196,6 +197,16 @@ def test_dashboard_add_remove_start_and_return(rig, monkeypatch):
             assert db.execute("SELECT COUNT(*) FROM questions").fetchone()[0] == 0
 
         sid = window["id"]
+        desk_status = store.usb_desk
+        desk_status.report(first["device"], sid, 3)
+        expect(page.locator(".waiting")).to_contain_text("Recording your question")
+        desk_status.report(first["device"], sid, 4)
+        expect(page.locator(".waiting")).to_contain_text("Try again")
+        desk_status.report(first["device"], sid, 5)
+        expect(page.locator(".waiting")).to_contain_text("Receiving audio")
+        desk_status.report(first["device"], sid, None)
+        desk_status.report(second["device"], "different-window", 3)
+        expect(page.locator(".waiting")).to_contain_text("Press + again to send.")
 
         def ask(badge, qid, text):
             clock[0] += 1
@@ -212,9 +223,11 @@ def test_dashboard_add_remove_start_and_return(rig, monkeypatch):
         expect(page.locator(".current .byline")).to_have_text("Nathan")
         expect(page.locator(".current .question span")).to_have_text("How do we join?")
         first_position = page.locator(".current").bounding_box()
+        assert 0 <= first_position["x"] < 65 and first_position["x"] + first_position["width"] <= 390
         ask(second, "second", "Can we use it offline?")
         expect(page.locator(".current .byline")).to_have_text("Mei")
         expect(page.locator("#groups .previous .byline")).to_have_text("Nathan")
+        first_position = page.locator(".previous").bounding_box()
         ask(second, "third", "How do we join?")
         expect(page.locator(".current .byline")).to_have_text("Mei, Nathan")
         assert page.locator(".current").bounding_box() == first_position
@@ -227,9 +240,16 @@ def test_dashboard_add_remove_start_and_return(rig, monkeypatch):
         with desk.stream("GET", f"/voice/v1/sessions/{sid}/live?view=stage", headers=bearer(staff)) as feed:
             line = next(feed.iter_lines())
             assert "How do we join?" in line and "Nathan" not in line and "Mei" not in line
+            assert "capture" not in line
         page.locator(".current .question").click()
         expect(page.locator("dialog article .byline")).to_have_text("Mei, Nathan")
+        expect(page.locator(".reader-clock")).to_contain_text("Q&A open")
+        page.keyboard.press("ArrowRight")
+        expect(page.locator("dialog article span")).to_have_text("Can we use it offline?")
+        page.keyboard.press("ArrowLeft")
+        expect(page.locator("dialog article span")).to_have_text("How do we join?")
         clock[0] += 91
+        expect(page.locator(".reader-clock")).to_have_text("Q&A closed")
         expect(page.locator(".current .byline")).to_have_text("Guest, Guest")
         expect(page.locator("dialog article .byline")).to_have_text("Guest, Guest")
         page.keyboard.press("Escape")
@@ -312,6 +332,12 @@ def test_table_keeps_selection_and_all_500_questions_during_a_burst(rig):
         expect(dialog.locator("li")).to_have_count(500)
         dialog.locator("li").last.get_by_role("button").press("Enter")
         expect(dialog.locator("article span")).to_have_text("Question 1?")
+        dialog.get_by_role("button", name="All questions").click()
+        expect(dialog.locator("li").last.get_by_role("button")).to_be_focused()
+        dialog.get_by_role("searchbox").fill("Question 473?")
+        expect(dialog.locator("li")).to_have_count(1)
+        dialog.locator("li button").click()
+        expect(dialog.locator("article span")).to_have_text("Question 473?")
         page.keyboard.press("Escape")
         page.set_viewport_size({"width": 390, "height": 844})
         expect(cards).to_have_count(6)

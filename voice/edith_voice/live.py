@@ -99,7 +99,8 @@ def stream(store, sid, moderate, authorize, *, speaker=False, board=False):
                 raise HTTPException(404, "unknown session")
             authorize(session["event"])
             names = store.board_names(db, sid, session["event"]) if board and session["instant"] else None
-            return {"room": session["room"], "deadline": session["deadline"], "finish": session["finish"],
+            activity = store.board_activity(sid) if board and session["instant"] else {}
+            return {"room": session["room"], "deadline": session["deadline"], "finish": session["finish"], **activity,
                     **snapshot(db, sid, moderate, speaker=speaker, instant=session["instant"], now=store.clock(), names=names)}
 
     first = read()

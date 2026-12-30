@@ -19,6 +19,14 @@ type Controls = {
   toggle: (badge: Participation) => void;
 };
 
+function ParticipationButton({ badge, pending, toggle }: Controls & { badge: Reading }) {
+  const { included, port, code, voice } = badge;
+  return <button className="participation" disabled={pending || voice === "expired" || voice === "returning"}
+    onClick={() => toggle(badge)} aria-label={(included ? "Remove " : "Add back ") + (port ?? code)}>
+    {included ? "Remove" : "Add back"}
+  </button>;
+}
+
 function Row({ badge, rooms, pending, toggle }: Controls & { badge: Reading; rooms: number }) {
   const { code, link, firmware, mv, charging, storage, transport, voice, age } = badge;
   const elapsed = age === null ? "—" : age < 60 ? age + "s ago" :
@@ -35,11 +43,43 @@ function Row({ badge, rooms, pending, toggle }: Controls & { badge: Reading; roo
     <td data-label={labels[5]} className={ready(badge) ? "healthy" : alert(badge, rooms) ? "fault" : "quiet"}>
       {badge.included ? voices[voice] : "Removed"}</td>
     <td data-label={labels[6]} className="quiet">{elapsed}</td>
-    <td data-label={labels[7]}><button className="participation" disabled={pending || voice === "expired" || voice === "returning"}
-      onClick={() => toggle(badge)} aria-label={(badge.included ? "Remove " : "Add back ") + (badge.port ?? code)}>
-      {badge.included ? "Remove" : "Add back"}
-    </button></td>
+    <td data-label={labels[7]}><ParticipationButton badge={badge} pending={pending} toggle={toggle} /></td>
   </tr>;
+}
+
+function UsbBadges({ frame, pending, toggle, message }: Controls & { frame: Frame; message: string }) {
+  const [search, setSearch] = useState("");
+  const find = search.trim().toLowerCase();
+  const badges = frame.badges.filter(b => (b.name + " " + b.port).toLowerCase().includes(find));
+  return <section id="view" className="wired">
+    {message && <p role="alert" id="error">{message}</p>}
+    {!!frame.available.length && <p>Choose the name to show above each question.</p>}
+      {frame.available.map(({ port, control }) => <form key={control} className="available" onSubmit={event => {
+        event.preventDefault();
+        const name = String(new FormData(event.currentTarget).get("name")).trim();
+        toggle({ control, included: false, name });
+      }}>
+        <strong>{port}</strong>
+        <input name="name" maxLength={48} placeholder="Name (optional)" aria-label={"Badge name for " + port} />
+        <button className="participation" disabled={pending} aria-label={"Add " + port}>Add</button>
+      </form>)}
+    {frame.badges.length > size && <input type="search" aria-label="Find a badge" placeholder="Find a name or USB port"
+      value={search} onChange={event => setSearch(event.target.value)} />}
+    <ul id="badges" aria-label="Assigned badges">
+      {badges.map(badge => <li key={badge.control}>
+        <div><strong>{badge.name || badge.port}</strong>
+          <span>{badge.name && badge.port + " · "}
+            <b className={ready(badge) ? "healthy" : ""}>{!badge.included ? "Removed" :
+              ready(badge) ? "Ready" : badge.age === null ? "Waiting for badge" : "Disconnected"}</b>
+          </span>
+        </div>
+        <ParticipationButton badge={badge} pending={pending} toggle={toggle} />
+      </li>)}
+    </ul>
+    {find && !badges.length && <p>No badges match this search.</p>}
+    {!frame.badges.length && !frame.available.length && <p>Plug an EDITH badge into this computer by USB.</p>}
+    {!!frame.badges.length && <p>Remove takes a badge out of Q&amp;A. You can add it back anytime.</p>}
+  </section>;
 }
 
 const defaults = { search: "", link: "", version: "", order: "assigned", filter: "all" as Filter, page: 0 };
@@ -67,14 +107,14 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
   if (order === "age") rows.sort((a, b) => (b.age ?? -1) - (a.age ?? -1));
   const last = Math.max(0, Math.ceil(rows.length / size) - 1);
   const page = Math.min(last, options.page);
-  return <section id="view" className={frame.wired ? "wired" : ""}>
+  return <section id="view">
     <div className="heading">
       <div><p className="eyebrow" id="name">{frame.name}{frame.status === "finalised" && " · Finalised"}</p>
         <h2 id="panel-heading">Badge fleet</h2></div>
-      {!frame.wired && <label className="launch">Room
+      <label className="launch">Room
         <input aria-label="Room" required maxLength={90} value={room} onChange={e => setRoom(e.target.value)}
           disabled={pending} />
-      </label>}
+      </label>
     </div>
     <div className="session">
       <strong id="rooms">{current ? current.open ? "Q&A open" : "Q&A closed. Finishing uploads…" :
@@ -83,8 +123,8 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
       <span id="sync">Updated {time}</span>
     </div>
     {message && <p role="alert" id="error">{message}</p>}
-    {!frame.wired && (!frame.monitor ? <p id="notice" role="alert">Badge feed unavailable. Check the Kube32 monitor and dashboard directory.</p> :
-      badges.length > 0 && !badges.some(reporting) && <p id="notice" role="alert">No current badge reports. Check the bridge, controller and badge connections.</p>)}
+    {!frame.monitor ? <p id="notice" role="alert">Badge feed unavailable. Check the Kube32 monitor and dashboard directory.</p> :
+      badges.length > 0 && !badges.some(reporting) && <p id="notice" role="alert">No current badge reports. Check the bridge, controller and badge connections.</p>}
     <div id="readings">
       <div className="metrics" role="group" aria-label="Filter badges">
         {(Object.keys(metrics) as Filter[]).map(key => {
@@ -100,7 +140,7 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
         <div className="legend">{Object.entries(links).map(([key, label]) =>
           <span key={key} className={key}>{label}</span>)}</div>
       </div>}
-      {(!frame.wired || badges.length > size) && <div className="tools">
+      <div className="tools">
         <input id="search" type="search" placeholder="Find badge code" aria-label="Find badge code" autoComplete="off"
           maxLength={32} value={search} onChange={e => select({ search: e.target.value })} />
         <select id="connection" aria-label="Connection" value={link} onChange={e => select({ link: e.target.value })}>
@@ -116,29 +156,19 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
         </select>
         <button id="reset" onClick={() => setOptions(defaults)}>Reset</button>
         <span id="count">{rows.length} of {badges.length} badges</span>
-      </div>}
-      {frame.available.map(({ port, control }) => <form key={control} className="available" onSubmit={event => {
-        event.preventDefault();
-        const name = String(new FormData(event.currentTarget).get("name")).trim();
-        toggle({ control, included: false, name });
-      }}>
-        <strong>ESP32 · {port}</strong>
-        <input name="name" maxLength={48} placeholder="Badge name" aria-label={"Badge name for " + port} />
-        <button className="participation" disabled={pending} aria-label={"Add " + port}>Add</button>
-      </form>)}
+      </div>
       {badges.length > 0 && <table>
         <thead><tr>{labels.map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody id="badges">{rows.slice(page * size, (page + 1) * size).map(b =>
           <Row key={b.control} badge={b} rooms={rooms} pending={pending} toggle={toggle} />)}</tbody>
       </table>}
-      {!rows.length && !frame.available.length && <p id="empty">{badges.length ? "No badges match. Reset the filters to see all badges." :
-        frame.wired ? "Connect an EDITH badge by USB." : "No active assignments. Check in a badge to begin."}</p>}
+      {!rows.length && <p id="empty">{badges.length ? "No badges match. Reset the filters to see all badges." :
+        "No active assignments. Check in a badge to begin."}</p>}
       {last > 0 && <nav id="pager" aria-label="Badge pages">
         <button id="previous" disabled={!page} onClick={() => select({ page: page - 1 })}>← Previous</button>
         <span id="page">Page {page + 1} of {last + 1}</span>
         <button id="next" disabled={page === last} onClick={() => select({ page: page + 1 })}>Next →</button>
       </nav>}
-      {frame.wired ? <p className="hint">Attendees press + to speak. Otherwise the microphone stays off.</p> :
       <details><summary>How to read the monitor</summary>
         <p>Remove pauses Q&amp;A for this badge. Add back restores access. Both keep the attendee registered.
           Use the room name configured on the wireless bridge.</p>
@@ -147,7 +177,7 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
         <p>Q&amp;A ready means a recent voice heartbeat. A badge on USB may report health without one.
           Check the microphone separately and open a room before taking questions.</p>
         <p>Attention includes missing reports, storage faults, expired access, returns in progress and unavailable Q&amp;A links while a room is open.</p>
-      </details>}
+      </details>
     </div>
   </section>;
 }
@@ -227,6 +257,7 @@ export function Fleet() {
     event.currentTarget.querySelector<HTMLInputElement>("#token")!.value = "";
     connect({ event: String(form.get("event")), token });
   }
+  const desktop = location.hash === "#desktop";
   if (session && status !== "connecting") {
     const readyCount = frame?.badges.filter(ready).length ?? 0;
     const unavailable = !frame ? "Reconnecting…" : frame.status === "finalised" ? "Event ended" :
@@ -234,17 +265,19 @@ export function Fleet() {
       !readyCount ? "No badges ready. Open Badges to connect one." : "";
     return <>
       <HostBoard session={board} leave={leave} start={() => change()} task={task} ready={readyCount}
+        wired={!!frame?.wired} reader={frame?.reader} available={frame?.available.length ?? 0} assigned={frame?.badges.length ?? 0}
         manage={() => panel.current?.showModal()} message={message} unavailable={unavailable}
         reserved={current && (current.id ? "active" : "busy")} />
       <dialog ref={panel} id="fleet-panel" aria-label="Badge fleet">
         <div className="panel-tools">
-          <span id="signal" role="status" data-state={stale || !frame ? "stale" : "live"}>
+          {frame?.wired ? <h2 id="panel-heading">Badges</h2> : <span id="signal" role="status" data-state={stale || !frame ? "stale" : "live"}>
             {!frame ? "Offline" : stale ? "No feed" : "Connected"}
-          </span>
-          <button type="button" id="leave" onClick={() => leave()}>Sign out</button>
+          </span>}
+          {!desktop && <button type="button" id="leave" onClick={() => leave()}>Sign out</button>}
           <button type="button" id="done" onClick={() => panel.current?.close()}>Done</button>
         </div>
         {status === "offline" ? <p id="notice" role="alert">Venue connection lost. Retrying automatically…</p> :
+          status.frame.wired ? <UsbBadges frame={status.frame} pending={pending} toggle={change} message={message} /> :
           <Readings frame={status.frame} time={status.time} room={room}
             setRoom={next => { setRoom(next); setBoard(undefined); setMessage(""); }}
             pending={pending} toggle={change} message={message} />}
@@ -253,6 +286,8 @@ export function Fleet() {
     </>;
   }
   return <>
+    {desktop && <div className="launching" role="status">{error || "Connecting to EDITH…"}</div>}
+    <div hidden={desktop}>
     <header>
       <b className="brand"><i aria-hidden="true" />EDITH</b><span className="product">Q&amp;A</span>
     </header>
@@ -270,5 +305,6 @@ export function Fleet() {
         <Badge />
       </section>
     </main>
+    </div>
   </>;
 }

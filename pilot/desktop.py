@@ -17,7 +17,7 @@ ICON = Path(__file__).with_name("edith.ico")
 def open_desktop(url, operator):
     import webview
 
-    target = url + "/fleet"
+    target = url + "/fleet#desktop"
     window = webview.create_window(TITLE, target, width=1320, height=860, min_size=(720, 540),
                                    background_color="#102830")
 
@@ -38,9 +38,25 @@ def open_desktop(url, operator):
     webview.start(gui="edgechromium", private_mode=True, icon=str(ICON))
 
 
+def hide_launcher_console():
+    # Some Windows venv shims start the console interpreter even when invoked
+    # as pythonw. Only hide a window owned by our own GUI launcher.
+    kernel = ctypes.windll.kernel32
+    user = ctypes.windll.user32
+    kernel.GetConsoleWindow.restype = ctypes.c_void_p
+    hwnd = kernel.GetConsoleWindow()
+    if hwnd and Path(sys.executable).name.lower() == "pythonw.exe":
+        owner = ctypes.c_ulong()
+        user.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(owner))
+        if owner.value in (os.getpid(), os.getppid()):
+            kernel.SetConsoleTitleW("EDITH launcher")
+            user.ShowWindow(ctypes.c_void_p(hwnd), 0)
+
+
 def main():
     if sys.platform != "win32":
         raise SystemExit("The desktop app requires Windows. Use pilot.usb_desk for a browser window.")
+    hide_launcher_console()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cuda-bin", type=Path, help="Folder with the local CUDA runtime libraries")
     args = usb_desk.arguments(parser)
@@ -59,11 +75,15 @@ def main():
     if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
         kernel.CloseHandle(ctypes.c_void_p(handle))
         user = ctypes.windll.user32
-        user.FindWindowW.restype = ctypes.c_void_p
-        hwnd = user.FindWindowW(None, TITLE)
-        if hwnd:
-            user.ShowWindow(ctypes.c_void_p(hwnd), 9)
-            user.SetForegroundWindow(ctypes.c_void_p(hwnd))
+        user.FindWindowExW.restype = ctypes.c_void_p
+        hwnd = None
+        while hwnd := user.FindWindowExW(None, ctypes.c_void_p(hwnd), None, TITLE):
+            window = ctypes.c_void_p(hwnd)
+            if user.IsWindowVisible(window):
+                if user.IsIconic(window):
+                    user.ShowWindow(window, 9)
+                user.SetForegroundWindow(window)
+                break
         return
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Edith.UsbDesk")
     try:
@@ -76,7 +96,8 @@ if __name__ == "__main__":
     try:
         main()
     except (Exception, SystemExit) as error:
-        if sys.stderr is not None or (isinstance(error, SystemExit) and not error.code):
+        if ((sys.stderr is not None and Path(sys.executable).name.lower() != "pythonw.exe")
+                or (isinstance(error, SystemExit) and not error.code)):
             raise
         ctypes.windll.user32.MessageBoxW(None, "Could not open EDITH. Check the local model, the USB port "
                                          "and the Windows desktop installation.", TITLE, 0x10)

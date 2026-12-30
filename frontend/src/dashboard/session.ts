@@ -15,6 +15,7 @@ export type Frame = {
   received?: number;
   pending?: number;
   transcribing?: number;
+  capture?: { invited: number; recording: number; sending: number; retry: number };
   unavailable?: number;
   feed?: Reading[];
   groups?: Group[];

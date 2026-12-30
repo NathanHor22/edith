@@ -27,7 +27,7 @@ function clamp(v: number, size: number, edge: number) {
   return Math.max(edge / 2, Math.min(size - edge / 2, v)) * 100 / size;
 }
 
-function Table({ groups, read }: { groups: Group[]; read: (text: string) => void }) {
+function Table({ groups, read, reading }: { groups: Group[]; read: (text: string) => void; reading?: string }) {
   const [compact, setCompact] = useState(() => matchMedia("(max-width: 680px)").matches);
   const [table, setTable] = useState(() => deal(groups, compact));
   const grip = useRef<Grip | null>(null);
@@ -39,7 +39,7 @@ function Table({ groups, read }: { groups: Group[]; read: (text: string) => void
   const arrival = useRef(-Infinity);
   const latest = groups[0].text;
   if (groups !== table.groups || compact !== table.compact) {
-    setTable(deal(groups, compact, table, held ?? focused));
+    setTable(deal(groups, compact, table, held ?? focused ?? reading));
   }
 
   useLayoutEffect(() => {
@@ -117,47 +117,98 @@ function Table({ groups, read }: { groups: Group[]; read: (text: string) => void
   </ol>;
 }
 
-export const QuestionPile = memo(function QuestionPile({ groups }: { groups: Group[] }) {
+type PileProps = { groups: Group[]; remaining: number; connected: boolean };
+
+export const QuestionPile = memo(function QuestionPile({ groups, remaining, connected }: PileProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const archive = useRef<HTMLButtonElement>(null);
   const [view, setView] = useState<{ text?: string }>();
-  const selected = groups.find(group => group.text === view?.text);
+  const [search, setSearch] = useState("");
+  const back = useRef<HTMLButtonElement>(null);
+  const origin = useRef<string>(undefined);
+  const item = useRef<HTMLButtonElement>(null);
+  const current = groups.findIndex(group => group.text === view?.text);
+  const selected = groups[current];
+  const many = groups.length > 1;
+
+  // Keep the selected wording through live updates. Only a deliberate navigation
+  // changes the page, scroll position or focus inside the reader.
   useLayoutEffect(() => {
-    if (view) {
-      if (!dialog.current!.open) dialog.current!.showModal();
-      dialog.current!.querySelector("button")?.focus({ preventScroll: true });
-      dialog.current!.scrollTop = 0;
+    if (!view) return;
+    const panel = dialog.current!;
+    if (!panel.open) panel.showModal();
+    panel.scrollTop = 0;
+    if (!view.text && item.current) {
+      item.current.focus({ preventScroll: true });
+      item.current.scrollIntoView({ block: "center" });
+    } else if (!panel.querySelector(".paging button:focus:enabled")) {
+      back.current?.focus({ preventScroll: true });
     }
   }, [view]);
 
+  function show(text?: string) {
+    if (text) origin.current = text;
+    setView({ text });
+  }
+
+  const query = search.trim().toLowerCase();
+  const matches = !view || selected || !query ? groups : groups.filter(group =>
+    group.text.toLowerCase().includes(query) || group.names?.some(name => name.toLowerCase().includes(query)));
   return <div className="pile">
-    <Table groups={groups} read={text => setView({ text })} />
+    <Table groups={groups} read={show} reading={view?.text} />
     <div className="announcer" aria-live="polite" aria-atomic="true">
       {groups[0].names?.join(", ")} {groups[0].text} ({groups[0].count})
     </div>
-    <button className="open-index control" ref={archive} aria-haspopup="dialog" onClick={() => setView({})}>
-      <svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.7" fill="none">
-        <path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" />
-      </svg>
-      {groups.length === 1 ? "1 question" : "All " + groups.length + " questions"}
-    </button>
+    <div className="pile-tools">
+      <span>{many && <><span className="mouse">Click</span><span className="touch">Tap</span> a card to read. </>}Drag to move.</span>
+      <button className="open-index control" ref={archive} aria-haspopup="dialog" onClick={() => show(many ? undefined : groups[0].text)}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.7" fill="none">
+          <path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" />
+        </svg>
+        {many ? "All " + groups.length + " questions" : "Read question"}
+      </button>
+    </div>
     <dialog ref={dialog} className="question-index" aria-label={selected ? "Question" : "All questions"}
+      onKeyDown={event => {
+        if (!selected || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (event.key === "ArrowLeft" && current > 0) show(groups[current - 1].text);
+        if (event.key === "ArrowRight" && current + 1 < groups.length) show(groups[current + 1].text);
+      }}
       onClick={event => { if (event.target === dialog.current) dialog.current.close(); }}
       onClose={() => {
         setView(undefined);
+        origin.current = undefined;
+        setSearch("");
         if (document.activeElement === document.body) archive.current?.focus();
       }}>
       {view && <div className="reader">
         <div className="index-heading">
-          {selected ? <button className="control" onClick={() => setView({})}>All questions</button> : <h2>All questions</h2>}
-          <button className="control" onClick={() => dialog.current?.close()}>Back to table</button>
+          {selected && many ? <button className="control" onClick={() => show()}>All questions</button> :
+            <h2>{selected ? "Question" : "All questions"}</h2>}
+          <span className="reader-clock" aria-live="off">{!connected ? "Reconnecting…" :
+            remaining ? <>Q&amp;A open <b>{remaining}s</b></> : "Q&A closed"}</span>
+          <button ref={back} className="control" onClick={() => dialog.current?.close()}>Back to table</button>
         </div>
-        {selected ? <article><CardText group={selected} /></article> :
+        {selected ? <>
+          <article aria-live="polite"><CardText group={selected} /></article>
+          {many && <div className="paging">
+            <button className="control" disabled={!current} onClick={() => show(groups[current - 1].text)}>Newer</button>
+            <span>{current + 1} of {groups.length}</span>
+            <button className="control" disabled={current === groups.length - 1}
+              onClick={() => show(groups[current + 1].text)}>Older</button>
+          </div>}
+        </> : <>
+          {groups.length > 7 && <input type="search" aria-label="Search questions and names"
+            placeholder="Search questions and names" value={search} onChange={e => setSearch(e.target.value)} />}
+          {!matches.length && <p role="status">No matching questions.</p>}
           <ol>
-            {groups.map(group => <li key={group.text}>
-              <button onClick={() => setView({ text: group.text })}><CardText group={group} /></button>
+            {matches.map(group => <li key={group.text}>
+              <button ref={group.text === origin.current ? item : undefined} onClick={() => show(group.text)}>
+                <CardText group={group} />
+              </button>
             </li>)}
-          </ol>}
+          </ol>
+        </>}
       </div>}
     </dialog>
   </div>;

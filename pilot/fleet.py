@@ -95,6 +95,7 @@ def router(settings, store):
                      "open": r["deadline"] > now} for r in rooms]
         return {"name": event["name"], "status": event["status"], "sessions": sessions,
                 "open_rooms": sum(s["open"] for s in sessions), "wired": wired, "available": available,
+                **({"reader": usb.reader_state} if wired else {}),
                 "monitor": reports is not None or wired, "badges": badges}
 
     @routes.put("/v1/events/{event_id}/fleet/{control}")

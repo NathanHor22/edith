@@ -22,6 +22,11 @@ export function deal(groups: Group[], compact: boolean, old?: Table, held?: stri
   const previous = old?.compact === compact ? old : undefined;
   const all = new Set(groups.map(group => group.text));
   const cards = previous?.cards.filter(card => all.has(card.text)) ?? [];
+  // On a phone a single full-size card has its own reading space. Make room
+  // for the second card without disturbing a drag already in progress.
+  if (compact && cards.length === 1 && groups.length > 1 && cards[0].text !== held) {
+    cards[0] = { ...cards[0], x: narrow[0][0] };
+  }
   let next = previous?.next ?? 0;
   const front = groups.slice(0, spots.length).map(group => group.text);
   if (held && !front.includes(held) && cards.some(card => card.text === held)) front.pop();
@@ -42,7 +47,7 @@ export function deal(groups: Group[], compact: boolean, old?: Table, held?: stri
     const [x, y, angle] = spots[slot];
     const turn = Math.floor(next / spots.length) % 3;
     const tilt = turn === 0 ? angle : turn === 1 ? -angle * .85 : angle * .55;
-    const card = { text, slot, x, y, tilt, tint: next++ % 5 };
+    const card = { text, slot, x: compact && groups.length === 1 ? 50 : x, y, tilt, tint: next++ % 5 };
     cards.push(card);
     reserved.push(card);
   }

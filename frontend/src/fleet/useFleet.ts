@@ -11,6 +11,7 @@ export type Reading = {
   mv: number | null; charging: boolean | null; storage: boolean | null;
 };
 export type Frame = {
+  reader?: "loading" | "ready" | "failed";
   wired: boolean; available: { port: string; control: string }[];
   sessions: { id: string | null; room: string; open: boolean }[];
   name: string; status: string; monitor: boolean; open_rooms: number; badges: Reading[];

@@ -86,6 +86,10 @@ class VoiceStore:
         with self._lock:
             self._db.close()
 
+    def board_activity(self, sid):
+        # Only the operator's USB desk has device-side recording feedback.
+        return {}
+
     def board_names(self, db, sid, event):
         # A standalone voice worker has no roster. Never use device IDs as labels.
         return None

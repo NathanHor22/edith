@@ -57,6 +57,12 @@ def relay(bridge, store, credential, stop, received):
     armed = None
     previous = None
     connected = False
+    desk = store.usb_desk
+
+    def report(state=None):
+        if desk is not None:
+            desk.report(credential["device"], current, state)
+
     try:
         while not stop.is_set():
             _, _, plus, minus, state = bridge.key_status()
@@ -68,15 +74,19 @@ def relay(bridge, store, credential, stop, received):
             if current and current != sid:
                 if state:
                     bridge.disarm(current)
+                report()
                 print("Badge invitation ended.", flush=True)
                 current = None
             elif current:
+                if state != previous:
+                    report(state)
                 if state != previous and state in CAPTURE_STATUS:
                     print(CAPTURE_STATUS[state], flush=True)
                 previous = state
                 if state == 5:  # EDITH_QUESTION_WAITING, recorded by the wearer
                     bridge.submit(current, armed_at=armed, venue_open=window["opens"],
                                   venue_deadline=window["deadline"])
+                    report()
                     print("Badge acknowledged one USB receipt.", flush=True)
                     received.set()
                     finished = current
@@ -93,11 +103,14 @@ def relay(bridge, store, credential, stop, received):
                 armed = bridge.arm(current)
                 previous = None
                 # A fast + press may have advanced past ARMED already.
-                if bridge.key_status()[4] not in (1, 2, 3, 4, 5, 7, 8, 10):
+                confirmed = bridge.key_status()[4]
+                if confirmed not in (1, 2, 3, 4, 5, 7, 8, 10):
                     raise BenchError("Badge did not confirm its invitation")
+                report(confirmed)
                 print("Badge confirmed Q&A open.", flush=True)
             stop.wait(.22 if current else .65)
     finally:
+        report()
         if current:
             try:
                 bridge.disarm(current)
@@ -161,6 +174,23 @@ class UsbDesk:
         self.candidates = {}
         self.active = {}
         self.jobs = []
+        self.reader_state = "ready"
+        # Never take the assignment lock from inside a voice store transaction.
+        self.activity_lock = threading.Lock()
+        self.captures = {}
+
+    def report(self, device, sid, state):
+        with self.activity_lock:
+            if sid and state in (1, 2, 3, 4, 5, 7, 8, 10):
+                self.captures[device] = (sid, state)
+            else:
+                self.captures.pop(device, None)
+
+    def activity(self, sid):
+        with self.activity_lock:
+            states = [state for session, state in self.captures.values() if session == sid]
+        return {"invited": len(states), "recording": states.count(3), "sending": states.count(5),
+                "retry": sum(state in (4, 7, 8) for state in states)}
 
     def snapshot(self):
         with self.lock:
@@ -208,7 +238,7 @@ def open_desk(url, operator):
             page.fill("#event", EVENT)
             page.fill("#token", operator)
             page.click("#enter")
-            page.wait_for_selector("#start")
+            page.wait_for_selector(".host")
             print("Operator dashboard open. Close the window to end this trial.", flush=True)
             ready = False
             shown = False
@@ -228,10 +258,21 @@ def open_desk(url, operator):
             browser.close()
 
 
+def start_reader(args, desk):
+    # The host can manage badges during model warmup. Enable Start only after
+    # the local reader has successfully decoded its initialization clip.
+    try:
+        model = load_model(args)
+    except Exception:
+        desk.reader_state = "failed"
+        raise
+    with closing(model) if hasattr(model, "close") else nullcontext():
+        desk.reader_state = "ready"
+        worker(desk.store, model, desk.stop, desk.received)
+
+
 def run(args, open_window=open_desk):
-    model = load_model(args)
-    with (closing(model) if hasattr(model, "close") else nullcontext(),
-          tempfile.TemporaryDirectory(prefix="edith-desk-") as temp):
+    with tempfile.TemporaryDirectory(prefix="edith-desk-") as temp:
         settings = Settings(database_path=str(Path(temp) / "venue.db"), master_secret=secrets.token_bytes(32),
                             admin_token=secrets.token_urlsafe(32))
         app = create_app(settings, Path(":memory:"))
@@ -246,7 +287,8 @@ def run(args, open_window=open_desk):
                 staff = create_trial_event(client, settings.admin_token, "USB test")
                 usb_desk = UsbDesk(client, staff, store, pool, stop, received)
                 store.usb_desk = usb_desk
-                reader = pool.submit(worker, store, model, stop, received)
+                usb_desk.reader_state = "loading"
+                reader = pool.submit(start_reader, args, usb_desk)
                 try:
                     if args.known_badge:
                         usb_desk.add_known(*args.known_badge)
