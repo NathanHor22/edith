@@ -95,7 +95,9 @@ body:has(.question-index[open]) {overflow:hidden}
 .question-index article .author {font-size:.68em}
 .question-index .byline {min-width:0}
 .question-index ol button {width:100%;text-align:start;padding:1.05em 1.35em;font-size:clamp(1.05rem,1.6vw,1.5rem)}
-.question-index li + li {border-top:1px solid #10283540}
+.question-index .results {max-height:max(10rem,calc(86svh - 12rem));overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain}
+.question-index .results ol {position:relative}
+.question-index .results li {position:absolute;inset:0 0 auto;border-bottom:1px solid #10283540}
 .question-index ol button:is(:hover,:focus-visible) {background:#dcf8f7;outline-offset:-4px}
 .question-index ol button:active {background:#a6eaea}
 .question-index ol button {scroll-margin-top:6rem}

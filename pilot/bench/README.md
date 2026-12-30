@@ -30,3 +30,12 @@ the fixture at 12,162 ms. Peak working sets totalled 2,074 MiB. List opening
 was 36.5 ms median and 53.3 ms p95. Search and select p95 were 10.4 and 2.4 ms.
 Repeat on the same machine before drawing conclusions. See the
 [desktop rollout plan](../../docs/EDITH-DESKTOP.md).
+
+## D1 · Windowed results
+
+With the same fixture and Turbo loop, list opening took 4.3 ms median and
+7.2 ms p95. Search and select p95 were 3.0 and 2.1 ms. Working sets peaked
+at 2,046 MiB. The loop now has a 15-second cap if a benchmark stalls. The
+desktop and USB tests exercised End, ArrowUp, ArrowDown, focus restoration,
+search, dragging and 500 arrivals. The hidden window delivered no animation
+callbacks, so these numbers say nothing about frame presentation.

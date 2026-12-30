@@ -329,11 +329,21 @@ def test_table_keeps_selection_and_all_500_questions_during_a_burst(rig):
         expect(page.locator(".current .question span")).to_have_text("Question 500?")
         assert cards.count() <= 14
         page.locator(".open-index").press("Enter")
-        expect(dialog.locator("li")).to_have_count(500)
-        dialog.locator("li").last.get_by_role("button").press("Enter")
+        first = dialog.locator("li").first
+        expect(first).to_have_attribute("aria-setsize", "500")
+        assert dialog.locator("li").count() < 40
+        first.get_by_role("button").press("End")
+        oldest = dialog.locator("li[aria-posinset='500'] button")
+        expect(oldest).to_be_focused()
+        expect(oldest).to_be_in_viewport()
+        page.keyboard.press("ArrowUp")
+        expect(dialog.locator("li[aria-posinset='499'] button")).to_be_focused()
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
         expect(dialog.locator("article span")).to_have_text("Question 1?")
         dialog.get_by_role("button", name="All questions").click()
         expect(dialog.locator("li").last.get_by_role("button")).to_be_focused()
+        expect(oldest).to_be_in_viewport()
         dialog.get_by_role("searchbox").fill("Question 473?")
         expect(dialog.locator("li")).to_have_count(1)
         dialog.locator("li button").click()

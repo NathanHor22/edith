@@ -1,4 +1,5 @@
-import { memo, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { Byline } from "../dashboard/Board";
 import type { Group } from "../dashboard/session";
 import { deal } from "./scatter";
@@ -94,7 +95,7 @@ function Table({ groups, read, reading }: { groups: Group[]; read: (text: string
     setHeld(undefined);
   }
 
-  const byText = new Map(groups.map(group => [group.text, group]));
+  const byText = useMemo(() => new Map(groups.map(group => [group.text, group])), [groups]);
   return <ol id="groups" ref={list} aria-label="Questions on the table">
     {table.cards.map(({ text, x, y, tint, tilt }, index) =>
       <li key={text} className={text === latest ? "current" : "previous"}
@@ -117,6 +118,56 @@ function Table({ groups, read, reading }: { groups: Group[]; read: (text: string
   </ol>;
 }
 
+// Keep the focused row mounted across scroll and live prepends. The list is a
+// single tab stop, with arrow keys and Home/End to reach all search results.
+function QuestionList({ matches, origin, read }: {
+  matches: Group[]; origin?: string; read: (text: string) => void;
+}) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const [picked, pick] = useState(origin);
+  const focusNext = useRef(false);
+  const index = Math.max(0, matches.findIndex(group => group.text === picked));
+  const list = useVirtualizer({
+    count: matches.length, getScrollElement: () => viewport.current,
+    initialRect: { width: 800, height: 600 }, estimateSize: () => 112,
+    overscan: 5, anchorTo: "end", getItemKey: i => matches[i].text,
+    rangeExtractor(range) {
+      const rows = defaultRangeExtractor(range);
+      if (!rows.includes(index)) rows.push(index);
+      return rows.sort((a, b) => a - b);
+    },
+  });
+  useLayoutEffect(() => {
+    if (!focusNext.current) return;
+    focusNext.current = false;
+    list.scrollToIndex(index, { align: "auto" });
+    viewport.current?.querySelector<HTMLButtonElement>("button[tabindex='0']")?.focus({ preventScroll: true });
+  }, [picked, index, list]);
+  return <div className="results" ref={viewport}>
+    <ol aria-label="Matching questions" style={{ height: list.getTotalSize() }}>
+      {list.getVirtualItems().map(row => {
+        const i = row.index, group = matches[i];
+        return <li key={row.key} data-index={i} ref={list.measureElement}
+          aria-posinset={i + 1} aria-setsize={matches.length}
+          style={{ transform: "translateY(" + row.start + "px)" }}>
+          <button tabIndex={i === index ? 0 : -1} data-return={origin === group.text || undefined}
+            onFocus={() => pick(group.text)} onClick={() => read(group.text)}
+            onKeyDown={event => {
+              const next = event.key === "End" ? matches.length - 1 : event.key === "Home" ? 0 :
+                event.key === "ArrowDown" ? i + 1 : event.key === "ArrowUp" ? i - 1 : undefined;
+              if (next === undefined) return;
+              event.preventDefault();
+              if (next !== i && matches[next]) {
+                focusNext.current = true;
+                pick(matches[next].text);
+              }
+            }}><CardText group={group} /></button>
+        </li>;
+      })}
+    </ol>
+  </div>;
+}
+
 type PileProps = { groups: Group[]; remaining: number; connected: boolean };
 
 export const QuestionPile = memo(function QuestionPile({ groups, remaining, connected }: PileProps) {
@@ -126,7 +177,6 @@ export const QuestionPile = memo(function QuestionPile({ groups, remaining, conn
   const [search, setSearch] = useState("");
   const back = useRef<HTMLButtonElement>(null);
   const origin = useRef<string>(undefined);
-  const item = useRef<HTMLButtonElement>(null);
   const current = groups.findIndex(group => group.text === view?.text);
   const selected = groups[current];
   const many = groups.length > 1;
@@ -136,17 +186,20 @@ export const QuestionPile = memo(function QuestionPile({ groups, remaining, conn
   useLayoutEffect(() => {
     if (!view) return;
     const panel = dialog.current!;
-    if (!panel.open) panel.showModal();
     panel.scrollTop = 0;
-    if (!view.text && item.current) {
-      item.current.focus({ preventScroll: true });
-      item.current.scrollIntoView({ block: "center" });
+    const item = panel.querySelector<HTMLButtonElement>("button[data-return]");
+    if (!view.text && item) {
+      item.focus({ preventScroll: true });
+      item.scrollIntoView({ block: "center" });
     } else if (!panel.querySelector(".paging button:focus:enabled")) {
       back.current?.focus({ preventScroll: true });
     }
   }, [view]);
 
   function show(text?: string) {
+    // Give the virtualizer a measurable viewport on its first layout, even
+    // in background WebViews where ResizeObserver can be suspended.
+    if (!dialog.current?.open) dialog.current?.showModal();
     if (text) origin.current = text;
     setView({ text });
   }
@@ -201,13 +254,7 @@ export const QuestionPile = memo(function QuestionPile({ groups, remaining, conn
           {groups.length > 7 && <input type="search" aria-label="Search questions and names"
             placeholder="Search questions and names" value={search} onChange={e => setSearch(e.target.value)} />}
           {!matches.length && <p role="status">No matching questions.</p>}
-          <ol>
-            {matches.map(group => <li key={group.text}>
-              <button ref={group.text === origin.current ? item : undefined} onClick={() => show(group.text)}>
-                <CardText group={group} />
-              </button>
-            </li>)}
-          </ol>
+          {!!matches.length && <QuestionList key={query} matches={matches} origin={origin.current} read={show} />}
         </>}
       </div>}
     </dialog>

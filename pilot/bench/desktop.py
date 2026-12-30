@@ -40,7 +40,9 @@ def fixture(desk):
         audio = Path(clip).read_bytes()
 
         def busy(store, model, stop, received):
-            while not stop.is_set():
+            # Bound GPU work even if a hidden WebView stops responding.
+            end = time.monotonic() + 15
+            while not stop.is_set() and time.monotonic() < end:
                 model(audio)
         desk.worker = busy
     return desk.arguments(argparse.ArgumentParser())
