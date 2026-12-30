@@ -5,6 +5,7 @@ import sys
 
 from pilot import usb_desk
 from pilot.bench.desktop import fixture
+from pilot.sidecar import wait_for_exit
 
 
 if __name__ == "__main__" and sys.stdin.readline().strip() == "start":
@@ -13,6 +14,6 @@ if __name__ == "__main__" and sys.stdin.readline().strip() == "start":
 
     def ready(url, operator):
         print(json.dumps({"url": url, "event": usb_desk.EVENT, "token": operator}), flush=True)
-        sys.stdin.readline()
+        wait_for_exit()
 
     usb_desk.run(fixture(usb_desk), ready)
