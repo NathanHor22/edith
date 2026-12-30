@@ -1,0 +1,32 @@
+# Windows desktop checks
+
+Build from the repository root with `npm --prefix frontend run build`. Use the
+[Windows pilot environment](../README.md#windows-desktop-app) plus psutil 7
+in a test environment, then run `python -B -m pilot.bench.desktop` from the
+root. The default run creates a temporary USB desk, replaces device discovery,
+serial access and inference with fixtures and opens a hidden WebView2 window.
+It bypasses the launcher mutex for this simulated desk only.
+
+To exercise the GPU, set EDITH_BENCH_MODEL to a local Faster-Whisper directory,
+EDITH_BENCH_DEVICE to cuda, and EDITH_BENCH_WAV to one synthetic speech WAV.
+Expose CUDA libraries on the child process PATH. This decodes that clip in a
+loop while 500 **synthetic completed rows** arrive together. No timing here
+measures real badge audio to display or transcribing 500 different recordings.
+
+The JSON includes elapsed ms from process creation to board, enabled Start
+and first 500-row frame. Each interaction reports 100 warm samples in ms
+through layout, excluding paint. Hidden windows can suppress animation callbacks.
+An empty raf series cannot establish FPS. Peak MiB sums sampled working sets
+across the process tree, including shared pages. CPU seconds are sampled.
+A bench timeout or a wrong search result fails the run.
+
+## D0 baseline on 31 December 2026
+
+Windows, 1304 × 821 content at 100%, Ryzen 5 3600, RTX 3060, WebView2 159.
+The build was 90edb50. The existing USB trial stayed open. An idle mock run
+during Rust compilation is unsuitable for comparisons. The separate real Turbo
+load run reached the board at 3,005 ms, enabled Start at 12,046 ms and displayed
+the fixture at 12,162 ms. Peak working sets totalled 2,074 MiB. List opening
+was 36.5 ms median and 53.3 ms p95. Search and select p95 were 10.4 and 2.4 ms.
+Repeat on the same machine before drawing conclusions. See the
+[desktop rollout plan](../../docs/EDITH-DESKTOP.md).
