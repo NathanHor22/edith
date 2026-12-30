@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "desktop": "npm run typecheck && node desktop.mjs",
     "start": "npm run build && uv --directory ../voice run --locked --inexact uvicorn edith_voice.rehearsal:app --factory --host 127.0.0.1 --port 8783 --no-access-log",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && node build.mjs",
@@ -10,10 +11,12 @@
   },
   "dependencies": {
     "@tanstack/react-virtual": "3.15.6",
+    "@tauri-apps/api": "2.13.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",

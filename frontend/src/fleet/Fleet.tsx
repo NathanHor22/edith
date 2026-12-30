@@ -278,7 +278,7 @@ export function Fleet({ desk = httpDesk, initial }: { desk?: Desk; initial?: Ope
           <Readings frame={status.frame} time={status.time} room={room}
             setRoom={next => { setRoom(next); setBoard(undefined); setMessage(""); }}
             pending={pending} toggle={change} message={message} />}
-        {frame && !frame.wired && <a href="/voice/battery" target="_blank" rel="noopener noreferrer">Battery calculator</a>}
+        {!initial && frame && !frame.wired && <a href="/voice/battery" target="_blank" rel="noopener noreferrer">Battery calculator</a>}
       </dialog>
     </>;
   }

@@ -1,0 +1,342 @@
+#![cfg_attr(
+    all(not(debug_assertions), not(feature = "rehearsal")),
+    windows_subsystem = "windows"
+)]
+
+mod helper;
+use reqwest::{Client, RequestBuilder};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    time::Duration,
+};
+use tauri::{ipc::Channel, Manager, State};
+use tokio::sync::{oneshot, OnceCell};
+
+type Result<T> = std::result::Result<T, &'static str>;
+const OFFLINE: &str = "EDITH lost its local service. The temporary trial ended. Reopen EDITH.";
+
+#[derive(Deserialize)]
+struct Connection {
+    url: String,
+    event: String,
+    token: String,
+}
+
+fn valid(value: &str) -> bool {
+    (1..=90).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+impl Connection {
+    fn local(&self) -> bool {
+        self.url
+            .strip_prefix("http://127.0.0.1:")
+            .and_then(|p| p.parse::<u16>().ok())
+            .is_some_and(|p| p > 0)
+            && valid(&self.event)
+            && !self.token.is_empty()
+    }
+}
+
+struct Desk {
+    client: Client,
+    connection: OnceCell<Result<Connection>>,
+    helper: Mutex<Option<helper::Helper>>,
+    stream: Mutex<Option<(String, oneshot::Sender<()>)>>,
+    started: AtomicBool,
+}
+
+impl Desk {
+    fn connection(&self) -> Result<&Connection> {
+        if self
+            .helper
+            .lock()
+            .unwrap()
+            .as_mut()
+            .is_some_and(|p| !p.alive())
+        {
+            return Err(OFFLINE);
+        }
+        self.connection
+            .get()
+            .and_then(|r| r.as_ref().ok())
+            .ok_or(OFFLINE)
+    }
+    fn stop(&self) {
+        self.stream.lock().unwrap().take();
+        self.helper.lock().unwrap().take();
+    }
+}
+
+#[tauri::command]
+async fn connect(desk: State<'_, Desk>) -> Result<()> {
+    let ready = desk
+        .connection
+        .get_or_init(|| async {
+            let (helper, connection) = tauri::async_runtime::spawn_blocking(helper::start)
+                .await
+                .map_err(|_| OFFLINE)??;
+            *desk.helper.lock().unwrap() = Some(helper);
+            Ok(connection)
+        })
+        .await;
+    ready.as_ref().map(|_| ()).map_err(|e| *e)
+}
+
+#[derive(Serialize)]
+struct Reply {
+    status: u16,
+    body: String,
+}
+
+async fn send(req: RequestBuilder, connection: &Connection) -> Result<Reply> {
+    let response = req
+        .bearer_auth(&connection.token)
+        .timeout(Duration::from_secs(9))
+        .send()
+        .await
+        .map_err(|_| OFFLINE)?;
+    let status = response.status().as_u16();
+    let body = if response.status().is_success() {
+        response.text().await.map_err(|_| OFFLINE)?
+    } else {
+        String::new()
+    };
+    Ok(Reply { status, body })
+}
+
+#[tauri::command]
+async fn fleet(desk: State<'_, Desk>) -> Result<Reply> {
+    let Ok(c) = desk.connection() else {
+        return Ok(Reply {
+            status: 410,
+            body: String::new(),
+        });
+    };
+    send(
+        desk.client
+            .get(format!("{}/venue/v1/events/{}/fleet", c.url, c.event)),
+        c,
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Edit {
+    control: String,
+    included: bool,
+    name: Option<String>,
+}
+
+#[tauri::command]
+async fn change(desk: State<'_, Desk>, edit: Edit) -> Result<Reply> {
+    let c = desk.connection()?;
+    if !valid(&edit.control) {
+        return Err("Invalid badge");
+    }
+    let mut body = json!({"included": edit.included});
+    if let Some(name) = edit.name {
+        if !edit.control.starts_with("usb-")
+            || name.chars().count() > 48
+            || name.chars().any(char::is_control)
+        {
+            return Err("Invalid display name");
+        }
+        body["name"] = json!(name);
+    }
+    send(
+        desk.client
+            .put(format!(
+                "{}/venue/v1/events/{}/fleet/{}",
+                c.url, c.event, edit.control
+            ))
+            .json(&body),
+        c,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn start(desk: State<'_, Desk>, room: String, operation: String) -> Result<Reply> {
+    let c = desk.connection()?;
+    if !valid(&room) || !valid(&operation) {
+        return Err("Invalid room or operation");
+    }
+    let body = json!({"operation":operation,"room":room,"window_seconds":60,"upload_grace_seconds":45,"instant":true});
+    let reply = send(
+        desk.client
+            .post(format!("{}/voice/v1/events/{}/sessions", c.url, c.event))
+            .json(&body),
+        c,
+    )
+    .await?;
+    if (200..300).contains(&reply.status) {
+        desk.started.store(true, Ordering::Release);
+    }
+    Ok(reply)
+}
+
+#[tauri::command]
+fn unsubscribe(desk: State<'_, Desk>, key: String) {
+    let mut slot = desk.stream.lock().unwrap();
+    if slot.as_ref().is_some_and(|(id, _)| id == &key) {
+        slot.take();
+    }
+}
+
+// One subscription per window. Replacing it drops the old cancellation sender.
+// Split on bytes first, as a UTF-8 character can straddle HTTP chunks.
+#[tauri::command]
+async fn subscribe(
+    desk: State<'_, Desk>,
+    id: String,
+    key: String,
+    channel: Channel<serde_json::Value>,
+) -> Result<u16> {
+    let c = desk.connection()?;
+    if !valid(&id) || !valid(&key) {
+        return Err("Invalid subscription");
+    }
+    let (tx, mut cancel) = oneshot::channel();
+    *desk.stream.lock().unwrap() = Some((key, tx));
+    let req = desk
+        .client
+        .get(format!(
+            "{}/voice/v1/sessions/{}/live?view=board&compact=true",
+            c.url, id
+        ))
+        .bearer_auth(&c.token);
+    let mut response = tokio::select! {
+        _ = &mut cancel => return Err("Cancelled"),
+        r = req.send() => r.map_err(|_| OFFLINE)?,
+    };
+    let status = response.status().as_u16();
+    if response.status().is_success() {
+        tauri::async_runtime::spawn(async move {
+            let mut pending = Vec::new();
+            'feed: loop {
+                let chunk = tokio::select! {
+                    _ = &mut cancel => return,
+                    r = response.chunk() => match r {Ok(Some(bytes)) => bytes, _ => break},
+                };
+                pending.extend_from_slice(&chunk);
+                if pending.len() > 8 * 1024 * 1024 {
+                    break;
+                }
+                let mut consumed = 0;
+                while let Some(pos) = pending[consumed..].iter().position(|b| *b == b'\n') {
+                    let Ok(line) = std::str::from_utf8(&pending[consumed..consumed + pos]) else {
+                        break 'feed;
+                    };
+                    if channel.send(json!({"line":line})).is_err() {
+                        return;
+                    }
+                    consumed += pos + 1;
+                }
+                pending.drain(..consumed);
+            }
+            let _ = channel.send(json!({"end":true}));
+        });
+    }
+    Ok(status)
+}
+
+#[cfg(feature = "rehearsal")]
+#[tauri::command]
+fn benchmark(app: tauri::AppHandle, report: serde_json::Value) {
+    println!("REPORT {}", report);
+    app.exit(0);
+}
+
+fn main() {
+    #[cfg(not(feature = "rehearsal"))]
+    let Some(_guard) = helper::instance().expect("EDITH instance lock") else {
+        return;
+    };
+    let client = Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(4))
+        .read_timeout(Duration::from_secs(12))
+        .build()
+        .unwrap();
+    let builder = tauri::Builder::default().manage(Desk {
+        client,
+        connection: OnceCell::new(),
+        helper: Mutex::new(None),
+        stream: Mutex::new(None),
+        started: AtomicBool::new(false),
+    });
+    #[cfg(feature = "rehearsal")]
+    let builder = builder.on_page_load(|window, payload| {
+        if payload.event() == tauri::webview::PageLoadEvent::Finished {
+            window.eval(concat!("window.finishBenchmark=report=>window.__TAURI_INTERNALS__.invoke('benchmark',{report});\n",
+            include_str!("../../pilot/bench/board.js"))).unwrap();
+        }
+    }).invoke_handler(tauri::generate_handler![connect,fleet,change,start,subscribe,unsubscribe,benchmark]);
+    #[cfg(not(feature = "rehearsal"))]
+    let builder = builder
+        .setup(|app| {
+            app.get_webview_window("main").unwrap().show()?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let desk = window.state::<Desk>();
+                if desk.started.load(Ordering::Acquire) && !helper::confirm() {
+                    api.prevent_close();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            connect,
+            fleet,
+            change,
+            start,
+            subscribe,
+            unsubscribe
+        ]);
+    builder
+        .build(tauri::generate_context!())
+        .expect("EDITH failed to start")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<Desk>().stop();
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_endpoint_and_identifiers() {
+        for bad in [
+            "",
+            "../events",
+            "Q&A",
+            "user/room",
+            "?token=1",
+            &"a".repeat(91),
+        ] {
+            assert!(!valid(bad));
+        }
+        assert!(valid("usb-ABC_1"));
+        let mut c = Connection {
+            url: "http://127.0.0.1:34567".into(),
+            event: "one-badge".into(),
+            token: "test".into(),
+        };
+        assert!(c.local());
+        c.url.push_str("@other.invalid");
+        assert!(!c.local());
+    }
+}

@@ -42,15 +42,19 @@ export function useFleet(desk: Desk, initial?: Operator) {
       if (disposed || request) return;
       clearTimeout(timer);
       const controller = request = new AbortController();
+      let interval = 3000;
       const timeout = window.setTimeout(() => controller.abort(), 5000);
       try {
         const res = await desk.fleet(operator, controller.signal);
         if (disposed || controller !== request) return;
+        if (res.status === 410) return leave("The temporary trial ended. Reopen EDITH to start again.");
         if ([401, 403, 422].includes(res.status)) return leave("Check the event ID and operator token.");
         if (!res.ok) throw Error();
         const frame: Frame = await res.json();
         if (disposed || controller !== request) return;
         connected = true;
+        if (frame.wired && (frame.reader === "loading" ||
+          frame.badges.some(b => b.included && b.age === null))) interval = 400;
         setStatus({ frame, time: new Date().toLocaleTimeString([], { hour12: false }) });
       } catch {
         if (disposed || controller !== request) return;
@@ -61,7 +65,7 @@ export function useFleet(desk: Desk, initial?: Operator) {
         clearTimeout(timeout);
         if (controller === request) {
           request = undefined;
-          if (!disposed) timer = window.setTimeout(refresh, 3000);
+          if (!disposed) timer = window.setTimeout(refresh, interval);
         }
       }
     }
