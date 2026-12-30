@@ -33,6 +33,10 @@ def trial_arguments(parser):
                         help="use the Phase 9 confidence threshold even when the two fast readers agree")
     policy.add_argument("--trial-short-preserve", action="store_true",
                         help="check for lost language switches, amounts and negatives in short speech")
+    parser.add_argument("--trial-large-engine", choices=("fp16", "int8", "fused", "checked", "stable"),
+                        help="benchmark Phase 9 with a selected Large engine and skip redundant student calls")
+    parser.add_argument("--trial-large-batch", type=int, choices=(8, 12, 16),
+                        help="limit the experimental Large decoder batch (default 12)")
     parser.add_argument("--trial-short-only", action="store_true",
                         help="isolate short readers, set --model to the pair's Whisper directory")
     parser.add_argument("--trial-cascade", type=float, metavar="CUTOFF",
@@ -208,6 +212,10 @@ class MalaysianCTC(MalaysianTransducer):
 
 def trial_model(parser, args, load_model):
     slots = args.trial_prep_slots or args.trial_prep_processes
+    if args.trial_large_batch and not args.trial_large_engine:
+        parser.error("--trial-large-batch requires --trial-large-engine")
+    if args.trial_large_engine and not args.trial_short_preserve:
+        parser.error("--trial-large-engine requires --trial-short-preserve")
     review_policy = args.trial_short_agreement or args.trial_short_strict or args.trial_short_preserve
     if review_policy and not args.trial_short_gate:
         parser.error("short review policies require --trial-short-gate")
@@ -239,9 +247,16 @@ def trial_model(parser, args, load_model):
                 # Preparation has already run. Supply the same clip to both local readers.
                 # The gate keeps an extra Whisper model resident. Bound the
                 # large reader's working set on hosts with limited commit.
-                pair = local_model(whisper, device="cuda", workers=args.workers,
-                                   batch_size=12 if args.trial_short_gate else 24,
-                                   transducer_path=transducer, cpu_slots=3)
+                if args.trial_large_engine:
+                    from large_engine import TrialLarge
+
+                    cpu = MalaysianTransducer(transducer, 3)
+                    primary = TrialLarge(whisper, args.trial_large_batch or 12, args.trial_large_engine)
+                    pair = RojakWhisper(primary, cpu, parallel_slots=3)
+                else:
+                    pair = local_model(whisper, device="cuda", workers=args.workers,
+                                       batch_size=12 if args.trial_short_gate else 24,
+                                       transducer_path=transducer, cpu_slots=3)
                 if args.trial_short_gate:
                     from short_gate import CUTOFF, STRICT_CUTOFF, ShortGate, ShortStudent
 
@@ -249,8 +264,14 @@ def trial_model(parser, args, load_model):
                         gate = ShortGate(pair, ShortStudent(args.trial_short_gate),
                                          agreement=args.trial_short_agreement,
                                          cutoff=STRICT_CUTOFF if args.trial_short_strict else CUTOFF,
-                                         preserve_switches=args.trial_short_preserve)
+                                         preserve_switches=args.trial_short_preserve,
+                                         skip_redundant=bool(args.trial_large_engine),
+                                         reference=pair.primary.reference if args.trial_large_engine else None)
+                        if args.trial_large_engine:
+                            pair.primary.share_device(gate.student, gpu)
                     except Exception:
+                        if gate:
+                            gate.close()
                         pair.close()
                         raise
             except Exception:

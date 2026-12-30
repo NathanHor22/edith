@@ -110,18 +110,36 @@ def combine(primary, cpu, clip):
     return RojakWhisper(primary, lambda _: cpu)(clip)
 
 
+def lost_clause(student, large):
+    """Flag a Latin-script clause that shares no complete words with Large."""
+    heard = set(LATIN.findall(large.casefold()))
+    for clause in re.split(r"[?!.。？！]", student.casefold()):
+        words = LATIN.findall(clause)
+        if len(words) >= 3 and not heard.intersection(words):
+            return True
+    return False
+
+
 class ShortGate:
-    def __init__(self, pair, student, *, agreement=False, cutoff=CUTOFF, preserve_switches=False):
+    def __init__(self, pair, student, *, agreement=False, cutoff=CUTOFF, preserve_switches=False,
+                 skip_redundant=False, reference=None):
         self.pair, self.student = pair, student
         self.agreement = agreement
         self.cutoff = cutoff
         self.preserve_switches = preserve_switches
+        self.skip_redundant = skip_redundant
+        self.reference = reference
         self.lock = Lock()
         self.counts = Counter()
 
     def __call__(self, clip):
         cpu = candidate(self.pair.alternate, clip)
-        if self.preserve_switches:
+        reading = None
+        if self.preserve_switches and self.skip_redundant and SENSITIVE.search(cpu):
+            # A CPU cue blocks both mixed and accepted in preserve(). A Han
+            # reading wins unconditionally, otherwise Large must run.
+            choice = "skip_han" if HAN.search(cpu) else "skip_large"
+        elif self.preserve_switches:
             reading = self.student(clip)
             choice = preserve(cpu, reading)
         else:
@@ -131,13 +149,20 @@ class ShortGate:
                 choice = decide(cpu, reading, self.cutoff, agreement=self.agreement)
         with self.lock:
             self.counts[choice] += 1
-        if choice == "han":
+        if choice in ("han", "skip_han"):
             return cpu
         if choice == "mixed":
             return Drafts(reading.text, cpu or None, missing=None if cpu else "alternate")
         if choice == "accepted":
             return combine(lambda _: reading.text, cpu, clip)
-        return combine(self.pair.primary, cpu, clip)
+        draft = combine(self.pair.primary, cpu, clip)
+        if self.reference is not None and reading and lost_clause(reading.text, draft.text):
+            with self.lock:
+                self.counts["retry"] += 1
+            text = candidate(self.reference, clip)
+            if any(c.isalnum() for c in text):
+                return combine(lambda _: text, cpu, clip)
+        return draft
 
     def close(self):
         self.student.close()

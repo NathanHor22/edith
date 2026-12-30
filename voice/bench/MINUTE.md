@@ -5,6 +5,11 @@ request upload permits together**. It ends when the private speaker browser
 has 500 completed drafts. A receipt, preview, first draft, percentile or
 grouped topic count cannot stand in for the last draft.
 
+**Phase 10.** [Fused encoding and fixed-size rechecks](PHASE10.md)
+finished 500 short drafts in 85.445 seconds with the Phase 9 wording
+score. An earlier 74.470-second variant lost a time on a separate
+bilingual check. Neither meets the deadline.
+
 **Phase 9.** [Names, numbers and language switches](PHASE9.md) improved
 the short burst to 227 edits and 470 marked phrases. Both runs exceeded
 one minute. A fresh 48-question check matched the original pair.

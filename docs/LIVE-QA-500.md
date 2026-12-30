@@ -24,6 +24,11 @@ when one is empty. Break ties by arrival. Keep **In the list**, **On screen** an
 
 ## Evidence and limits
 
+**Phase 10.** [Faster local encoding and selective rechecks](../voice/bench/PHASE10.md)
+retained the Phase 9 short-burst wording score. The final trial delivered
+369 of 500 drafts in one minute and the last at 85.445 seconds. The
+venue worker stays unchanged.
+
 **Phase 9.** [Preserving bilingual questions](../voice/bench/PHASE9.md)
 kept 470 of 500 marked phrases on repeated short recordings. Two runs
 took 96.279 and 101.028 seconds. On 48 fresh scripts it matched the
