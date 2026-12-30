@@ -45,11 +45,13 @@ static bool write_frame(i2s_chan_handle_t tx, const int16_t *data)
 static struct {
     i2c_master_bus_handle_t bus;
     cue_t cue;
+    edith_cue_finished_fn finished;
 } playback;
 
 static void cue_task(void *arg)
 {
     cue_t cue = playback.cue;
+    edith_cue_finished_fn finished = playback.finished;
     i2s_chan_handle_t tx = NULL;
     const audio_codec_ctrl_if_t *ctrl = NULL;
     const audio_codec_if_t *dac = NULL;
@@ -109,17 +111,20 @@ finish:
     if (tx) i2s_del_channel(tx);
     if (!done && !atomic_load(&capture_busy)) ESP_LOGW("cue", "sound unavailable");
     atomic_store(&cue_busy, false);
+    if (finished) finished(cue, done);
     vTaskDelete(NULL);
 }
 
-void edith_audio_cue(i2c_master_bus_handle_t bus, cue_t cue)
+bool edith_audio_cue(i2c_master_bus_handle_t bus, cue_t cue, edith_cue_finished_fn finished)
 {
     if (!bus || !cue_frames(cue) || atomic_load(&capture_busy) || atomic_exchange(&cue_busy, true))
-        return;
+        return false;
     playback.bus = bus;
     playback.cue = cue;
-    if (xTaskCreate(cue_task, "cue", 5120, NULL, 3, NULL) != pdPASS)
-        atomic_store(&cue_busy, false);
+    playback.finished = finished;
+    if (xTaskCreate(cue_task, "cue", 5120, NULL, 3, NULL) == pdPASS) return true;
+    atomic_store(&cue_busy, false);
+    return false;
 }
 
 static esp_err_t init_rx(i2s_chan_handle_t *rx)

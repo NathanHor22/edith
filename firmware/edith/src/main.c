@@ -208,6 +208,11 @@ static bool redraw_card(void) {
     return display(true);
 }
 
+static void sound_result(cue_t cue, bool completed) {
+    printf("I SOUND %d %s\n", (int)cue, completed ? "OK" : "ERR");
+    fflush(stdout);
+}
+
 static void name_command(const char *line, uint32_t now) {
     static const char *const replies[] = {
         "I ERR", "I OK BEGIN", "I OK ROW", "I OK SHOW", "I OK CLEAR"
@@ -223,6 +228,11 @@ static void name_command(const char *line, uint32_t now) {
     } else if (!strcmp(line, "I STATUS")) {
         puts(name_card.visible ? "I ACTIVE" : name_card.lifetime_ms ? "I LOADING" :
              assignment_has_records() ? "I CHECK" : "I EMPTY");
+    } else if (!strncmp(line, "I SOUND ", 8)) {
+        // Replay just the cue. Never simulate a button, a recording or a meeting.
+        if (strlen(line) != 9 || line[8] < '1' || line[8] > '3') puts("I ERR");
+        else if (update_locked() || assignment_has_records() || !assignment_empty(&name_card) ||
+                 !edith_audio_cue(i2c, (cue_t)(line[8] - '0'), sound_result)) puts("I BUSY");
     } else if (!assignment_allows(line)) {
         puts("I ERR");
     } else {
@@ -435,7 +445,7 @@ void app_main(void) {
     button_init(&power, now, gpio_get_level(PIN_POWER) == 0); // still held from power-on
     wake_init(&wake, now);
     if (esp_reset_reason() == ESP_RST_POWERON && !update_locked())
-        edith_audio_cue(i2c, CUE_START);
+        edith_audio_cue(i2c, CUE_START, NULL);
     bool meeting_shown = false, released = false;
     for (;;) {
         now = now_ms();
@@ -530,7 +540,7 @@ void app_main(void) {
         if (next.live && next.state == EDITH_QUESTION_ARMED && !view.live)
             wake_request(&wake, now, WAKE_SERIAL);
         cue_t cue = cue_transition(view, next, meeting.state, prompt.state);
-        if (cue != CUE_NONE && !update_locked()) edith_audio_cue(i2c, cue);
+        if (cue != CUE_NONE && !update_locked()) edith_audio_cue(i2c, cue, NULL);
         view = next;
         if (verified && !peer_verified) wake_request(&wake, now, WAKE_SERIAL);
         peer_verified = verified;

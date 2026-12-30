@@ -11,7 +11,7 @@ pending question has a one-use recovery profile. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The identity card works
 without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
-## Speaker cues · 0.54.0
+## Speaker cues · 0.54.1
 
 The [cue generator](audio/cues.c) plays short, tapered sweeps on the
 compact badge. It uses the ES8311 output and an attached speaker.
@@ -26,6 +26,24 @@ No sound announces a session or the start of recording. Retries,
 weak or cancelled questions, private reminders and incomplete exchanges
 stay quiet. A capture request interrupts playback. The display remains
 the source of status if the speaker is absent or a cue is dropped.
+
+With an idle, returned badge connected by USB, run this from the repo
+root, replacing `PORT` with its serial port.
+
+```powershell
+uv --project pilot run --locked --extra card python -m pilot.sounds --port PORT
+```
+
+Listen for the three sounds in table order, about a second apart. The
+framed commands `I SOUND 1` through `I SOUND 3` play the normal cues
+without opening the microphone or creating an exchange or question.
+An `OK` reply confirms the audio driver finished. Check volume and
+speaker connection by ear.
+
+On one enrolled 0.54.1 badge, both USB passes completed all three cues.
+The badge rejected invalid cue numbers and a trailing suffix, stayed
+idle and returned a healthy storage report. This test covers playback
+on demand. It cannot measure sound pressure or confirm an audible result.
 
 The host tests check event selection, durations, amplitude and silent
 endpoints. On a compact test unit, check the level and listen for clicks

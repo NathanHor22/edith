@@ -4,6 +4,7 @@
 
 void assignment_init(void);
 bool assignment_has_records(void);
+bool assignment_empty(const name_card_t *card);
 void assignment_health(const char *challenge, uint32_t now);
 const char *assignment_voice(void);
 #ifdef EDITH_ENROLLED

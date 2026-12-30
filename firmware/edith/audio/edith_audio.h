@@ -16,8 +16,9 @@ typedef edith_audio_action_t (*edith_audio_control_fn)(void *context, size_t pcm
 /* Call at boot to hold GPIO7 low. Does not configure the codec or I2S. */
 esp_err_t edith_audio_hold_amplifier_off(void);
 
-/* Best effort. Never queue a stale confirmation behind another sound or a capture. */
-void edith_audio_cue(i2c_master_bus_handle_t bus, cue_t cue);
+/* Best effort. If started, notify the optional listener after output teardown. */
+typedef void (*edith_cue_finished_fn)(cue_t cue, bool completed);
+bool edith_audio_cue(i2c_master_bus_handle_t bus, cue_t cue, edith_cue_finished_fn finished);
 
 /* Call from a worker task after an explicit capture request. The caller owns the
  * live shared bus and at least EDITH_AUDIO_WAV_CAPACITY bytes of writable storage.

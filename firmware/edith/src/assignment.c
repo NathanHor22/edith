@@ -33,6 +33,7 @@ void assignment_health(const char *challenge, uint32_t now) {
     puts("A LOCKED");
 }
 bool assignment_has_records(void) { return false; }
+bool assignment_empty(const name_card_t *card) { return !card->visible && !card->lifetime_ms; }
 void assignment_tick(name_card_t *card) { (void)card; }
 const intro_t *assignment_introduction(const name_card_t *card, uint32_t now, bool next, bool close) {
     (void)card; (void)now; (void)next; (void)close;
@@ -138,6 +139,10 @@ void assignment_health(const char *challenge, uint32_t now) {
 bool assignment_has_records(void) {
     return !ready || !outbox_healthy() || outbox_count() != 0 ||
            !recovery_healthy() || recovery_pending() || notes_count();
+}
+
+bool assignment_empty(const name_card_t *card) {
+    return !owner[0] && !card->visible && !card->lifetime_ms && !pending.until && !outbox_count();
 }
 
 static void close_challenge(name_card_t *card) {
@@ -394,8 +399,7 @@ void assignment_command(const char *line, name_card_t *card, bool (*redraw)(void
         puts("A LOCKED");
         return;
     }
-    bool empty = !owner[0] && !card->visible && !card->lifetime_ms &&
-                 !pending.until && !outbox_count();
+    bool empty = assignment_empty(card);
 #ifdef EDITH_UPDATES
     if (!strncmp(line, "A BOOT ", 7) || !strncmp(line, "A CONFIRM ", 10)) {
         if (!empty || !update_command(line)) puts("A ERR");
