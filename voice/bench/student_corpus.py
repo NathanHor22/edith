@@ -100,15 +100,31 @@ def renderers(voices):
     return rate, render, receive  # Keep the native callback alive.
 
 
-def build(voices, out):
+def scripts(*, challenge=False):
+    lines = Path(__file__).with_name("student-check.tsv").read_text(encoding="utf8").splitlines()
+    splits = [("train", list(recipes())), ("dev", DEV), ("test", lines)]
+    if challenge:
+        extra = Path(__file__).with_name("phase8-check.tsv").read_text(encoding="utf8").splitlines()
+        splits.append(("challenge", extra))
+    seen = set()
+    for split, items in splits:
+        for item in items:
+            script = item.split("\t")[0]
+            text = " ".join(p[1:] for p in script.split("|")).casefold()
+            if text in seen:
+                raise ValueError("repeated script across corpus")
+            seen.add(text)
+    return splits[-1:] if challenge else splits
+
+
+def build(voices, out, *, challenge=False):
     import av
     import numpy as np
 
-    lines = Path(__file__).with_name("student-check.tsv").read_text(encoding="utf8").splitlines()
+    splits = scripts(challenge=challenge)
     rate, render, callback = renderers(voices)
     out.mkdir(parents=True, exist_ok=False)
-    seen = set()
-    for split, items in [("train", list(recipes())), ("dev", DEV), ("test", lines)]:
+    for split, items in splits:
         folder = out / split
         folder.mkdir()
         labels = []
@@ -116,9 +132,6 @@ def build(voices, out):
             script, *targets = item.split("\t")
             parts = script.split("|")
             label = " ".join(p[1:] for p in parts)
-            if label.casefold() in seen:
-                raise ValueError("repeated script across corpus")
-            seen.add(label.casefold())
             raw = b"".join(render(p) for p in parts)
             samples = np.frombuffer(raw, np.int16).reshape(1, -1)
             frame = av.AudioFrame.from_ndarray(samples, format="s16", layout="mono")
@@ -140,5 +153,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--voices", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--challenge", action="store_true", help="only render the separate Phase 8 questions")
     args = parser.parse_args()
-    build(args.voices, args.out)
+    build(args.voices, args.out, challenge=args.challenge)

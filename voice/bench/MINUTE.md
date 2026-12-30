@@ -5,6 +5,11 @@ request upload permits together**. It ends when the private speaker browser
 has 500 completed drafts. A receipt, preview, first draft, percentile or
 grouped topic count cannot stand in for the last draft.
 
+**Phase 8.** [Selective review of short questions](PHASE8.md) met the
+deadline in the confidence trial, with more wording errors than the
+original pair. Requiring agreement reduced that loss but exceeded the
+deadline. Keep both policies experimental.
+
 **Phase 7.** [Batched Scicom v8 and the original short-question pair](PHASE7.md)
 measures both time and wording for 500 long submissions and a separate
 mix of 400 long and 100 short submissions. All recordings are repeated

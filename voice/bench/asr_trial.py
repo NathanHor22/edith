@@ -24,6 +24,12 @@ def trial_arguments(parser):
                         help="batch the offline Scicom v8 transducer on CUDA 0")
     parser.add_argument("--trial-short-pair", nargs=2, metavar=("WHISPER_DIR", "TRANSDUCER_DIR"),
                         help="with GPU Scicom, keep the original pair for under eight seconds of speech")
+    parser.add_argument("--trial-short-gate", metavar="STUDENT_DIR",
+                        help="use the distilled model's confidence before calling the large short reader")
+    parser.add_argument("--trial-short-agreement", action="store_true",
+                        help="also send disagreements between the two fast readings to the large reader")
+    parser.add_argument("--trial-short-only", action="store_true",
+                        help="isolate short readers, set --model to the pair's Whisper directory")
     parser.add_argument("--trial-cascade", type=float, metavar="CUTOFF",
                         help="send uncertain fast readings to a second local pass")
     parser.add_argument("--trial-teacher", help="local large Whisper directory for the cascade")
@@ -64,11 +70,12 @@ class PreparedReader:
 class LengthReader(PreparedReader):
     """Choose by detected speech alone, independently of load and upload order."""
 
-    def __init__(self, reader, pair, slots, *, processes=False):
+    def __init__(self, reader, pair, slots, *, processes=False, gate=None):
         from scicom_gpu import prepare_features
 
         super().__init__(reader, slots, processes=processes, preprocess=partial(prepare_features, route_short=True))
         self.pair = pair
+        self.gate = gate
         self.lock = Lock()
         self.short = self.long = self.retries = 0
 
@@ -77,6 +84,8 @@ class LengthReader(PreparedReader):
 
         clip = prepare(audio)
         self.reader(features(clip))
+        if self.gate:
+            self.gate.student(clip)
         return self.pair(clip)
 
     def __call__(self, audio):
@@ -84,7 +93,7 @@ class LengthReader(PreparedReader):
         if isinstance(prepared, Speech):
             with self.lock:
                 self.short += 1
-            return self.pair(prepared)
+            return (self.gate or self.pair)(prepared)
         text = self.reader(prepared)
         with self.lock:
             self.long += 1
@@ -97,8 +106,45 @@ class LengthReader(PreparedReader):
         try:
             super().close()
         finally:
-            self.pair.close()
-        print(f"Short pair {self.short}, long GPU {self.long}, empty GPU retries {self.retries}", flush=True)
+            try:
+                if self.gate:
+                    self.gate.close()
+            finally:
+                self.pair.close()
+        print(f"Short clips {self.short}, long GPU {self.long}, empty GPU retries {self.retries}", flush=True)
+
+
+def short_clip(audio):
+    import gc
+
+    try:
+        clip = prepare(audio)
+        if sum(r["end"] - r["start"] for r in clip.regions) >= 8 * 16000:
+            raise ValueError("short-only benchmark received a long question")
+        return clip
+    finally:
+        gc.collect(0)
+
+
+class ShortOnly(PreparedReader):
+    """Measure a short-only workload without reserving memory for a second GPU encoder."""
+
+    def __init__(self, pair, gate, slots, *, processes):
+        super().__init__(gate or pair, slots, processes=processes, preprocess=short_clip)
+        self.pair, self.gate = pair, gate
+
+    def warm(self, audio):
+        clip = self.prepared(audio)
+        if self.gate:
+            self.gate.student(clip)
+        return self.pair(clip)
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            if self.gate:
+                self.pair.close()
 
 
 class SplitReader(PreparedReader):
@@ -157,31 +203,55 @@ class MalaysianCTC(MalaysianTransducer):
 
 def trial_model(parser, args, load_model):
     slots = args.trial_prep_slots or args.trial_prep_processes
-    if args.trial_short_pair and not args.trial_scicom_gpu:
-        parser.error("--trial-short-pair requires GPU Scicom")
-    if args.trial_scicom_gpu:
+    if args.trial_short_agreement and not args.trial_short_gate:
+        parser.error("--trial-short-agreement requires --trial-short-gate")
+    if args.trial_short_gate and not args.trial_short_pair:
+        parser.error("--trial-short-gate requires --trial-short-pair")
+    if args.trial_short_only and (not args.trial_short_pair or args.trial_scicom_gpu):
+        parser.error("short-only requires --trial-short-pair without --trial-scicom-gpu")
+    if args.trial_short_only and (not args.model or Path(args.model).resolve() != Path(args.trial_short_pair[0]).resolve()):
+        parser.error("short-only uses the Whisper directory from --trial-short-pair as --model")
+    if args.trial_short_pair and not (args.trial_scicom_gpu or args.trial_short_only):
+        parser.error("--trial-short-pair requires GPU Scicom or --trial-short-only")
+    if args.trial_scicom_gpu or args.trial_short_only:
         from scicom_gpu import ScicomGPU, prepare_features
 
         if (args.device != "cuda" or args.device_index or args.batch_size < 2
                 or args.workers < args.batch_size or args.trial_beam_size or args.trial_guided
                 or args.trial_offload or args.rojak_model or args.transducer or args.progressive
                 or args.trial_scicom or args.trial_cascade is not None or args.trial_teacher or args.trial_checker):
-            parser.error("GPU Scicom needs batched CUDA 0, optionally with --trial-short-pair")
+            parser.error("Scicom and short trials need batched CUDA 0 without unrelated readers")
         if args.trial_short_pair and (args.workers < 24 or args.cpu_slots != 3):
             parser.error("short pair needs >=24 workers and three CPU slots")
-        gpu = ScicomGPU(args.model, args.batch_size)
+        gpu = None if args.trial_short_only else ScicomGPU(args.model, args.batch_size)
         if args.trial_short_pair:
             from edith_voice.worker import local_model
 
             whisper, transducer = args.trial_short_pair
+            gate = None
             try:
                 # Preparation has already run. Supply the same clip to both local readers.
-                pair = local_model(whisper, device="cuda", workers=args.workers, batch_size=24,
+                # The gate keeps an extra Whisper model resident. Bound the
+                # large reader's working set on hosts with limited commit.
+                pair = local_model(whisper, device="cuda", workers=args.workers,
+                                   batch_size=12 if args.trial_short_gate else 24,
                                    transducer_path=transducer, cpu_slots=3)
+                if args.trial_short_gate:
+                    from short_gate import ShortGate, ShortStudent
+
+                    try:
+                        gate = ShortGate(pair, ShortStudent(args.trial_short_gate),
+                                         agreement=args.trial_short_agreement)
+                    except Exception:
+                        pair.close()
+                        raise
             except Exception:
-                gpu.close()
+                if gpu:
+                    gpu.close()
                 raise
-            return LengthReader(gpu, pair, slots or 2, processes=bool(args.trial_prep_processes))
+            if args.trial_short_only:
+                return ShortOnly(pair, gate, slots or 2, processes=bool(args.trial_prep_processes))
+            return LengthReader(gpu, pair, slots or 2, processes=bool(args.trial_prep_processes), gate=gate)
         return PreparedReader(gpu, slots or 2, preprocess=prepare_features,
                               processes=bool(args.trial_prep_processes))
     if args.trial_offload and not args.trial_guided:

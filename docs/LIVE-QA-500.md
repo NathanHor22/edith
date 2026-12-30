@@ -24,6 +24,12 @@ when one is empty. Break ties by arrival. Keep **In the list**, **On screen** an
 
 ## Evidence and limits
 
+**Phase 8.** [Confidence routing](../voice/bench/PHASE8.md) delivered all
+500 short drafts in 54.702 seconds in an isolated test. It made 366 edits
+compared with 307 for the original pair. Requiring agreement between
+fast readers reduced this to 324 edits but took 94.708 seconds. Neither
+policy qualifies for the venue yet.
+
 **Phase 7.** [Batched Scicom v8 with the earlier pair for short speech](../voice/bench/PHASE7.md)
 delivered all 500 private drafts in 54.390 to 56.362 seconds in three
 tests with 400 long and 100 short recordings. The short questions kept
