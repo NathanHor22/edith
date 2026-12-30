@@ -142,10 +142,7 @@ function Rehearsal() {
     void load(false);
     return () => pending.current?.abort();
   }, []);
-  if (!session) return <><Header status="Rehearsal" />
-    {error ? <p role="alert">{error} <button onClick={() => load(false)}>Try again</button></p> :
-      <p className="empty">Connecting…</p>}</>;
-  return <Board session={session} leave={leave} replay={() => load(true)} />;
+  return <Board session={session} leave={leave} error={error} replay={() => load(!error)} />;
 }
 
 export function Live() {

@@ -46,7 +46,6 @@ fieldset {margin: 0; min-width: 0; padding: 0; border: none; display: grid; gap:
 label {display: grid; gap: .4rem; font-weight: 600; font-size: .94rem; min-width: 0}
 #enter {width: 100%; background: var(--accent); padding: .94rem; font-size: 1rem}
 #error {color: var(--accent)}
-.replay {background: var(--accent)}
 .meters {display: flex; justify-content: space-between; align-items: baseline; gap: 1.4rem; padding: clamp(20px, 4vh, 44px) 0; border-bottom: 2px solid}
 .meters span, #status, h2, .eyebrow {
   font-size: clamp(12px, 1.02vw, 19px); font-weight: 650; letter-spacing: .09em; text-transform: uppercase;
@@ -100,29 +99,3 @@ h2 {margin: 0; padding: 1.7rem 0 1rem; justify-content: space-between; border-bo
 
 .desk-links {display:flex; flex-wrap:wrap; gap:1rem; margin-top:1.25rem; font-size:.94rem}
 .desk-links a {color:var(--accent); font-weight:600}
-
-/* Live room. Only the questions and a small connection indicator stay on screen. */
-.board header {gap:clamp(.7rem,2vw,2.25rem)}
-.board h1 {font-size:clamp(1.15rem,1.9vw,2.2rem); letter-spacing:-.04em; border-left:1px solid var(--line); padding-left:clamp(.7rem,2vw,2.25rem)}
-.board #status {text-transform:none; font-size:clamp(.92rem,1.1vw,1.4rem); letter-spacing:0; color:var(--muted); font-weight:500}
-.board #groups {list-style:none; margin:0; padding:0}
-.board .question {align-items:center; padding:.92em 0; text-wrap:pretty; font-size:clamp(1.6rem,3.1vw,4.2rem)}
-.board .question span {min-width:0; max-width:42ch; text-wrap:balance}
-.board .question:first-child {font-size:clamp(2.15rem,4.7vw,6.7rem); letter-spacing:-.045em; line-height:1.1; font-weight:600}
-.board .question:first-child span {max-width:29ch}
-.board .question b {font-size:clamp(1.05rem,1.75vw,2.2rem); font-weight:600; letter-spacing:-.025em; background:#f6e7df; padding:.28em .6em; border-radius:2em}
-.waiting {display:grid; justify-items:center; align-content:center; text-align:center; min-height:66vh}
-.waiting p {font-size:clamp(2rem,5vw,6rem); margin:.35em 0 .14em; line-height:1.1; font-weight:600; letter-spacing:-.05em}
-.waiting span {color:var(--muted); font-size:clamp(1.1rem,2vw,2rem)}
-.voice-mark {display:flex; align-items:center; gap:.36em; font-size:clamp(16px,2vw,32px); color:var(--accent)}
-.voice-mark i {width:.28em; height:.74em; border-radius:1rem; background:currentColor}
-.voice-mark i:nth-child(even) {height:1.6em}
-.voice-mark i:nth-child(3) {height:2.55em}
-@media(max-width:570px) {
-  .board header {gap:.5rem}
-  .board .brand {font-size:0}
-  .board .brand i {font-size:18px}
-  .board h1 {border:0; padding:0}
-  .board #status {font-size:.78rem; gap:.33rem}
-  .board button {font-size:.84rem; padding:.58rem .64rem}
-}

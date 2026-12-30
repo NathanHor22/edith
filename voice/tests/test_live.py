@@ -10,7 +10,7 @@ import sqlite3
 import sys
 import time
 import wave
-from contextlib import closing
+from contextlib import closing, contextmanager
 from threading import Thread
 
 import httpx
@@ -18,7 +18,7 @@ import pytest
 import uvicorn
 from fastapi import HTTPException
 
-from edith_voice import VoiceStore, create_app
+from edith_voice import VoiceStore, create_app, rehearsal
 from edith_voice.live import snapshot
 from edith_voice.rojak import RojakWhisper
 from edith_voice.worker import work_one
@@ -30,11 +30,9 @@ STAFF = {"Authorization": "Bearer " + ADMIN}
 VIEW = {"Authorization": "Bearer " + SCREEN}
 
 
-@pytest.fixture
-def venue(tmp_path):
-    path = tmp_path / "venue.db"
-    with closing(VoiceStore(path)) as store, closing(VoiceStore(path)) as worker, closing(socket.socket()) as sock:
-        app = create_app(store, staff_token={"demo": ADMIN, "other": "z" * 30}, screen_token={"demo": SCREEN})
+@contextmanager
+def serve(app):
+    with closing(socket.socket()) as sock:
         sock.bind(("127.0.0.1", 0))
         server = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False))
         thread = Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
@@ -45,11 +43,20 @@ def venue(tmp_path):
                 assert thread.is_alive() and time.monotonic() < deadline
                 time.sleep(0.01)
             with httpx.Client(base_url=f"http://127.0.0.1:{sock.getsockname()[1]}", timeout=3, trust_env=False) as client:
-                yield client, worker
+                yield client
         finally:
             server.should_exit = True
             thread.join(5)
             assert not thread.is_alive()
+
+
+@pytest.fixture
+def venue(tmp_path):
+    path = tmp_path / "venue.db"
+    with closing(VoiceStore(path)) as store, closing(VoiceStore(path)) as worker:
+        app = create_app(store, staff_token={"demo": ADMIN, "other": "z" * 30}, screen_token={"demo": SCREEN})
+        with serve(app) as client:
+            yield client, worker
 
 
 def open_room(client):
@@ -147,6 +154,36 @@ def test_instant_session_shows_only_final_text_and_merges_repeats(venue):
 
 
 @pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1", reason="requires a local browser")
+def test_rehearsal_keeps_focus_and_groups_questions_on_a_phone(monkeypatch):
+    from playwright.sync_api import sync_playwright, expect
+
+    monkeypatch.delenv("EDITH_REHEARSAL_CLIPS", raising=False)
+    monkeypatch.delenv("EDITH_REHEARSAL_MODEL", raising=False)
+    with serve(rehearsal.app()) as client, sync_playwright() as driver:
+        browser = driver.chromium.launch(channel="msedge" if sys.platform == "win32" else None)
+        page = browser.new_page(viewport={"width": 320, "height": 640}, reduced_motion="reduce")
+        starts = []
+        page.on("request", lambda r: starts.append(r.post_data_json["replay"]) if r.url.endswith("/practice") else None)
+        page.goto(str(client.base_url.join("/rehearsal")))
+        replay = page.locator(".replay")
+        expect(page.locator(".question")).to_have_count(3)
+        replay.press("Enter")
+        expect(replay).to_be_disabled()
+        expect(replay).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(page.locator(".current .question span")).to_have_text(rehearsal.BATTERY)
+        expect(replay).to_be_enabled(timeout=12000)
+        expect(page.locator(".current .question span")).to_have_text(rehearsal.BATTERY)
+        expect(replay).to_be_focused()
+        expect(page.locator(".current .frequency")).to_have_text("Asked 4 times")
+        expect(page.locator(".earlier .question span")).to_have_text([rehearsal.SAMPLES[5], rehearsal.WIFI])
+        expect(page.locator(".earlier .frequency")).to_have_text(["Asked once", "Asked 2 times"])
+        assert starts == [False, True]
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1", reason="requires a local browser")
 def test_default_live_dashboard_updates_without_review_or_other_windows(venue):
     from playwright.sync_api import sync_playwright, expect
 
@@ -168,6 +205,7 @@ def test_default_live_dashboard_updates_without_review_or_other_windows(venue):
             page.click("#enter")
         sid = opened.value.json()["id"]
         expect(page.locator("#display")).to_be_visible()
+        expect(page.locator(".waiting")).to_contain_text("Press + on your badge and speak.")
         count = 500 if os.getenv("EDITH_VOICE_FULL_BURST") == "1" else 5
         enqueue(worker, sid, count)
         expect(page.locator("#status")).to_contain_text("Transcribing")
@@ -178,8 +216,14 @@ def test_default_live_dashboard_updates_without_review_or_other_windows(venue):
         expect(page.locator("#status")).to_have_text("Live")
         expect(page.locator(".question")).to_have_count(5)
         expect(page.locator(".question span").first).to_have_text("Where is room " + str((count - 1) % 4) + "?")
+        expect(page.locator(".current h2")).to_have_text("Latest question")
+        expect(page.locator(".earlier .question")).to_have_count(4)
+        if count == 500:
+            expect(page.locator(".current .frequency")).to_have_text("Asked 125 times")
+        else:
+            expect(page.locator(".frequency")).to_have_text(["Asked once"] * count)
         assert page.locator(".question").evaluate_all(
-            "rows => rows.reduce((n,r) => n + Number(r.querySelector('b')?.textContent.slice(1) ?? 1), 0)") == count
+            "rows => rows.reduce((n,r) => n + Number(r.querySelector('.frequency b')?.textContent ?? 1), 0)") == count
         assert not page.locator("button, textarea, #queue, #tools, #mode").count()
         assert not any(url.endswith(("/review", "/audio")) for url in requests)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

@@ -30,11 +30,15 @@ export function request(token: string, signal: AbortSignal, body?: object): Requ
   return { method: "POST", body: JSON.stringify(body), headers, signal };
 }
 
+const connecting: State = { synced: 0, status: "Connecting" };
+
 // NDJSON deltas replace complete fields. A fresh connection starts with a
 // snapshot. Never append a re-sent row or carry a draft into another view.
-export function useStream(session: Connection, onClosed: (reason: string) => void): State {
-  const [state, setState] = useState<State>({ synced: 0, status: "Connecting" });
+export function useStream(session: Connection | undefined, onClosed: (reason: string) => void): State {
+  const [state, setState] = useState<State & { source?: Connection }>(connecting);
   useEffect(() => {
+    if (!session) return;
+    const source = session;
     let disposed = false;
     let retry: number | undefined;
     let delay = 400;
@@ -44,8 +48,8 @@ export function useStream(session: Connection, onClosed: (reason: string) => voi
       const timeout = () => attempt.abort();
       let watchdog = window.setTimeout(timeout, 12000);
       try {
-        const url = "v1/sessions/" + session.id + "/live?view=" + session.view;
-        const response = await fetch(url, request(session.token, attempt.signal));
+        const url = "v1/sessions/" + source.id + "/live?view=" + source.view;
+        const response = await fetch(url, request(source.token, attempt.signal));
         if (disposed) return;
         if ([401, 403, 404, 422].includes(response.status)) {
           onClosed("Check the view, session ID and access token.");
@@ -70,7 +74,7 @@ export function useStream(session: Connection, onClosed: (reason: string) => voi
             if (msg.type === "snapshot") frame = msg;
             else if (frame) frame = { ...frame, ...msg };
             else throw Error();
-            setState({ frame, status: "Live", synced: performance.now() });
+            setState({ source, frame, status: "Live", synced: performance.now() });
             clearTimeout(watchdog);
             watchdog = window.setTimeout(timeout, 12000);
             delay = 400;
@@ -83,10 +87,13 @@ export function useStream(session: Connection, onClosed: (reason: string) => voi
         attempt.abort();
       }
       if (disposed) return;
-      setState(last => ({
-        ...last, status: "Reconnecting",
-        frame: last.frame && { ...last.frame, feed: last.frame.feed?.filter(item => !item.preview) },
-      }));
+      setState(last => {
+        const { frame, synced } = last.source === source ? last : connecting;
+        return {
+          source, synced, status: "Reconnecting",
+          frame: frame && { ...frame, feed: frame.feed?.filter(item => !item.preview) },
+        };
+      });
       retry = window.setTimeout(connect, delay);
       delay = Math.min(5000, delay * 2);
     }
@@ -97,5 +104,6 @@ export function useStream(session: Connection, onClosed: (reason: string) => voi
       attempt.abort();
     };
   }, [session, onClosed]);
-  return state;
+  // Replay keeps the header mounted. Never show a previous room's snapshot.
+  return state.source === session ? state : connecting;
 }
