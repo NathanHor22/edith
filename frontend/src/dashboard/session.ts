@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 export type Role = "moderator" | "speaker" | "stage" | "board";
 export type Connection = { id: string; token: string; view: Role; base?: string };
 export type Draft = { device: string; id: string; text: string; alternative?: string };
-export type Group = { text: string; count: number };
+export type Group = { text: string; count: number; names?: string[] };
 export type Reading = { text: string; approved: boolean; preview?: boolean };
 export type Match = { group: string; representative: string };
 export type Frame = {

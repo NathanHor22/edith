@@ -1,4 +1,4 @@
-@import "../dashboard/board.css";
+
 :root {
   --ink:#20221e; --muted:#62645c; --paper:#f6f5ef; --line:#cfcec5;
   --red:#ba391d; --green:#206c4d; --blue:#315e86;
@@ -129,42 +129,145 @@ summary {cursor:pointer;font-weight:bold}
   header {gap:.5rem}
 }
 
-/* The operator can return to the same fleet without another sign-in. */
-.available {display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding:1rem 0}
-.launch {display:flex;align-items:center;gap:1.2rem;flex-wrap:wrap}
-.launch input {width:9rem;margin-left:.5rem}
-#start,.participation,#leave {border:1px solid var(--line);padding:.65rem 1rem;min-height:44px;border-radius:5px}
-#start {background:var(--ink);border-color:var(--ink);color:white;padding:.9rem 1.6rem}
-#start:is(:hover,:focus-visible):enabled {background:var(--red);border-color:var(--red)}
-#leave:hover,.participation:is(:hover,:focus-visible):enabled {background:#e7e6df;text-decoration:none;border-color:var(--ink)}
-#start:active:enabled,.participation:active:enabled {background:#86371f;color:white}
-.hint {color:var(--muted);font-size:1.1rem;margin-top:2rem}
+/* The operator can manage badges without leaving the question board. */
+body:has(.host) {width:100%;margin:0;background:#060b17}
+body:has(#fleet-panel[open]) {overflow:hidden}
+.host {
+  --ice:#83f3ff; --edge:#90caff36; --pale:#b7c7db; --white:#f4f9ff;
+  --pad:clamp(1.15rem,4vw,5rem); --bar:clamp(4.9rem,10vh,7rem);
+  min-height:100svh; color:var(--white);
+  font-family:"Segoe UI Variable Display","Segoe UI",Arial,sans-serif;
+  background:radial-gradient(ellipse 59% 52% at 50% 40svh,#0b1d3a 0%,transparent 100%),
+    linear-gradient(#070d1b,#050913 95svh);
+}
+.host header {margin:0 var(--pad);min-height:var(--bar);gap:1rem;border-bottom:1px solid var(--edge)}
+.host .brand {font:750 clamp(1.2rem,1.6vw,1.9rem)/1 Arial,sans-serif;letter-spacing:.18em;gap:.64em}
+.host .brand i {color:var(--ice);border-color:currentColor}
+.host .brand i:after {background:currentColor}
+.host button {
+  min-height:3.2em; padding:0 1.28em; border-radius:.58em; gap:.64em;
+  font-size:clamp(.96rem,1.16vw,1.35rem); line-height:1; font-weight:600;
+  display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;
+  background:#0e192c; border:1px solid #39516b;
+}
+.host button svg {width:1.25em;height:1.25em}
+.host #manage {margin-left:auto}
+.host #manage b {font-weight:500;color:var(--ice);font-variant-numeric:tabular-nums}
+.host #start {min-width:10.3em;background:var(--ice);color:#031926;border-color:var(--ice);font-weight:700}
+.host #start svg {width:.9em;height:.9em}
+.host button:focus-visible {outline-color:white;outline-offset:5px}
+.host button:is(:hover,:focus-visible):enabled {background:#183149;border-color:var(--ice)}
+.host #start:is(:hover,:focus-visible):enabled {background:#bcfcff;box-shadow:0 0 30px #71f8ff30}
+.host button:active:enabled,.host #start:active:enabled {box-shadow:inset 0 0 0 3px #0004}
+.host #start:disabled {opacity:1;background:#192637;color:#a3b7cc;border-color:#2a4054}
+.host #start[data-active=true] {background:#0e2b2c;color:#8effd0;border-color:#2d776a}
+.host #start[data-active=true]:before {content:"";background:currentColor;width:.54em;height:.54em;border-radius:50%;box-shadow:0 0 .75em #60f2bb88}
+.host [role=timer] {font-variant-numeric:tabular-nums;font-weight:500}
+.host .spotlight {
+  position:relative; display:flex; flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;padding:3svh 0 10svh;min-height:calc(100svh - var(--bar));overflow:hidden;
+}
+.host .voice-mark {width:clamp(760px,100vw,155svh);max-height:45svh;flex:none;pointer-events:none}
+.voice-mark g:last-child {filter:drop-shadow(0 0 6px #42edff99)}
+.host .current {width:min(89%,100rem);margin:clamp(1.25rem,3.8vh,3.6rem) auto 0}
+.host h2,.host .question span {margin:0;text-wrap:balance;letter-spacing:-.04em}
+.host h2 {font-size:clamp(2.35rem,5.2vw,7rem);font-weight:600;line-height:1.08}
+.host p {font-size:clamp(1.08rem,1.65vw,2.25rem);color:var(--pale);margin:1.2em auto 0;text-wrap:balance;line-height:1.65}
+.host .waiting strong {color:var(--ice);font-weight:600}
+.host kbd {
+  display:inline-grid; place-items:center; vertical-align:.04em; width:1.32em;height:1.32em;
+  margin:0 .12em;color:var(--ice);font:600 1em/1 Arial,sans-serif;
+  border:1px solid #6fbaceaa; border-radius:.27em;background:#162f41;box-shadow:0 2px #325b70;
+}
+.host .spotlight:has(.question) {min-height:calc(100svh - var(--bar));padding-block:6svh 10svh}
+.host:has(#groups) .spotlight {min-height:62svh;padding-block:5svh 8svh}
+.host .spotlight:has(.question) .voice-mark {width:clamp(24rem,39vw,56rem);max-height:15svh}
+.host .author {display:flex;align-items:center;justify-content:center;gap:.6em 1.1em;flex-wrap:wrap}
+.host .byline {font-size:clamp(1.5rem,2.9vw,3.75rem);font-weight:600;line-height:1.18;color:var(--ice);overflow-wrap:anywhere}
+.host .byline small {font-size:.7em;font-weight:400}
+.host .frequency {font-size:clamp(1rem,1.4vw,1.75rem);font-weight:500;color:var(--pale)}
+.host .question span {display:block;font-size:clamp(2rem,5vw,6.35rem);font-weight:600;line-height:1.13;
+  margin-top:.42em;overflow-wrap:anywhere;white-space:pre-wrap}
+.host .current [data-long=true] span {font-size:clamp(1.55rem,3.45vw,4.35rem);text-wrap:pretty}
+.host #groups {width:min(89%,100rem);margin:0 auto;padding:0 0 4rem;list-style:none}
+.host #groups li {border-top:1px solid var(--edge);padding:clamp(1.4rem,2.4vw,3rem) 0}
+.host #groups .author {justify-content:flex-start}
+.host #groups .byline {font-size:clamp(1.15rem,1.65vw,2.1rem)}
+.host #groups span {font-weight:450;font-size:clamp(1.45rem,2.8vw,3.8rem);letter-spacing:-.02em;text-wrap:pretty}
+@media(prefers-reduced-motion:no-preference) {
+  .host button {transition:background-color .16s,border-color .16s,box-shadow .16s}
+  .host button svg {transition:transform .14s}
+  .host button:is(:hover,:focus-visible):enabled svg {transform:translateY(-2px)}
+  .host button:active:enabled svg {transform:translateY(1px)}
+  .host .current .question {animation:reveal .26s ease-out}
+  .host[data-working=true] .voice-mark g:last-child path {animation:listen .48s ease-in-out infinite alternate}
+  .host[data-working=true] .voice-mark g:last-child path:nth-child(even) {animation-delay:-.38s}
+  .host[data-working=true] .voice-mark g:last-child path:nth-child(3n) {animation-delay:-.22s}
+  @keyframes listen {from{transform:scaleY(.42)}to{transform:scaleY(1.48)}}
+  @keyframes reveal {from{opacity:.2;transform:translateY(.25em)}}
+}
+@media(max-width:650px) {
+  .host header {gap:.55rem}
+  .host .brand {font-size:0;gap:0}
+  .host .brand i {font-size:1.28rem}
+  .host button {font-size:.9rem;padding:0 .86em;gap:.46em}
+  .host #manage span {display:none}
+  .host #start {min-width:8.6em}
+  .host p {max-width:18em}
+  .host .voice-mark {width:216vw;max-height:40svh}
+  .host .spotlight:has(.question) .voice-mark {width:105vw}
+  .host .spotlight {padding-bottom:12svh}
+}
+@media(max-width:365px) {
+  .host #start svg {display:none}
+  .host #start {min-width:7.8em}
+  .host header {margin-inline:.85rem}
+}
+
+/* Badge controls stay in one keyboard-accessible overlay. */
+#fleet-panel {
+  --ink:#f1f6ff;--muted:#aabfd7;--blue:#88cbff;--line:#324661;--red:#ffac87;--green:#8effd0;
+  background:#101a2b;color:var(--ink);border:1px solid var(--line);border-radius:1rem;
+  width:min(94%,1420px);max-height:90svh;overscroll-behavior:contain;padding:1.6rem clamp(1rem,3vw,3rem) 2rem;
+}
+#fleet-panel:has(.wired) {width:min(94%,850px)}
+#fleet-panel::backdrop {background:#010611cc}
+#fleet-panel input,#fleet-panel select {background:#091322;border-color:var(--line)}
+#fleet-panel h2 {font-size:clamp(1.85rem,3vw,3rem);letter-spacing:-.03em;margin:0}
+#fleet-panel .heading {margin:1.45rem 0 1rem}
+#fleet-panel tbody tr:hover,#fleet-panel .metrics button:hover {background:#162337}
+#fleet-panel #notice {background:#342734}
+#fleet-panel .metrics button[aria-pressed=true]:before {background:#83f3ff}
+#fleet-panel .metrics button[aria-pressed=true] {color:#83f3ff}
+#fleet-panel #signal {margin:0 auto 0 0}
+.panel-tools,.available,.launch {display:flex;align-items:center;gap:.8rem}
+.panel-tools {justify-content:end}
+.available {border-top:1px solid var(--line);padding:1rem 0}
+.available input {margin-left:auto;width:14em}
+.launch input {width:10rem}
+.participation,#leave,#done {border:1px solid #4f6279;padding:.65rem 1rem;min-height:44px;border-radius:.47rem}
+#done {background:#83f3ff;color:#031926}
+#leave:is(:hover,:focus-visible),.participation:is(:hover,:focus-visible):enabled {background:#223d56;border-color:#83f3ff}
+#done:is(:hover,:focus-visible) {background:#bcfcff}
+#done:active,#leave:active,.participation:active:enabled {box-shadow:inset 0 0 0 3px #0004}
+.hint {color:var(--muted);font-size:1rem;margin-top:2rem}
 .wired :is(th,td):is(:nth-child(3),:nth-child(4),:nth-child(5)) {display:none}
 .wired .metrics {display:none}
-.wired table {margin-top:2rem;font-size:1.1rem}
-.wired td:first-child {font-size:1.1rem}
-.wired .heading {margin-top:clamp(2rem,9vh,6rem)}
-@media(max-width:1050px) {
+.wired table {margin-top:1.5rem}
+.wired td:first-child {overflow-wrap:anywhere;white-space:normal;font:600 1.15rem "Segoe UI",sans-serif}
+.wired td:first-child small {display:block;margin:0}
+@media(max-width:1170px) {
   #view:not(.wired) :is(td,th) {white-space:normal}
   .heading {align-items:start;flex-direction:column;gap:1.25rem}
 }
-@media(max-width:540px) {
-  .launch {display:grid;gap:.8rem;width:100%}
-  .launch label {display:flex;align-items:center;justify-content:space-between}
-  .launch input {flex:1;width:auto}
-  #start {width:100%}
+@media(max-width:550px) {
+  .panel-tools {gap:.55rem;font-size:.88rem}
+  #leave,#done {padding:.55rem .72rem}
+  .available {flex-wrap:wrap}
+  .available strong {width:100%}
+  .available input {margin-left:0;flex:1;width:0}
   .wired td:last-child {grid-column:1/-1}
   .wired td:last-child:before {display:none}
   .wired .participation {width:100%}
   .wired td {white-space:normal;overflow-wrap:anywhere}
 }
-
-/* Fleet serves a different base stylesheet from the public projector. */
-body:has(.board) {margin:0}
-.board {--accent:var(--red)}
-.board #status {margin-left:auto;display:flex;align-items:center;gap:.5em}
-.board #status:before {content:"";width:.6em;height:.6em;border-radius:50%}
-.board h2 {text-transform:uppercase}
-.board h1 {margin:0}
-.board .question span {white-space:pre-wrap;overflow-wrap:anywhere}
-.board .earlier .question {display:flex;justify-content:space-between;column-gap:1.2rem}

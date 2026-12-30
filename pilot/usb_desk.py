@@ -169,7 +169,7 @@ class UsbDesk:
             available = [{"port": port, "control": key} for (port, _), key in self.candidates.items()]
             return self.ports.copy(), available
 
-    def add(self, control):
+    def add(self, control, name=None):
         with self.lock:
             if control in self.active.values():
                 return True
@@ -178,8 +178,9 @@ class UsbDesk:
                 return False
             port, identity = unit
             index = len(self.ports)
-            credential = assign_badge(self.client, self.operator, f"wired-{index}", index)
-            self.ports[credential["device"]] = port
+            label = name or f"Badge {index + 1}"
+            credential = assign_badge(self.client, self.operator, f"wired-{index}", index, name=label)
+            self.ports[credential["device"]] = (port, label)
             self.active[unit] = control
             self.jobs.append(self.pool.submit(watch, port, identity, str(self.client.base_url).rstrip("/"),
                                               self.store, credential, self.stop, self.received))
@@ -240,9 +241,10 @@ def run(args):
                 reader = pool.submit(worker, store, model, stop, received)
                 try:
                     _, available = usb_desk.snapshot()
-                    for name in args.ports:
+                    for index, name in enumerate(args.ports):
                         candidate = next((item for item in available if item["port"] == name), None)
-                        if not candidate or not usb_desk.add(candidate["control"]):
+                        label = args.names[index].strip() if args.names else None
+                        if not candidate or not usb_desk.add(candidate["control"], label):
                             raise SystemExit(f"{name} is not an available native ESP32 USB port.")
                     open_desk(url, staff)
                 finally:
@@ -257,7 +259,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     model_arguments(parser)
     parser.add_argument("--ports", nargs="+", default=[], help="Preselect these connected EDITH USB badges")
+    parser.add_argument("--names", nargs="+", help="Public test badge names in the same order as --ports")
     args = parser.parse_args()
+    if args.names and (len(args.names) != len(args.ports) or any(
+            not name.strip() or not name.isprintable() or len(name) > 48 for name in args.names)):
+        parser.error("Supply one short display name per preselected USB port")
     if len(set(port.casefold() for port in args.ports)) != len(args.ports):
         parser.error("Supply each port once")
     run(args)

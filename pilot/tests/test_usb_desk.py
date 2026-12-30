@@ -122,7 +122,7 @@ def test_dashboard_add_remove_start_and_return(rig, monkeypatch):
     from playwright.sync_api import sync_playwright, expect
     from pilot.link import listener
 
-    client, admin, _ = rig
+    client, admin, clock = rig
     staff = desk_event(client, admin)
     store = client.app.state.voice_store
     monkeypatch.setattr(usb_desk, "discover", lambda: iter([("COM1", "unit1"), ("COM2", "unit2")]))
@@ -139,7 +139,11 @@ def test_dashboard_add_remove_start_and_return(rig, monkeypatch):
         page.click("#enter")
         launch = page.locator("#start")
         expect(launch).to_be_disabled()
-        for i in (1, 2):
+        expect(page.locator("#display .waiting")).not_to_contain_text("Press +")
+        manage = page.get_by_role("button", name="Badges")
+        manage.click()
+        for i, name in enumerate(("Nathan", "Mei"), start=1):
+            page.get_by_label(f"Badge name for COM{i}").fill(name)
             page.get_by_role("button", name=f"Add COM{i}", exact=True).click()
             expect(page.get_by_role("button", name=f"Remove COM{i}")).to_be_visible()
         expect(launch).to_be_disabled()  # A serial port alone is not a heartbeat.
@@ -147,7 +151,11 @@ def test_dashboard_add_remove_start_and_return(rig, monkeypatch):
         assert heartbeat(store, first) is None and heartbeat(store, second) is None
         page.get_by_role("button", name="Remove COM2").click()
         expect(page.get_by_role("button", name="Add back COM2")).to_be_visible()
+        page.get_by_role("button", name="Done").click()
         expect(launch).to_be_enabled()
+        display = page.locator("#display").element_handle()
+        mark = page.locator(".voice-mark").element_handle()
+        position = launch.bounding_box()
         with page.expect_response(lambda r: r.url.endswith("/sessions")) as started:
             launch.click()
         window = started.value.json()
@@ -156,16 +164,52 @@ def test_dashboard_add_remove_start_and_return(rig, monkeypatch):
         expect(page.locator("#display .waiting")).to_contain_text("Press +")
         expect(page.locator("#display .waiting")).to_contain_text("Press + again to send.")
         expect(page.get_by_role("timer")).to_be_visible()
+        expect(launch).to_be_disabled()
+        assert display.evaluate("e => e.isConnected") and mark.evaluate("e => e.isConnected")
+        assert launch.bounding_box() == position
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.get_by_role("button", name="Badges").click()
         page.get_by_role("button", name="Add back COM2").click()
         expect(page.get_by_role("button", name="Remove COM2")).to_be_visible()
         assert heartbeat(store, second)["id"] == window["id"]
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        expect(launch).to_have_text("Show Q&A")
-        launch.click()
+        page.keyboard.press("Escape")
+        expect(manage).to_be_focused()
         expect(page.locator("#display .waiting")).to_be_visible()
         with store.transaction() as db:
             assert db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 1
             assert db.execute("SELECT COUNT(*) FROM questions").fetchone()[0] == 0
+
+        sid = window["id"]
+
+        def ask(badge, qid, text):
+            clock[0] += 1
+            voice = {**bearer(badge["token"]), "X-Device": badge["device"]}
+            permit = desk.post(f"/voice/v1/sessions/{sid}/permits", headers=voice,
+                               json={"question": qid}).raise_for_status().json()
+            data = clip()
+            upload = {**voice, "X-Session": sid, "X-Permit": permit["token"],
+                      "X-SHA256": hashlib.sha256(data).hexdigest()}
+            desk.put(f"/voice/v1/questions/{qid}/audio", headers=upload, content=data).raise_for_status()
+            assert work_one(store, lambda _: text)
+
+        ask(first, "first", "How do we join?")
+        expect(page.locator(".current .byline")).to_have_text("Nathan")
+        expect(page.locator(".current .question span")).to_have_text("How do we join?")
+        ask(second, "second", "Can we use it offline?")
+        expect(page.locator(".current .byline")).to_have_text("Mei")
+        expect(page.locator("#groups .byline")).to_have_text("Nathan")
+        ask(second, "third", "How do we join?")
+        expect(page.locator(".current .byline")).to_have_text("Mei, Nathan")
+        expect(page.locator(".frequency")).to_have_text("Asked 2 times")
+        expect(page.locator("#groups .question span")).to_have_text("Can we use it offline?")
+        assert display.evaluate("e => e.isConnected")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert "COM" not in page.locator("#display").inner_text()
+        # Names belong only to the operator board, never the projector feed.
+        with desk.stream("GET", f"/voice/v1/sessions/{sid}/live?view=stage", headers=bearer(staff)) as feed:
+            line = next(feed.iter_lines())
+            assert "How do we join?" in line and "Nathan" not in line and "Mei" not in line
+        clock[0] += 91
+        expect(page.locator(".current .byline")).to_have_text("Guest, Guest")
         browser.close()

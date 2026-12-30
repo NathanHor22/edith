@@ -416,14 +416,22 @@ before asking the wearer to submit again.
 
 ## Venue monitor
 
-Open [Badge fleet](http://127.0.0.1:8781/fleet) on the pilot laptop.
-Use the event ID and its operator token. The page refreshes every three
-seconds. The token stays in page memory and clears on sign-out. A rotated
-token signs out the old session on its next check.
+Open the [host board](http://127.0.0.1:8781/fleet) on the pilot laptop.
+Use the event ID and its operator token. The token stays in page memory
+and clears on sign-out. A rotated token signs out the old session on its
+next check. The fleet refreshes every three seconds.
 
-Choose the bridge room (default **main**) and select **Start Q&A**. The same
-tab shows the live board. **Badges** returns to the fleet and **Show Q&A**
-returns to the current board. One window accepts questions for 60 seconds
+Select **Badges** to check devices and choose the bridge room (default
+**main**). **Done** or Escape closes the panel. **Start Q&A** opens the
+microphone invitation without leaving the board. The countdown replaces
+the Start button. A finished question appears under the name printed on
+the active badge. Let attendees know about attribution before projecting
+the host board. Use the separate read-only stage for an unnamed feed.
+
+Repeats move the question to the top and update its count. The board
+lists up to three badge names, latest first, and counts any additional
+badges. If a badge assignment ends, its name changes to **Guest**.
+One window accepts questions for 60 seconds
 and reserves another 45 seconds for outstanding uploads before another
 window can start. The event-wide ready count shows eligible connections.
 Only bridges configured for the selected room offer the invitation.
@@ -500,10 +508,13 @@ uv --project pilot run --locked --extra trial python -m pilot.usb_desk --model L
 ```
 
 The private browser window signs in to a temporary event on this PC.
-Connect an EDITH badge and click **Add** next to its USB port. Native
-ESP32 serial interfaces appear as candidates. Only add boards running
-EDITH. The desk waits for the badge to answer before showing **Ready**.
-To preselect known badges, append `--ports COM13 COM14` using the actual ports.
+Open **Badges**, connect an EDITH badge, enter its public test name and
+click **Add** next to its USB port. A blank name gets a numbered label
+such as **Badge 1**. Native ESP32 serial interfaces appear as candidates.
+Only add boards running EDITH. The desk waits for a reply before showing
+**Ready**. Select **Done** to close the panel. To preselect known badges,
+append `--ports COM13 COM14 --names Nathan Mei` using the actual ports
+and display names in matching order.
 
 Use **Start Q&A** on the PC. Attendees may ignore the screen prompt.
 To send a question, tap **+**, speak when **Recording** appears and tap

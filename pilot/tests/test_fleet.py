@@ -252,6 +252,7 @@ def test_monitor_browser(rig, tmp_path):
         login("wrong")
         expect(page.locator("#error")).to_be_visible()
         login(operator["Authorization"].split()[1])
+        page.get_by_role("button", name="Badges").click()
         expect(page.locator("#assigned")).to_have_text("500")
         expect(page.locator("#ready")).to_have_text("0")
         expect(page.locator("#matrix i")).to_have_count(500)

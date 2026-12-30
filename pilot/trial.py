@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
+import io
 import os
 import secrets
 import subprocess
@@ -36,16 +38,18 @@ def create_trial_event(desk, admin, name="Edith rehearsal"):
     return result.raise_for_status().json()["operator_token"]
 
 
-def assign_badge(desk, staff, device, index=0):
+def assign_badge(desk, staff, device, index=0, *, name=None):
     """Use the real assignment and voice APIs with a disposable test identity."""
     def post(path, body=None):
         response = desk.post(f"/venue/v1/events/{EVENT}" + path, headers=bearer(staff), json=body)
         return response.raise_for_status().json()
 
-    post("/roster/import", {
-        "operation_id": f"import-roster-{index}",
-        "csv": f"external_id,name,delivery_email\npilot{index},Pilot Guest {index},guest{index}@example.test\n",
-    })
+    roster = io.StringIO()
+    csv.writer(roster).writerows([
+        ("external_id", "name", "delivery_email"),
+        (f"pilot{index}", name or f"Badge {index + 1}", f"guest{index}@example.test"),
+    ])
+    post("/roster/import", {"operation_id": f"import-roster-{index}", "csv": roster.getvalue()})
     assignment = post("/assignments", {
         "operation_id": f"issue-badge-{index}", "registrant_id": f"pilot{index}", "device_id": device,
     })["package"]["assignment_id"]

@@ -82,6 +82,12 @@ Set the same database path for the operator, the server and the workers. The ven
 
 ## Live dashboard
 
+The [pilot host board](http://127.0.0.1:8781/fleet) keeps badge controls and
+live questions on one screen. On the pilot, the authenticated instant board
+shows the names on current badge assignments above their questions.
+The standalone voice service has no roster. The read-only stage feed
+continues to omit badge names and identifiers.
+
 On the operator laptop open [the standalone board](http://127.0.0.1:8782/live)
 or [the pilot board](http://127.0.0.1:8781/voice/live). Enter the event, room
 and staff token, select the duration and click **Open Q&A**. The same window

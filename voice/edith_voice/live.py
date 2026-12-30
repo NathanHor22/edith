@@ -1,4 +1,4 @@
-"""Session-scoped Q&A feeds. Screens get final wording and counts only."""
+"""Session Q&A feeds. The read-only projector never receives badge names."""
 import asyncio
 import json
 import time
@@ -13,10 +13,11 @@ REFRESH_SECONDS = 0.08
 KEEPALIVE_SECONDS = 4
 
 
-def approved_groups(rows, *, instant=False):
+def approved_groups(rows, *, instant=False, names=None):
     if instant:
         # Keep the first spelling when a repeat moves back to the top.
         groups = {}
+        contributors = {}
         for row in rows:
             key = row["group_id"]
             item = groups.pop(key, None)
@@ -24,11 +25,20 @@ def approved_groups(rows, *, instant=False):
                 item = {"text": row["approved_text"], "count": 0}
             item["count"] += 1
             groups[key] = item
+            if names is not None:
+                # A repeat promotes both the question and its most recent asker.
+                # Two badges can legitimately share the same display name.
+                people = contributors.setdefault(key, {})
+                device = row["device"]
+                people.pop(device, None)
+                people[device] = names.get(device) or "Guest"
+        for key, people in contributors.items():
+            groups[key]["names"] = list(reversed(people.values()))
         return list(reversed(groups.values()))
     return [{"text": text, "count": count} for text, count in group_representatives(rows).values()]
 
 
-def snapshot(db, sid, moderate, *, speaker=False, instant=False, now=None):
+def snapshot(db, sid, moderate, *, speaker=False, instant=False, now=None, names=None):
     # One statement sees a consistent commit even during cross-process GPU writes.
     # Never read BLOBs. Identifiers are used internally to find canonical group wording.
     columns = ""
@@ -58,7 +68,7 @@ def snapshot(db, sid, moderate, *, speaker=False, instant=False, now=None):
                 break
         return {"received": len(rows), "published": counts["approved"], "feed": feed}
     if instant and not moderate:
-        groups = approved_groups((row for row in rows if row["state"] == "approved"), instant=True)
+        groups = approved_groups((row for row in rows if row["state"] == "approved"), instant=True, names=names)
         return {"published": counts["approved"], "groups": groups,
                 "transcribing": counts["queued"] + counts["working"]}
     groups = approved_groups(row for row in rows if row["state"] == "approved")
@@ -80,7 +90,7 @@ def snapshot(db, sid, moderate, *, speaker=False, instant=False, now=None):
     return data
 
 
-def stream(store, sid, moderate, authorize, *, speaker=False):
+def stream(store, sid, moderate, authorize, *, speaker=False, board=False):
     # Authorize before sending HTTP 200, then check for revocation on every read.
     def read():
         with store.transaction() as db:
@@ -88,8 +98,9 @@ def stream(store, sid, moderate, authorize, *, speaker=False):
             if session is None:
                 raise HTTPException(404, "unknown session")
             authorize(session["event"])
+            names = store.board_names(db, sid, session["event"]) if board and session["instant"] else None
             return {"room": session["room"], "deadline": session["deadline"], "finish": session["finish"],
-                    **snapshot(db, sid, moderate, speaker=speaker, instant=session["instant"], now=store.clock())}
+                    **snapshot(db, sid, moderate, speaker=speaker, instant=session["instant"], now=store.clock(), names=names)}
 
     first = read()
 

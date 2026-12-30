@@ -72,6 +72,18 @@ class PilotVoiceStore(VoiceStore):
             """)
             yield conn
 
+    def board_names(self, db, sid, event):
+        # Use the same name printed on the card. Only join current assignments
+        # that actually submitted a visible question, never the hardware serial.
+        return dict(db.execute("""
+            SELECT DISTINCT q.device, r.name
+            FROM main.questions q
+            JOIN venue.assignments a ON a.assignment_id=q.device AND a.event_id=?
+            JOIN venue.registrants r ON r.event_id=a.event_id AND r.registrant_id=a.registrant_id
+            WHERE q.session=? AND q.state='approved' AND a.status='active'
+              AND a.return_operation IS NULL AND a.credential_expires_at>? AND r.status='active'
+        """, (event, sid, self.clock())))
+
     def fleet_snapshot(self, event):
         # A dashboard refresh must not run the normal credential/lease cleanup
         # or take a write lock on either the venue or voice database.

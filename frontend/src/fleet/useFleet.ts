@@ -6,7 +6,7 @@ export const voices = {
   unprovisioned: "Not set up", expired: "Expired", returning: "Returning",
 };
 export type Reading = {
-  control: string; included: boolean; port?: string; code: string; voice: keyof typeof voices; link: keyof typeof links;
+  control: string; included: boolean; port?: string; name?: string; code: string; voice: keyof typeof voices; link: keyof typeof links;
   firmware: string | null; transport: "usb" | "wifi" | null; age: number | null;
   mv: number | null; charging: boolean | null; storage: boolean | null;
 };

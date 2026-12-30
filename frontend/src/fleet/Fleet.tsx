@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Board } from "../dashboard/Board";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { HostBoard } from "./HostBoard";
 import { request, type Connection } from "../dashboard/session";
 import { Badge } from "./Badge";
 import { links, useFleet, voices, type Frame, type Reading } from "./useFleet";
@@ -12,7 +12,7 @@ const reporting = (b: Reading) => b.link === "online" || b.link === "resting";
 const ready = (b: Reading) => b.included && b.voice === "online";
 const alert = (b: Reading, rooms: number) => b.voice === "returning" || b.voice === "expired" || (rooms > 0 && b.included && !ready(b));
 
-type Participation = Pick<Reading, "control" | "included">;
+type Participation = Pick<Reading, "control" | "included" | "name">;
 
 type Controls = {
   pending: boolean;
@@ -24,7 +24,7 @@ function Row({ badge, rooms, pending, toggle }: Controls & { badge: Reading; roo
   const elapsed = age === null ? "—" : age < 60 ? age + "s ago" :
     age < 3600 ? Math.floor(age / 60) + "m ago" : Math.floor(age / 3600) + "h ago";
   return <tr>
-    <td data-label={labels[0]}>{badge.port ?? code}</td>
+    <td data-label={labels[0]}>{badge.name ?? badge.port ?? code}{badge.name && <small>{badge.port}</small>}</td>
     <td data-label={labels[1]} className={"link " + link}>{links[link]}
       {transport && <small>{transport === "usb" ? "USB" : "Wi-Fi"}</small>}</td>
     <td data-label={labels[2]}>{mv === null ? "—" : (mv / 1000).toFixed(3) + " V"}
@@ -44,9 +44,9 @@ function Row({ badge, rooms, pending, toggle }: Controls & { badge: Reading; roo
 
 const defaults = { search: "", link: "", version: "", order: "assigned", filter: "all" as Filter, page: 0 };
 
-function Readings({ frame, time, pending, toggle, room, setRoom, start, show, message }: Controls & {
+function Readings({ frame, time, pending, toggle, room, setRoom, message }: Controls & {
   frame: Frame; time: string; room: string; message: string;
-  setRoom: (room: string) => void; start: () => void; show: (id: string) => void;
+  setRoom: (room: string) => void;
 }) {
   const { badges, open_rooms: rooms } = frame;
   const [options, setOptions] = useState(defaults);
@@ -70,17 +70,11 @@ function Readings({ frame, time, pending, toggle, room, setRoom, start, show, me
   return <section id="view" className={frame.wired ? "wired" : ""}>
     <div className="heading">
       <div><p className="eyebrow" id="name">{frame.name}{frame.status === "finalised" && " · Finalised"}</p>
-        <h1>Badge fleet</h1></div>
-      <form className="launch" onSubmit={event => {
-        event.preventDefault();
-        if (!pending && !current && recipients && frame.status !== "finalised") start();
-      }}>
-        {!frame.wired && <label>Room <input aria-label="Room" required pattern="[a-zA-Z0-9_\-]{1,90}"
-          value={room} onChange={e => setRoom(e.target.value)} disabled={pending} /></label>}
-        {current ? <button id="start" type="button" disabled={!current.id || pending}
-          onClick={() => current.id && show(current.id)}>{current.id ? "Show Q&A" : "Room busy"}</button> :
-          <button id="start" disabled={!recipients || pending || frame.status === "finalised"}>Start Q&amp;A</button>}
-      </form>
+        <h2 id="panel-heading">Badge fleet</h2></div>
+      {!frame.wired && <label className="launch">Room
+        <input aria-label="Room" required maxLength={90} value={room} onChange={e => setRoom(e.target.value)}
+          disabled={pending} />
+      </label>}
     </div>
     <div className="session">
       <strong id="rooms">{current ? current.open ? "Q&A open" : "Q&A closed. Finishing uploads…" :
@@ -123,11 +117,15 @@ function Readings({ frame, time, pending, toggle, room, setRoom, start, show, me
         <button id="reset" onClick={() => setOptions(defaults)}>Reset</button>
         <span id="count">{rows.length} of {badges.length} badges</span>
       </div>}
-      {frame.available.map(({ port, control }) => <div key={control} className="available">
+      {frame.available.map(({ port, control }) => <form key={control} className="available" onSubmit={event => {
+        event.preventDefault();
+        const name = String(new FormData(event.currentTarget).get("name")).trim();
+        toggle({ control, included: false, name });
+      }}>
         <strong>ESP32 · {port}</strong>
-        <button className="participation" disabled={pending} aria-label={"Add " + port}
-          onClick={() => toggle({ control, included: false })}>Add</button>
-      </div>)}
+        <input name="name" maxLength={48} placeholder="Badge name" aria-label={"Badge name for " + port} />
+        <button className="participation" disabled={pending} aria-label={"Add " + port}>Add</button>
+      </form>)}
       {badges.length > 0 && <table>
         <thead><tr>{labels.map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody id="badges">{rows.slice(page * size, (page + 1) * size).map(b =>
@@ -157,40 +155,47 @@ function Readings({ frame, time, pending, toggle, room, setRoom, start, show, me
 export function Fleet() {
   const { status, error, connect, leave, busy, session, refresh } = useFleet();
   const [board, setBoard] = useState<Connection>();
+  const panel = useRef<HTMLDialogElement>(null);
   const [room, setRoom] = useState("main");
-  const [pending, setPending] = useState(false);
+  const [task, setTask] = useState<"badge" | "start">();
+  const pending = !!task;
   const [message, setMessage] = useState("");
   const operation = useRef<{ room: string; id: string } | undefined>(undefined);
   const action = useRef<AbortController | undefined>(undefined);
-  const back = useCallback((reason = "") => {
-    setBoard(undefined);
-    setMessage(reason);
-  }, []);
   useEffect(() => {
     if (!session) {
       setBoard(undefined);
       setMessage("");
       setRoom("main");
-      setPending(false);
+      setTask(undefined);
       operation.current = undefined;
     }
     return () => action.current?.abort();
   }, [session]);
 
-  function show(id: string) {
-    if (session) setBoard({ id, token: session.token, view: "board", base: "/voice/" });
-  }
+  const frame = typeof status === "object" ? status.frame : undefined;
+  const current = frame?.sessions.find(item => item.room === room);
+  // Keep the stream mounted through fleet polls, even after the window closes.
+  // A new session in this room also appears on other signed-in host screens.
+  useEffect(() => {
+    if (!session || !current?.id || current.id === board?.id) return;
+    setBoard({ id: current.id, token: session.token, view: "board", base: "/voice/" });
+    operation.current = undefined;
+    setMessage("");
+  }, [session, current?.id, board?.id]);
 
   async function change(badge?: Participation) {
     if (!session || pending) return;
     const controller = action.current = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 10000);
-    setPending(true);
+    setTask(badge ? "badge" : "start");
     setMessage("");
     const event = encodeURIComponent(session.event);
     try {
       if (badge) {
-        const options = request(session.token, controller.signal, { included: !badge.included });
+        const options = request(session.token, controller.signal, {
+          included: !badge.included, name: badge.control.startsWith("usb-") ? badge.name : undefined,
+        });
         const result = await fetch("/venue/v1/events/" + event + "/fleet/" + badge.control,
           { ...options, method: "PUT", redirect: "error" });
         if (!result.ok) throw Error();
@@ -203,13 +208,13 @@ export function Fleet() {
         const opened: { id: string } = await result.json();
         if (controller.signal.aborted) return;
         operation.current = undefined;
-        show(opened.id);
+        setBoard({ id: opened.id, token: session.token, view: "board", base: "/voice/" });
       }
     } catch {
       setMessage(badge ? "Could not update this badge. Check its connection." : "Could not start Q&A. Check the room and try again.");
     } finally {
       clearTimeout(timeout);
-      setPending(false);
+      setTask(undefined);
       refresh();
     }
   }
@@ -222,33 +227,48 @@ export function Fleet() {
     event.currentTarget.querySelector<HTMLInputElement>("#token")!.value = "";
     connect({ event: String(form.get("event")), token });
   }
-  if (session && board) return <Board session={board} leave={back} manage={() => { back(); refresh(); }} />;
+  if (session && status !== "connecting") {
+    const readyCount = frame?.badges.filter(ready).length ?? 0;
+    const unavailable = !frame ? "Reconnecting…" : frame.status === "finalised" ? "Event ended" :
+      !/^[a-zA-Z0-9_-]{1,90}$/.test(room) ? "Choose a room in Badges." :
+      !readyCount ? "No badges ready. Open Badges to connect one." : "";
+    return <>
+      <HostBoard session={board} leave={leave} start={() => change()} task={task} ready={readyCount}
+        manage={() => panel.current?.showModal()} message={message} unavailable={unavailable}
+        reserved={current && (current.id ? "active" : "busy")} />
+      <dialog ref={panel} id="fleet-panel" aria-label="Badge fleet">
+        <div className="panel-tools">
+          <span id="signal" role="status" data-state={stale || !frame ? "stale" : "live"}>
+            {!frame ? "Offline" : stale ? "No feed" : "Connected"}
+          </span>
+          <button type="button" id="leave" onClick={() => leave()}>Sign out</button>
+          <button type="button" id="done" onClick={() => panel.current?.close()}>Done</button>
+        </div>
+        {status === "offline" ? <p id="notice" role="alert">Venue connection lost. Retrying automatically…</p> :
+          <Readings frame={status.frame} time={status.time} room={room}
+            setRoom={next => { setRoom(next); setBoard(undefined); setMessage(""); }}
+            pending={pending} toggle={change} message={message} />}
+        {frame && !frame.wired && <a href="/voice/battery" target="_blank" rel="noopener noreferrer">Battery calculator</a>}
+      </dialog>
+    </>;
+  }
   return <>
     <header>
       <b className="brand"><i aria-hidden="true" />EDITH</b><span className="product">Q&amp;A</span>
-      <span id="signal" role="status" data-state={stale || status === "offline" ? "stale" : status === "connecting" ? "" : "live"}>
-        {status === "connecting" ? busy ? "Connecting" : "Local desk" : status === "offline" ? "Offline" : stale ? "No feed" : "Live"}
-      </span>
-      {status !== "connecting" && <button type="button" id="leave" onClick={() => leave()}>Sign out</button>}
     </header>
     <main>
-      {status === "connecting" ? <section id="entry">
+      <section id="entry">
         <form id="login" autoComplete="off" onSubmit={enter}>
-          <p className="eyebrow">Operator access</p><h1>Badge fleet</h1>
-          <p>Check battery, connectivity and Q&amp;A readiness for your event.</p>
+          <p className="eyebrow">Operator access</p><h1>Live Q&amp;A</h1>
+          <p>Manage badges and open the question board.</p>
           <label>Event ID<input id="event" name="event" required pattern={"[a-z0-9][a-z0-9\\-]{2,63}"}
             maxLength={64} autoCapitalize="none" spellCheck={false} /></label>
           <label>Operator token<input id="token" name="token" required type="password" maxLength={512} autoComplete="off" /></label>
-          <button id="enter" disabled={busy}>Open fleet</button>
+          <button id="enter" disabled={busy}>Open board</button>
           {error && <p id="error" role="alert">{error}</p>}
         </form>
         <Badge />
-      </section> : status === "offline" ?
-        <p id="notice" role="alert">Venue connection lost. Retrying automatically…</p> :
-        <Readings frame={status.frame} time={status.time} room={room} setRoom={setRoom}
-          pending={pending} toggle={change} start={() => change()} show={show} message={message} />}
-      {typeof status === "object" && !status.frame.wired &&
-        <a href="/voice/battery" target="_blank" rel="noopener noreferrer">Battery calculator</a>}
+      </section>
     </main>
   </>;
 }

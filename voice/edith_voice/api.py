@@ -415,7 +415,8 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
             if kind != "Bearer" or not expected or not hmac.compare_digest(token.encode(), expected.encode()):
                 raise HTTPException(401, "screen credential required")
 
-        return stream(store, sid, view == "moderator", authorize, speaker=view == "speaker")
+        return stream(store, sid, view == "moderator", authorize, speaker=view == "speaker",
+                      board=view == "board")
 
     @app.get("/v1/events/{event}/presence")
     def presence(event: Identifier, authorization: str = Header("")):

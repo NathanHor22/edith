@@ -3,7 +3,7 @@ from pathlib import Path
 import sqlite3
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, Field, StrictBool
 
 from edith_venue.deps import Principal, require_operator
 from edith_venue.errors import ApiError
@@ -53,6 +53,7 @@ def badge(assignment, reports, secret, now):
 
 class Participation(BaseModel):
     included: StrictBool
+    name: str | None = Field(default=None, max_length=48)
 
 
 def control_id(secret, event, assignment):
@@ -85,7 +86,8 @@ def router(settings, store):
             if assignment in ports:
                 # A real serial key response establishes the connection only.
                 # Don't manufacture a battery, firmware or Kube32 reading.
-                item.update(port=ports[assignment], transport="usb",
+                port, label = ports[assignment]
+                item.update(port=port, name=label, transport="usb",
                             link="online" if item["voice"] == "online" else "overdue",
                             age=None if row["seen"] is None else int(now - row["seen"]))
             badges.append(item)
@@ -103,7 +105,10 @@ def router(settings, store):
         if control.startswith("usb-"):
             # Never accept a browser-supplied port name or arbitrary serial command.
             usb = store.usb_desk
-            if not (body.included and usb and usb.event == event and usb.add(control)):
+            label = (body.name or "").strip()
+            if label and not label.isprintable():
+                raise ApiError(422, "invalid_name", "Choose a printable badge name")
+            if not (body.included and usb and usb.event == event and usb.add(control, label)):
                 raise ApiError(404, "unknown_port", "This USB badge is no longer available")
             return {"included": True}
         with store.transaction(write=True) as db:

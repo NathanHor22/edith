@@ -86,6 +86,10 @@ class VoiceStore:
         with self._lock:
             self._db.close()
 
+    def board_names(self, db, sid, event):
+        # A standalone voice worker has no roster. Never use device IDs as labels.
+        return None
+
     def register_device(self, event, device, token, expires):
         if len(token) < 24:
             raise ValueError("use a high-entropy token of at least 24 characters")

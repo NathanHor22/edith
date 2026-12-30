@@ -147,7 +147,11 @@ body:has(.board) {width: 100%; padding: 0}
   border: none;
 }
 .board .earlier .question + .question {border-top: 1px solid var(--line)}
+.board .earlier .question > div {min-width: 0}
 .board .earlier .question span {min-width: 0; text-wrap: pretty}
+.byline {display: block; overflow-wrap: anywhere}
+.board .question .byline {white-space:normal; font-size: var(--label); color: var(--signal); letter-spacing: normal}
+.board .earlier .byline {color: var(--accent); margin-bottom: .5em}
 
 @media (prefers-reduced-motion: no-preference) {
   .board .level {transform-origin: 50% 50%}
