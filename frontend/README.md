@@ -15,15 +15,15 @@ npm --prefix frontend start
 | --- | --- | --- |
 | [Rehearsal](src/dashboard/live.tsx) | [Open rehearsal](http://127.0.0.1:8783/rehearsal) | Replay seven questions on one board. |
 | [Battery](src/analytics/Battery.tsx) | [Open calculator](http://127.0.0.1:8783/battery) | Estimate use from measured currents. The 1,000 mAh capacity is editable. |
-| [Fleet](src/fleet/Fleet.tsx) | [Open monitor](http://127.0.0.1:8781/fleet) | Requires the pilot and an event operator token. |
+| [Badge fleet](src/fleet/Fleet.tsx) | [Open host dashboard](http://127.0.0.1:8781/fleet) | Sign in once, manage participation and start Q&A in the same tab. |
 | [Live Q&A](src/dashboard/Board.tsx) | [Open Q&A](http://127.0.0.1:8781/voice/live) | Open the room once. Each finished transcript appears automatically. |
 
 The [pilot](../pilot/README.md) also serves the calculator at
 `/voice/battery`. The rehearsal process has no access to the operational
 fleet. See [local replay and deployment](../voice/README.md#try-the-react-dashboard)
 for local model settings and the [Compose file](../infrastructure/compose.yaml).
-The [one-badge test](../pilot/README.md#one-badge-usb-rehearsal) exercises
-a connected board in a disposable room.
+The [USB dashboard](../pilot/README.md#usb-dashboard) uses the same host controls with
+connected ESP32 badges and a local speech model. It opens its own disposable room.
 
 Run `npm --prefix frontend run build` before starting the pilot, running
 browser tests or packaging the Python wheel. The build writes generated assets

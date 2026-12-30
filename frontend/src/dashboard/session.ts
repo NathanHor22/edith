@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 export type Role = "moderator" | "speaker" | "stage" | "board";
-export type Connection = { id: string; token: string; view: Role };
+export type Connection = { id: string; token: string; view: Role; base?: string };
 export type Draft = { device: string; id: string; text: string; alternative?: string };
 export type Group = { text: string; count: number };
 export type Reading = { text: string; approved: boolean; preview?: boolean };
@@ -48,7 +48,7 @@ export function useStream(session: Connection | undefined, onClosed: (reason: st
       const timeout = () => attempt.abort();
       let watchdog = window.setTimeout(timeout, 12000);
       try {
-        const url = "v1/sessions/" + source.id + "/live?view=" + source.view;
+        const url = (source.base ?? "") + "v1/sessions/" + source.id + "/live?view=" + source.view;
         const response = await fetch(url, request(source.token, attempt.signal));
         if (disposed) return;
         if ([401, 403, 404, 422].includes(response.status)) {

@@ -31,27 +31,33 @@ def bearer(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def check_in(desk, admin, *, device="test-unit", window=600, instant=False):
-    """Use the real event, assignment and voice APIs with a disposable test identity."""
-    def post(path, token, body=None):
-        result = desk.post(path, headers=bearer(token), json=body)
-        result.raise_for_status()
-        return result.json()
+def create_trial_event(desk, admin, name="Edith rehearsal"):
+    result = desk.post("/venue/v1/events", headers=bearer(admin), json={"event_id": EVENT, "name": name})
+    return result.raise_for_status().json()["operator_token"]
 
-    root = "/venue/v1/events"
-    staff = post(root, admin, {"event_id": EVENT, "name": "Edith rehearsal"})["operator_token"]
-    event = f"{root}/{EVENT}"
-    post(event + "/roster/import", staff, {
-        "operation_id": "import-roster",
-        "csv": "external_id,name,delivery_email\npilot,Pilot Guest,guest@example.test\n",
+
+def assign_badge(desk, staff, device, index=0):
+    """Use the real assignment and voice APIs with a disposable test identity."""
+    def post(path, body=None):
+        response = desk.post(f"/venue/v1/events/{EVENT}" + path, headers=bearer(staff), json=body)
+        return response.raise_for_status().json()
+
+    post("/roster/import", {
+        "operation_id": f"import-roster-{index}",
+        "csv": f"external_id,name,delivery_email\npilot{index},Pilot Guest {index},guest{index}@example.test\n",
     })
-    assignment = post(event + "/assignments", staff, {
-        "operation_id": "issue-badge", "registrant_id": "pilot", "device_id": device,
+    assignment = post("/assignments", {
+        "operation_id": f"issue-badge-{index}", "registrant_id": f"pilot{index}", "device_id": device,
     })["package"]["assignment_id"]
-    credential = post(f"{event}/assignments/{assignment}/voice", staff)
-    session = post(f"/voice/v1/events/{EVENT}/sessions", staff, {
+    return post(f"/assignments/{assignment}/voice")
+
+
+def check_in(desk, admin, *, device="test-unit", window=600, instant=False):
+    staff = create_trial_event(desk, admin)
+    credential = assign_badge(desk, staff, device)
+    session = desk.post(f"/voice/v1/events/{EVENT}/sessions", headers=bearer(staff), json={
         "room": "Studio", "operation": "opening", "window_seconds": window, "instant": instant,
-    })
+    }).raise_for_status().json()
     return staff, credential, session
 
 

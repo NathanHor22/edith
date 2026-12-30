@@ -1,3 +1,4 @@
+@import "../dashboard/board.css";
 :root {
   --ink:#20221e; --muted:#62645c; --paper:#f6f5ef; --line:#cfcec5;
   --red:#ba391d; --green:#206c4d; --blue:#315e86;
@@ -43,7 +44,7 @@ svg {display:block;width:100%}
 .heading {justify-content:space-between;gap:1rem;margin:2.25rem 0 1.8rem;align-items:end}
 .heading div {min-width:0}
 #name {overflow-wrap:anywhere}
-.session {display:grid;text-align:right;font-size:.93rem;gap:.25rem;flex-shrink:0}
+.session {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;margin-bottom:1.4rem}
 #sync,#count,#page {font:.82rem/1.5 Consolas,monospace;color:var(--muted)}
 #notice {border-left:4px solid var(--red);background:#f5e5db;padding:.8rem 1rem}
 .metrics {display:grid;grid-template-columns:repeat(4,1fr);border-block:1px solid var(--line)}
@@ -127,3 +128,43 @@ summary {cursor:pointer;font-weight:bold}
   .brand {letter-spacing:.08em}
   header {gap:.5rem}
 }
+
+/* The operator can return to the same fleet without another sign-in. */
+.available {display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding:1rem 0}
+.launch {display:flex;align-items:center;gap:1.2rem;flex-wrap:wrap}
+.launch input {width:9rem;margin-left:.5rem}
+#start,.participation,#leave {border:1px solid var(--line);padding:.65rem 1rem;min-height:44px;border-radius:5px}
+#start {background:var(--ink);border-color:var(--ink);color:white;padding:.9rem 1.6rem}
+#start:is(:hover,:focus-visible):enabled {background:var(--red);border-color:var(--red)}
+#leave:hover,.participation:is(:hover,:focus-visible):enabled {background:#e7e6df;text-decoration:none;border-color:var(--ink)}
+#start:active:enabled,.participation:active:enabled {background:#86371f;color:white}
+.hint {color:var(--muted);font-size:1.1rem;margin-top:2rem}
+.wired :is(th,td):is(:nth-child(3),:nth-child(4),:nth-child(5)) {display:none}
+.wired .metrics {display:none}
+.wired table {margin-top:2rem;font-size:1.1rem}
+.wired td:first-child {font-size:1.1rem}
+.wired .heading {margin-top:clamp(2rem,9vh,6rem)}
+@media(max-width:1050px) {
+  #view:not(.wired) :is(td,th) {white-space:normal}
+  .heading {align-items:start;flex-direction:column;gap:1.25rem}
+}
+@media(max-width:540px) {
+  .launch {display:grid;gap:.8rem;width:100%}
+  .launch label {display:flex;align-items:center;justify-content:space-between}
+  .launch input {flex:1;width:auto}
+  #start {width:100%}
+  .wired td:last-child {grid-column:1/-1}
+  .wired td:last-child:before {display:none}
+  .wired .participation {width:100%}
+  .wired td {white-space:normal;overflow-wrap:anywhere}
+}
+
+/* Fleet serves a different base stylesheet from the public projector. */
+body:has(.board) {margin:0}
+.board {--accent:var(--red)}
+.board #status {margin-left:auto;display:flex;align-items:center;gap:.5em}
+.board #status:before {content:"";width:.6em;height:.6em;border-radius:50%}
+.board h2 {text-transform:uppercase}
+.board h1 {margin:0}
+.board .question span {white-space:pre-wrap;overflow-wrap:anywhere}
+.board .earlier .question {display:flex;justify-content:space-between;column-gap:1.2rem}

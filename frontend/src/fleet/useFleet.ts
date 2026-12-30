@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export const links = { online: "Online", resting: "Resting", overdue: "Overdue", unseen: "No report" };
 export const voices = {
@@ -6,11 +6,13 @@ export const voices = {
   unprovisioned: "Not set up", expired: "Expired", returning: "Returning",
 };
 export type Reading = {
-  code: string; voice: keyof typeof voices; link: keyof typeof links;
+  control: string; included: boolean; port?: string; code: string; voice: keyof typeof voices; link: keyof typeof links;
   firmware: string | null; transport: "usb" | "wifi" | null; age: number | null;
   mv: number | null; charging: boolean | null; storage: boolean | null;
 };
 export type Frame = {
+  wired: boolean; available: { port: string; control: string }[];
+  sessions: { id: string | null; room: string; open: boolean }[];
   name: string; status: string; monitor: boolean; open_rooms: number; badges: Reading[];
 };
 type Session = { event: string; token: string };
@@ -20,6 +22,7 @@ export function useFleet() {
   const [session, connect] = useState<Session>();
   const [status, setStatus] = useState<Status>("connecting");
   const [error, setError] = useState("");
+  const refreshNow = useRef<() => void>(() => {});
   const leave = useCallback((message = "") => {
     connect(undefined);
     setStatus("connecting");
@@ -41,24 +44,31 @@ export function useFleet() {
       const timeout = window.setTimeout(() => controller.abort(), 5000);
       try {
         const res = await fetch(url, { signal: controller.signal, cache: "no-store", redirect: "error", headers });
-        if (disposed) return;
+        if (disposed || controller !== request) return;
         if ([401, 403, 422].includes(res.status)) return leave("Check the event ID and operator token.");
         if (!res.ok) throw Error();
         const frame: Frame = await res.json();
-        if (disposed) return;
+        if (disposed || controller !== request) return;
         connected = true;
         setStatus({ frame, time: new Date().toLocaleTimeString([], { hour12: false }) });
       } catch {
-        if (disposed) return;
+        if (disposed || controller !== request) return;
         if (!connected) return leave("Cannot reach the venue. Check the local pilot.");
         // A stale battery reading must never be presented as current.
         setStatus("offline");
       } finally {
         clearTimeout(timeout);
-        request = undefined;
-        if (!disposed) timer = window.setTimeout(refresh, 3000);
+        if (controller === request) {
+          request = undefined;
+          if (!disposed) timer = window.setTimeout(refresh, 3000);
+        }
       }
     }
+    refreshNow.current = () => {
+      request?.abort();
+      request = undefined;
+      void refresh();
+    };
     const hide = () => leave();
     const visible = () => { if (!document.hidden) void refresh(); };
     window.addEventListener("pagehide", hide);
@@ -66,11 +76,12 @@ export function useFleet() {
     void refresh();
     return () => {
       disposed = true;
+      refreshNow.current = () => {};
       request?.abort();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("pagehide", hide);
     };
   }, [session, leave]);
-  return { status, error, leave, connect, busy: !!session && status === "connecting" };
+  return { status, error, leave, connect, session, refresh: () => refreshNow.current(), busy: !!session && status === "connecting" };
 }

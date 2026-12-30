@@ -6,6 +6,7 @@ type Props = {
   leave: (message: string) => void;
   replay?: () => void;
   error?: string;
+  manage?: () => void;
 };
 
 // The microphone and level bars share one LED grid. This is a transcription
@@ -50,19 +51,24 @@ function LatestQuestion({ question }: { question: Group }) {
   </div>;
 }
 
-export function Board({ session, leave, replay, error }: Props) {
+export function Board({ session, leave, replay, error, manage }: Props) {
   const { frame, status, synced } = useStream(session, leave);
-  const [closed, setClosed] = useState(false);
+  const [remaining, setRemaining] = useState<number>();
+  const timed = !!manage;
   useEffect(() => {
     if (!frame || replay) return;
-    const remaining = (frame.deadline - frame.now) * 1000 - (performance.now() - synced);
-    if (remaining <= 0) {
-      setClosed(true);
-      return;
+    const end = synced + (frame.deadline - frame.now) * 1000;
+    let timer: number | undefined;
+    function tick() {
+      const ms = Math.max(0, end - performance.now());
+      const seconds = Math.ceil(ms / 1000);
+      setRemaining(seconds);
+      if (ms > 0) timer = window.setTimeout(tick, timed ? ms - (seconds - 1) * 1000 : ms);
     }
-    const timer = window.setTimeout(() => setClosed(true), remaining);
+    tick();
     return () => clearTimeout(timer);
-  }, [frame, synced, replay]);
+  }, [frame, synced, replay, timed]);
+  const closed = remaining === 0;
 
   // The server already moves a repeated question to the front.
   const [latest, ...earlier] = frame?.groups ?? [];
@@ -76,6 +82,8 @@ export function Board({ session, leave, replay, error }: Props) {
       <h1>Live Q&amp;A</h1>
       <span id="status" role="status" data-state={status === "Live" && (!closed || working) ? "live" : "stale"}>
         {state}
+        {timed && state === "Live" && remaining !== undefined &&
+          <span role="timer" aria-live="off">{remaining}s</span>}
       </span>
       {replay && <button className="replay" aria-disabled={busy} onClick={busy ? undefined : replay}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
@@ -83,7 +91,8 @@ export function Board({ session, leave, replay, error }: Props) {
         </svg>
         {error ? "Try again" : working ? "Playing…" : "Replay"}
       </button>}
-      {closed && !working && session?.view === "board" &&
+      {manage && <button onClick={manage}>Badges</button>}
+      {!manage && closed && !working && session?.view === "board" &&
         <button onClick={() => leave("")}>New Q&amp;A</button>}
     </header>
     <main id={frame ? "display" : undefined} aria-label="Audience questions">
@@ -94,7 +103,8 @@ export function Board({ session, leave, replay, error }: Props) {
           {frame && !latest && replay && <p>{working ? "Transcribing…" : "No questions came through"}</p>}
           {frame && !latest && !replay && <div className="waiting">
             <p>{closed ? "Q&A has ended" : "Ask a question"}</p>
-            {!closed && <div>Press <kbd>+</kbd> on your badge and speak.</div>}
+            {!closed && (manage ? <div>Press <kbd>+</kbd> on your badge. Speak when you see <strong>Recording</strong>.
+              {" "}Press <kbd>+</kbd> again to send.</div> : <div>Press <kbd>+</kbd> on your badge and speak.</div>)}
           </div>}
         </div>
         {signal}

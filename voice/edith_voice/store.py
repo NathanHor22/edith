@@ -38,6 +38,9 @@ class VoiceStore:
                     event TEXT, device TEXT, digest TEXT, expires REAL,
                     seen REAL, sleep_until REAL, PRIMARY KEY(event, device)
                 );
+                CREATE TABLE IF NOT EXISTS qa_exclusions (
+                    event TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY(event, device)
+                );
                 CREATE TABLE IF NOT EXISTS sessions (
                     id TEXT PRIMARY KEY, event TEXT NOT NULL, room TEXT NOT NULL,
                     opens REAL NOT NULL, deadline REAL NOT NULL, finish REAL NOT NULL,
@@ -99,6 +102,11 @@ class VoiceStore:
                          (event, device)).fetchone()
         return (row is not None and row["expires"] > self.clock()
                 and secrets.compare_digest(row["digest"], token_digest(token)))
+
+    @staticmethod
+    def included(db, event, device):
+        return db.execute("SELECT 1 FROM qa_exclusions WHERE event=? AND device=?",
+                          (event, device)).fetchone() is None
 
     def purge(self, *, audio_ttl=7 * 86400, record_ttl=30 * 86400):
         with self.transaction(write=True) as db:

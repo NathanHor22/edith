@@ -122,10 +122,14 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
         if not allowed:
             raise HTTPException(401, "staff credential required")
 
-    def authenticate_device(db, event, device, authorization):
+    def authenticate_device(db, event, device, authorization, *, heartbeat=False):
         kind, _, token = authorization.partition(" ")
         if kind != "Bearer" or not store.device(db, event, device, token):
             raise HTTPException(401, "device credential required")
+        # Keep presence alive for excluded units, but reject both new permits
+        # and the final commit of an upload that raced an operator removal.
+        if not heartbeat and not store.included(db, event, device):
+            raise HTTPException(403, "badge excluded from Q&A")
 
     def get_session(db, sid):
         session = db.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
@@ -435,14 +439,14 @@ def create_app(store, *, staff_token=None, staff_authorize=None, embed=None, min
 
         async def snapshot(sleep_until=None):
             def update(db):
-                authenticate_device(db, event, device, auth)
+                authenticate_device(db, event, device, auth, heartbeat=True)
                 now = store.clock()
                 db.execute("UPDATE devices SET seen=?,sleep_until=? WHERE event=? AND device=?",
                            (now, sleep_until, event, device))
                 sessions = [dict(row) for row in db.execute("""
                     SELECT id,room,opens,deadline,finish FROM sessions
                     WHERE event=? AND finish>? ORDER BY opens,id
-                    """, (event, now))]
+                    """, (event, now))] if store.included(db, event, device) else []
                 cursor = hashlib.sha256(json.dumps(sessions).encode()).hexdigest()
                 return {"type": "snapshot", "version": 1, "cursor": cursor,
                         "sessions": sessions, "heartbeat_seconds": 5, "offline_seconds": OFFLINE_SECONDS}

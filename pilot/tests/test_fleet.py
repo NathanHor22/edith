@@ -49,6 +49,40 @@ def test_monitor_is_scoped_and_omits_credentials(rig, tmp_path):
     checked(client.get(URL, headers=operator), 403)
 
 
+def test_remove_and_rejoin_while_connected(rig):
+    client, admin, clock = rig
+    operator, badge = new_event(client, admin, "field-test", "radio")
+    other, _ = new_event(client, admin, "other-test", "radio-two")
+    voice = provision(client, operator, badge)
+    sid = session(client, "field-test", operator)
+    permits = f"/voice/v1/sessions/{sid}/permits"
+    with client.websocket_connect("/voice/v1/events/field-test/control", headers=voice) as control:
+        assert control.receive_json()["sessions"][0]["id"] == sid
+        frame = checked(client.get(URL, headers=operator))
+        row = frame["badges"][0]
+        assert row["included"] and row["voice"] == "online"
+        target = URL + "/" + row["control"]
+        for wrong in (other, voice):
+            checked(client.put(target, headers=wrong, json={"included": False}), 403)
+        checked(client.put(URL + "/" + row["code"], headers=operator, json={"included": False}), 404)
+        checked(client.put(target, headers=operator, json={"included": "false"}), 422)
+        checked(client.post(permits, headers=voice, json={"question": "q1"}))
+        for _ in range(2):
+            assert checked(client.put(target, headers=operator, json={"included": False})) == {"included": False}
+        # Existing control sockets keep sending truthful presence but see no invitations.
+        control.send_json({"type": "heartbeat"})
+        assert not control.receive_json()["sessions"]
+        row = checked(client.get(URL, headers=operator))["badges"][0]
+        assert row["voice"] == "online" and not row["included"]
+        checked(client.post(permits, headers=voice, json={"question": "q1"}), 403)
+        provision(client, operator, badge)
+        checked(client.post(permits, headers=voice, json={"question": "q2"}), 403)
+        checked(client.put(target, headers=operator, json={"included": True}))
+        control.send_json({"type": "heartbeat"})
+        assert control.receive_json()["sessions"][0]["id"] == sid
+        checked(client.post(permits, headers=voice, json={"question": "q2"}))
+
+
 def test_health_and_voice_are_independent_and_expire(rig, tmp_path):
     client, admin, clock = rig
     operator, badge = new_event(client, admin, "field-test", "radio")

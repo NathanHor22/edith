@@ -255,9 +255,9 @@ $env:EDITH_VOICE_DB = Join-Path "$env:LOCALAPPDATA\Edith\Pilot" 'voice.sqlite3'
 uv --project pilot run --locked --extra trial python -m edith_voice.worker --model LOCAL_FOLDER
 ```
 
-3. Check **Q&A ready** on the [venue monitor](#venue-monitor). In
-   [Live Q&A](http://127.0.0.1:8781/voice/live), open the same event and
-   room with **Open Q&A**. First let the prompt expire without pressing a key.
+3. Check **Q&A ready** on the [venue monitor](#venue-monitor).
+   Set **Room** to the room used by the bridge and click **Start Q&A**.
+   First let the prompt expire without pressing a key.
    Confirm zero submissions. For a consented voice test, open a new window.
    Lift the badge, tap **+** at **Open**, speak when **Recording** appears
    and tap **+** again to finish. The limit is 20 seconds. **−** cancels
@@ -419,8 +419,21 @@ before asking the wearer to submit again.
 Open [Badge fleet](http://127.0.0.1:8781/fleet) on the pilot laptop.
 Use the event ID and its operator token. The page refreshes every three
 seconds. The token stays in page memory and clears on sign-out. A rotated
-token signs out the old session on its next check. Open **Live Q&A** for
-the separate moderator, speaker and projector views.
+token signs out the old session on its next check.
+
+Choose the bridge room (default **main**) and select **Start Q&A**. The same
+tab shows the live board. **Badges** returns to the fleet and **Show Q&A**
+returns to the current board. One window accepts questions for 60 seconds
+and reserves another 45 seconds for outstanding uploads before another
+window can start. The event-wide ready count shows eligible connections.
+Only bridges configured for the selected room offer the invitation.
+
+**Remove** pauses Q&A for that assignment without cancelling registration.
+The server blocks new uploads, revokes outstanding permits and stops offering
+sessions on the next control heartbeat. An unused wireless prompt may stay
+visible until its 15-second control timeout. **Add back** restores access
+to the current window, if still open, and to future windows. Previously
+submitted questions remain visible.
 
 1. Start the local pilot above and assign badges. Use the same persistent
    venue secret as the [enrolled badges](#enrolled-badges). Start the
@@ -461,7 +474,7 @@ for this spread. A scheduled wake permits two quick retries on timeout.
 An invalid reply ends those retries. Only a fresh report accepted by the
 controller can restore the battery and storage readings.
 
-**Q&A ready** counts recent authenticated voice control heartbeats independently
+**Q&A ready** counts included badges with recent authenticated voice heartbeats independently
 of Kube32. A voice credential on its own shows **Waiting**. Run the
 [room bridge](#wireless-qa) for wireless control. An open Q&A room,
 microphone performance, upload and transcription
@@ -475,6 +488,35 @@ only the latest successful report per pseudonymous worker. A report older
 than a day or earlier than the current assignment is ignored. Protect this
 directory like the venue database. Stop the monitor and pilot before removing
 the cache with its SQLite sidecars at the end of the event.
+
+## USB dashboard
+
+For a local hardware test, close any serial monitor on the badge port. Run
+these commands from the repository root with a local Faster-Whisper model.
+
+```powershell
+npm --prefix frontend run build
+uv --project pilot run --locked --extra trial python -m pilot.usb_desk --model LOCAL_WHISPER --device cuda
+```
+
+The private browser window signs in to a temporary event on this PC.
+Connect an EDITH badge and click **Add** next to its USB port. Native
+ESP32 serial interfaces appear as candidates. Only add boards running
+EDITH. The desk waits for the badge to answer before showing **Ready**.
+To preselect known badges, append `--ports COM13 COM14` using the actual ports.
+
+Use **Start Q&A** on the PC. Attendees may ignore the screen prompt.
+To send a question, tap **+**, speak when **Recording** appears and tap
+**+** again to finish. **−** cancels during recording. If the badge shows
+**Retry**, press **+** to try again while the window is open. The wired firmware
+has a hard 60-second limit including transfer, so start early. The desk
+accepts one recording per USB badge per window. A local worker transcribes
+it and updates the board automatically.
+
+Closing the desk window stops the USB readers and clears the in-memory
+voice store. The disposable roster uses test identities. The USB test
+uses a visual invitation and no conference Wi-Fi or Kube32 controller.
+Use the [wireless bridge](#wireless-qa) for enrolled conference badges.
 
 ## Enrolled badges
 

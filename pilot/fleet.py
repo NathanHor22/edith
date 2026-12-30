@@ -1,10 +1,12 @@
-"""Read-only, event-scoped venue monitor."""
+"""Event-scoped venue monitor and reversible Q&A participation."""
 from pathlib import Path
 import sqlite3
 
 from fastapi import APIRouter, Depends, Response
+from pydantic import BaseModel, StrictBool
 
 from edith_venue.deps import Principal, require_operator
+from edith_venue.errors import ApiError
 from edith_venue.security import mac_hex, unit_key
 from edith_voice.frontend import install_frontend
 from edith_voice.store import control_presence
@@ -49,6 +51,16 @@ def badge(assignment, reports, secret, now):
     return result
 
 
+class Participation(BaseModel):
+    included: StrictBool
+
+
+def control_id(secret, event, assignment):
+    # Display codes are only eight characters. Never address a write by that
+    # prefix, or expose the full assignment id to the operator screen.
+    return mac_hex(secret, f"edith-fleet-qa-v1\n{event}\n{assignment}".encode())[:32]
+
+
 def router(settings, store):
     routes = APIRouter()
     directory = Path(settings.database_path).resolve().parent
@@ -61,9 +73,56 @@ def router(settings, store):
         except (sqlite3.Error, OSError):
             reports = None
         event, rows, rooms, now = store.fleet_snapshot(principal.event_id)
-        badges = [badge(row, reports or {}, settings.master_secret, now) for row in rows]
-        return {"name": event["name"], "status": event["status"], "open_rooms": rooms,
-                "monitor": reports is not None, "badges": badges}
+        usb = store.usb_desk
+        wired = usb is not None and usb.event == principal.event_id
+        ports, available = usb.snapshot() if wired else ({}, [])
+        badges = []
+        for row in rows:
+            item = badge(row, reports or {}, settings.master_secret, now)
+            assignment = row["assignment_id"]
+            item.update(control=control_id(settings.master_secret, principal.event_id, assignment),
+                        included=bool(row["included"]))
+            if assignment in ports:
+                # A real serial key response establishes the connection only.
+                # Don't manufacture a battery, firmware or Kube32 reading.
+                item.update(port=ports[assignment], transport="usb",
+                            link="online" if item["voice"] == "online" else "overdue",
+                            age=None if row["seen"] is None else int(now - row["seen"]))
+            badges.append(item)
+        sessions = [{"room": r["room"], "id": r["id"] if r["instant"] else None,
+                     "open": r["deadline"] > now} for r in rooms]
+        return {"name": event["name"], "status": event["status"], "sessions": sessions,
+                "open_rooms": sum(s["open"] for s in sessions), "wired": wired, "available": available,
+                "monitor": reports is not None or wired, "badges": badges}
+
+    @routes.put("/v1/events/{event_id}/fleet/{control}")
+    def participation(control: str, body: Participation, response: Response,
+                      principal: Principal = Depends(require_operator)):
+        event = principal.event_id
+        response.headers["Cache-Control"] = "no-store"
+        if control.startswith("usb-"):
+            # Never accept a browser-supplied port name or arbitrary serial command.
+            usb = store.usb_desk
+            if not (body.included and usb and usb.event == event and usb.add(control)):
+                raise ApiError(404, "unknown_port", "This USB badge is no longer available")
+            return {"included": True}
+        with store.transaction(write=True) as db:
+            rows = db.execute("""
+                SELECT a.assignment_id FROM venue.assignments a
+                JOIN venue.devices d ON d.current_assignment_id=a.assignment_id AND d.device_id=a.device_id
+                WHERE a.event_id=? AND a.status='active' AND a.return_operation IS NULL
+                  AND CAST(a.credential_expires_at AS INTEGER)>?
+            """, (event, store.clock()))
+            device = next((r[0] for r in rows if control_id(settings.master_secret, event, r[0]) == control), None)
+            if not device:
+                raise ApiError(404, "unknown_badge", "No active badge for this event")
+            if body.included:
+                db.execute("DELETE FROM qa_exclusions WHERE event=? AND device=?", (event, device))
+            else:
+                db.execute("INSERT OR IGNORE INTO qa_exclusions VALUES (?,?)", (event, device))
+                db.execute("DELETE FROM leases WHERE device=? AND session IN (SELECT id FROM sessions WHERE event=?)",
+                           (device, event))
+        return {"included": body.included}
 
     return routes
 

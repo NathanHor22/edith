@@ -34,6 +34,8 @@ class PilotVoiceStore(VoiceStore):
         if path.resolve() == venue_path.resolve():
             raise ValueError("Venue and voice need separate database files")
         self._linked = False
+        # USB discovery is only installed by the disposable local desk.
+        self.usb_desk = None
         super().__init__(path, clock=clock)
         try:
             with super().transaction() as conn:
@@ -78,17 +80,20 @@ class PilotVoiceStore(VoiceStore):
             info = conn.execute("SELECT name,status FROM venue.events WHERE event_id=?", (event,)).fetchone()
             badges = conn.execute("""
                 SELECT a.assignment_id, a.device_id, a.issued_at, a.credential_expires_at,
-                       a.return_operation, v.expires, v.seen, v.sleep_until
+                       a.return_operation, v.expires, v.seen, v.sleep_until,
+                       x.device IS NULL AS included
                 FROM venue.assignments a
                 JOIN venue.devices d ON d.device_id=a.device_id AND d.current_assignment_id=a.assignment_id
                 LEFT JOIN main.devices v ON v.event=a.event_id AND v.device=a.assignment_id
+                LEFT JOIN main.qa_exclusions x ON x.event=a.event_id AND x.device=a.assignment_id
                 WHERE a.event_id=? AND a.status='active'
                 ORDER BY a.issued_at,a.assignment_id
             """, (event,)).fetchall()
             now = self.clock()
             rooms = conn.execute("""
-                SELECT count(DISTINCT room) FROM main.sessions WHERE event=? AND opens<=? AND deadline>?
-            """, (event, now, now)).fetchone()[0]
+                SELECT id,room,instant,deadline,finish FROM main.sessions
+                WHERE event=? AND opens<=? AND finish>? ORDER BY room
+            """, (event, now, now)).fetchall()
             return info, badges, rooms, now
 
     def register_device(self, event, device, token, expires):
