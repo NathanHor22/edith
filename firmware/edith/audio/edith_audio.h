@@ -2,6 +2,7 @@
 #define EDITH_AUDIO_H
 
 #include "audio_policy.h"
+#include "cues.h"
 #include "driver/i2c_master.h"
 #include "esp_err.h"
 
@@ -14,6 +15,9 @@ typedef edith_audio_action_t (*edith_audio_control_fn)(void *context, size_t pcm
 
 /* Call at boot to hold GPIO7 low. Does not configure the codec or I2S. */
 esp_err_t edith_audio_hold_amplifier_off(void);
+
+/* Best effort. Never queue a stale confirmation behind another sound or a capture. */
+void edith_audio_cue(i2c_master_bus_handle_t bus, cue_t cue);
 
 /* Call from a worker task after an explicit capture request. The caller owns the
  * live shared bus and at least EDITH_AUDIO_WAV_CAPACITY bytes of writable storage.

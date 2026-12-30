@@ -5,6 +5,7 @@
 #include "fleet_policy.h"
 #include "qa_link.h"
 #include "rotation.h"
+#include "cues.h"
 #include "wake.h"
 #include <stdio.h>
 #include <string.h>
@@ -832,7 +833,57 @@ static void test_shortlist(void) {
     CHECK(shortlist_decode(&list, "-", owner) && list.count == 0);
 }
 
+static void test_cues(void) {
+    edith_question_view_t idle = {0}, before = {0}, after = {0};
+    CHECK(cue_transition(idle, idle, MEET_WAIT, MEET_LINKED) == CUE_NONE);
+    CHECK(cue_transition(idle, idle, MEET_LINKED, MEET_SAVED) == CUE_EXCHANGE);
+    CHECK(cue_transition(idle, idle, MEET_LINKED, MEET_FINISHED) == CUE_EXCHANGE);
+    CHECK(cue_transition(idle, idle, MEET_SAVED, MEET_SAVED) == CUE_NONE);
+    CHECK(cue_transition(idle, idle, MEET_LINKED, MEET_PENDING) == CUE_NONE);
+    CHECK(cue_transition(idle, idle, MEET_LINKED, MEET_UNDONE) == CUE_NONE);
+    before.state = EDITH_QUESTION_RECORDING;
+    for (int i = EDITH_QUESTION_IDLE; i <= EDITH_QUESTION_EXPIRED; ++i) {
+        after.state = (edith_question_state_t)i;
+        bool complete = i == EDITH_QUESTION_WAITING || i == EDITH_QUESTION_SENDING ||
+                        i == EDITH_QUESTION_SAVED;
+        CHECK(cue_transition(before, after, MEET_IDLE, MEET_IDLE) ==
+              (complete ? CUE_QUESTION : CUE_NONE));
+        CHECK(cue_transition(idle, after, MEET_IDLE, MEET_IDLE) == CUE_NONE);
+        CHECK(cue_transition(after, after, MEET_IDLE, MEET_IDLE) == CUE_NONE);
+    }
+    after.state = EDITH_QUESTION_WAITING;
+    before.state = EDITH_QUESTION_PREPARING;
+    CHECK(cue_transition(before, after, MEET_IDLE, MEET_IDLE) == CUE_QUESTION);
+    before.note = true;
+    CHECK(cue_transition(before, after, MEET_IDLE, MEET_IDLE) == CUE_NONE);
+    after.state = EDITH_QUESTION_SAVED;
+    before.state = EDITH_QUESTION_SENDING;
+    before.note = false;
+    CHECK(cue_transition(before, after, MEET_IDLE, MEET_IDLE) == CUE_NONE);
+    CHECK(cue_frames(CUE_NONE) == 0);
+    for (int id = CUE_START; id <= CUE_QUESTION; ++id) {
+        cue_t cue = (cue_t)id;
+        unsigned frames = cue_frames(cue);
+        CHECK(frames >= 16 && frames <= 28);
+        int peak = 0;
+        for (unsigned f = 0; f <= frames; ++f) {
+            int16_t pcm[CUE_FRAME * 2];
+            cue_render(cue, f, pcm);
+            for (unsigned i = 0; i < CUE_FRAME; ++i) {
+                int sample = pcm[2*i];
+                CHECK(sample == pcm[2*i+1]);
+                CHECK(sample >= -4200 && sample <= 4200);
+                if (sample > peak) peak = sample;
+                if (f == frames || (f == 0 && i == 0) ||
+                    (f == frames-1 && i == CUE_FRAME-1)) CHECK(sample == 0);
+            }
+        }
+        CHECK(peak > 4000);
+    }
+}
+
 int main(void) {
+    test_cues();
     test_shortlist();
     test_fleet_power();
     test_meeting();

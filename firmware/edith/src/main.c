@@ -8,6 +8,7 @@
 #include "fleet_wifi.h"
 #include "power.h"
 #include "rotation.h"
+#include "edith_audio.h"
 #include "edith_question.h"
 #include "radio.h"
 #include "store.h"
@@ -39,7 +40,7 @@
 #define PIN_BUTTON   GPIO_NUM_4 // wake button, active low
 #define PIN_MINUS    GPIO_NUM_0 // cancel, active low
 #define PIN_POWER    GPIO_NUM_5 // power key, active low: hold 2 s to power down on battery
-#define PIN_PA       GPIO_NUM_7 // speaker amplifier enable, kept low
+#define PIN_PA       GPIO_NUM_7 // speaker amplifier, low except during a cue
 #define PIN_LCD_CS   GPIO_NUM_21
 #define PIN_LCD_SCLK GPIO_NUM_38
 #define PIN_LCD_MOSI GPIO_NUM_39
@@ -391,7 +392,7 @@ void app_main(void) {
     const esp_app_desc_t *app = esp_app_get_description();
     ESP_LOGI(TAG, "EDITH %s (%s %s, IDF %s), reset reason %d", app->version, app->date,
              app->time, app->idf_ver, (int)esp_reset_reason());
-    ESP_LOGI(TAG, "Bluetooth on demand only. Audio off");
+    ESP_LOGI(TAG, "Bluetooth on demand only. Microphone off");
 
     assignment_init();
     power_init();
@@ -433,6 +434,8 @@ void app_main(void) {
     button_init(&minus_button, now, gpio_get_level(PIN_MINUS) == 0);
     button_init(&power, now, gpio_get_level(PIN_POWER) == 0); // still held from power-on
     wake_init(&wake, now);
+    if (esp_reset_reason() == ESP_RST_POWERON && !update_locked())
+        edith_audio_cue(i2c, CUE_START);
     bool meeting_shown = false, released = false;
     for (;;) {
         now = now_ms();
@@ -526,6 +529,8 @@ void app_main(void) {
             ESP_LOGI(TAG, "question state %d", (int)next.state);
         if (next.live && next.state == EDITH_QUESTION_ARMED && !view.live)
             wake_request(&wake, now, WAKE_SERIAL);
+        cue_t cue = cue_transition(view, next, meeting.state, prompt.state);
+        if (cue != CUE_NONE && !update_locked()) edith_audio_cue(i2c, cue);
         view = next;
         if (verified && !peer_verified) wake_request(&wake, now, WAKE_SERIAL);
         peer_verified = verified;

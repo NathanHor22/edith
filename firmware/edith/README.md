@@ -11,6 +11,28 @@ pending question has a one-use recovery profile. A two-second PLUS press or USB
 command `b` starts one 45-second Bluetooth discovery window. The identity card works
 without PSRAM. On the test badge, the Q&A image detected 8 MiB.
 
+## Speaker cues · 0.54.0
+
+The [cue generator](audio/cues.c) plays short, tapered sweeps on the
+compact badge. It uses the ES8311 output and an attached speaker.
+
+| Event | Sound | Meaning |
+| --- | --- | --- |
+| Power-on | 140 ms rise | The badge has started. Wakes and software restarts stay quiet. |
+| Both badges finish | 110 ms fall | The exchange completed after the undo period. A practice exchange still shares no details. |
+| Question recorded | 80 ms rise | A usable recording entered the queue. Look for **Saved** to confirm delivery. |
+
+No sound announces a session or the start of recording. Retries,
+weak or cancelled questions, private reminders and incomplete exchanges
+stay quiet. A capture request interrupts playback. The display remains
+the source of status if the speaker is absent or a cue is dropped.
+
+The host tests check event selection, durations, amplitude and silent
+endpoints. On a compact test unit, check the level and listen for clicks
+at power-on, verify a silent lift, complete an exchange, then try a valid
+question, a cancellation and a quick repeat. Verify the captured audio
+contains no cue and that a replayed upload makes no sound.
+
 ## Four-way screen rotation
 
 When the lower edge of a hanging badge comes up past horizontal and stays

@@ -140,7 +140,8 @@ Append `../audio/edith_audio.c` and `../audio/audio_policy.c` to the existing co
 | Data | ES7210 ASDOUT to RX GPIO11 |
 | Format | Philips standard I²S, 16 kHz, two 16-bit slots, MCLK 256× LRCK |
 | ADC inputs | MIC1 and MIC2 |
-| Speaker PA | GPIO7 held low |
+| Speaker PA | GPIO7 low during capture and idle, high only for a cue |
+| Speaker data | GPIO12 to ES8311 DSDIN. DAC output only, 7-bit address 0x18. |
 
 Waveshare's schematic connects the two microphones to ES7210 MIC1 and MIC2. Its Arduino speech demo uses two-slot standard I²S. Its factory BSP uses four-slot TDM for its broader codec configuration. The pinned registry driver chooses standard mode when two ADC inputs are selected. [Waveshare schematic](https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-1.54/ESP32-S3-LCD-1.54-Schematic.pdf) · [Waveshare speech demo](https://docs.waveshare.com/ESP32-S3-Touch-LCD-1.54/Arduino) · [Waveshare factory BSP](https://github.com/waveshareteam/ESP32-S3-Touch-LCD-1.54/blob/main/examples/ESP32-S3-LCD-1.54-demo/ESP-IDF-5.5.1/01_factory/components/esp_bsp/bsp_codec.c) · [Espressif registry](https://components.espressif.com/components/espressif/esp_codec_dev/versions/1.6.2/readme) · [Pinned ES7210 driver source](https://github.com/espressif/esp-adf/blob/af7b72fb2b73d4f513d3cede01c13518ab216735/components/esp_codec_dev/device/es7210/es7210.c)
 

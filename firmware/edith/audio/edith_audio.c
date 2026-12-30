@@ -8,12 +8,15 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #define PIN_PA GPIO_NUM_7
 #define PIN_MCLK GPIO_NUM_8
 #define PIN_BCLK GPIO_NUM_9
 #define PIN_WS GPIO_NUM_10
 #define PIN_ADC_DATA GPIO_NUM_11
+#define PIN_DAC_DATA GPIO_NUM_12
 
 enum {
     ADC_ADDRESS = 0x40,
@@ -24,12 +27,99 @@ enum {
     READ_TIMEOUT_MS = 100,
 };
 
-static atomic_flag capture_busy = ATOMIC_FLAG_INIT;
+static atomic_bool capture_busy, cue_busy;
 
 esp_err_t edith_audio_hold_amplifier_off(void)
 {
     esp_err_t err = gpio_set_level(PIN_PA, 0);
     return err == ESP_OK ? gpio_set_direction(PIN_PA, GPIO_MODE_OUTPUT) : err;
+}
+
+static bool write_frame(i2s_chan_handle_t tx, const int16_t *data)
+{
+    size_t bytes = 0, size = CUE_FRAME * 2 * sizeof(*data);
+    return !atomic_load(&capture_busy) &&
+           i2s_channel_write(tx, data, size, &bytes, 40) == ESP_OK && bytes == size;
+}
+
+static struct {
+    i2c_master_bus_handle_t bus;
+    cue_t cue;
+} playback;
+
+static void cue_task(void *arg)
+{
+    cue_t cue = playback.cue;
+    i2s_chan_handle_t tx = NULL;
+    const audio_codec_ctrl_if_t *ctrl = NULL;
+    const audio_codec_if_t *dac = NULL;
+    bool running = false, enabled = false, done = false;
+    int16_t data[CUE_FRAME * 2] = {0};
+    i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
+    channel.dma_desc_num = 3;
+    channel.dma_frame_num = CUE_FRAME;
+    channel.auto_clear = true;
+    const i2s_std_config_t output = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(EDITH_AUDIO_RATE),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {.mclk = PIN_MCLK, .bclk = PIN_BCLK, .ws = PIN_WS,
+                     .dout = PIN_DAC_DATA, .din = I2S_GPIO_UNUSED},
+    };
+    audio_codec_i2c_cfg_t control = {
+        .addr = ES8311_CODEC_DEFAULT_ADDR, .bus_handle = playback.bus,
+    };
+    esp_codec_dev_sample_info_t format = {
+        .sample_rate = EDITH_AUDIO_RATE, .channel = 2, .bits_per_sample = 16,
+    };
+    if (atomic_load(&capture_busy) || edith_audio_hold_amplifier_off() != ESP_OK ||
+        i2s_new_channel(&channel, &tx, NULL) != ESP_OK ||
+        i2s_channel_init_std_mode(tx, &output) != ESP_OK ||
+        i2s_channel_enable(tx) != ESP_OK) goto finish;
+    running = true;
+    ctrl = audio_codec_new_i2c_ctrl(&control);
+    if (!ctrl || atomic_load(&capture_busy)) goto finish;
+    // Control PA separately so it stays muted throughout codec configuration.
+    es8311_codec_cfg_t config = {
+        .ctrl_if = ctrl, .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC, .pa_pin = -1,
+        .use_mclk = true, .mclk_div = MCLK_RATIO,
+    };
+    dac = es8311_codec_new(&config);
+    if (!dac || dac->set_fs(dac, &format) != ESP_CODEC_DEV_OK ||
+        dac->enable(dac, true) != ESP_CODEC_DEV_OK) goto finish;
+    enabled = true;
+    if (dac->set_vol(dac, -12.0f) != ESP_CODEC_DEV_OK || atomic_load(&capture_busy) ||
+        gpio_set_level(PIN_PA, 1) != ESP_OK) goto finish;
+    // Lead with silence, then clock out the final three DMA descriptors before muting.
+    for (unsigned i = 0; i < 3; ++i)
+        if (!write_frame(tx, data)) goto finish;
+    for (unsigned i = 0; i < cue_frames(cue) + 4; ++i) {
+        cue_render(cue, i, data);
+        if (!write_frame(tx, data)) goto finish;
+    }
+    done = true;
+finish:
+    gpio_set_level(PIN_PA, 0);
+    if (enabled) dac->enable(dac, false);
+    if (dac) {
+        dac->close(dac);
+        audio_codec_delete_codec_if(dac);
+    }
+    if (ctrl) audio_codec_delete_ctrl_if(ctrl);
+    if (running) i2s_channel_disable(tx);
+    if (tx) i2s_del_channel(tx);
+    if (!done && !atomic_load(&capture_busy)) ESP_LOGW("cue", "sound unavailable");
+    atomic_store(&cue_busy, false);
+    vTaskDelete(NULL);
+}
+
+void edith_audio_cue(i2c_master_bus_handle_t bus, cue_t cue)
+{
+    if (!bus || !cue_frames(cue) || atomic_load(&capture_busy) || atomic_exchange(&cue_busy, true))
+        return;
+    playback.bus = bus;
+    playback.cue = cue;
+    if (xTaskCreate(cue_task, "cue", 5120, NULL, 3, NULL) != pdPASS)
+        atomic_store(&cue_busy, false);
 }
 
 static esp_err_t init_rx(i2s_chan_handle_t *rx)
@@ -169,8 +259,18 @@ esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t 
     if (!bus || !wav || capacity < EDITH_AUDIO_WAV_CAPACITY) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (atomic_flag_test_and_set(&capture_busy)) {
+    if (atomic_exchange(&capture_busy, true)) {
         return ESP_ERR_INVALID_STATE;
+    }
+    // The output task checks this request before each 5 ms frame. Give it
+    // time to silence the amplifier and release the shared I2S pins.
+    int64_t wait_until = esp_timer_get_time() + 300000;
+    while (atomic_load(&cue_busy)) {
+        if (esp_timer_get_time() >= wait_until) {
+            atomic_store(&capture_busy, false);
+            return ESP_ERR_TIMEOUT;
+        }
+        vTaskDelay(1);
     }
     edith_audio_policy_t *policy = NULL;
     i2s_chan_handle_t rx = NULL;
@@ -253,6 +353,6 @@ cleanup:
     }
     if (policy) erase_buffer(policy, sizeof *policy);
     free(policy);
-    atomic_flag_clear(&capture_busy);
+    atomic_store(&capture_busy, false);
     return err;
 }
