@@ -24,6 +24,13 @@ when one is empty. Break ties by arrival. Keep **In the list**, **On screen** an
 
 ## Evidence and limits
 
+**Phase 7.** [Batched Scicom v8 with the earlier pair for short speech](../voice/bench/PHASE7.md)
+delivered all 500 private drafts in 54.390 to 56.362 seconds in three
+tests with 400 long and 100 short recordings. The short questions kept
+90 of 100 marked phrases in each run. With 500 short recordings, every
+question used the slower pair. Only 175 met the deadline. These
+are repeated fixtures on one PC. Keep the venue configuration unchanged.
+
 **Phase 6.** [Splitting work across the CPU and GPU](../voice/bench/PHASE6.md)
 finished in 56.545 seconds on a separate workload of 500 submissions
 repeating 24 joined human recordings. The edit rate fell from 56.71%

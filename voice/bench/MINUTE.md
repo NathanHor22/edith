@@ -5,7 +5,12 @@ request upload permits together**. It ends when the private speaker browser
 has 500 completed drafts. A receipt, preview, first draft, percentile or
 grouped topic count cannot stand in for the last draft.
 
-**Latest result.** [Tiny language guidance](GUIDED.md#score-the-actual-500-drafts)
+**Phase 7.** [Batched Scicom v8 and the original short-question pair](PHASE7.md)
+measures both time and wording for 500 long submissions and a separate
+mix of 400 long and 100 short submissions. All recordings are repeated
+test material. Keep the existing venue worker until independent validation.
+
+**Earlier result.** [Tiny language guidance](GUIDED.md#score-the-actual-500-drafts)
 finished three synthetic bursts in 56.032 to 58.570 seconds. The two
 bursts with wording checks both had about 50% mixed-unit error. Keep
 this experimental until accuracy improves.

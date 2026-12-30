@@ -3,13 +3,14 @@ import math
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from queue import SimpleQueue
 from threading import BoundedSemaphore, Lock
 
 from edith_voice.malaysian import MalaysianTransducer
 from edith_voice.rojak import RojakWhisper
-from edith_voice.speech import prepare
+from edith_voice.speech import Speech, prepare
 
 
 def trial_arguments(parser):
@@ -19,6 +20,10 @@ def trial_arguments(parser):
                         help="use a local Whisper Tiny language hint and shorter padding on CUDA")
     parser.add_argument("--trial-scicom", choices=("transducer", "ctc"),
                         help="score one local Scicom reader alone on CPU, using --model and --cpu-slots")
+    parser.add_argument("--trial-scicom-gpu", action="store_true",
+                        help="batch the offline Scicom v8 transducer on CUDA 0")
+    parser.add_argument("--trial-short-pair", nargs=2, metavar=("WHISPER_DIR", "TRANSDUCER_DIR"),
+                        help="with GPU Scicom, keep the original pair for under eight seconds of speech")
     parser.add_argument("--trial-cascade", type=float, metavar="CUTOFF",
                         help="send uncertain fast readings to a second local pass")
     parser.add_argument("--trial-teacher", help="local large Whisper directory for the cascade")
@@ -35,15 +40,16 @@ def trial_arguments(parser):
 class PreparedReader:
     """Do not occupy an audio preparation slot while waiting for the GPU."""
 
-    def __init__(self, reader, slots, *, processes=False):
+    def __init__(self, reader, slots, *, processes=False, preprocess=None):
         self.reader = reader
+        self.preprocess = preprocess or prepare
         self.preparing = BoundedSemaphore(slots)
         self.pool = (ProcessPoolExecutor(max_workers=slots, mp_context=multiprocessing.get_context("spawn"))
                      if processes else None)
 
     def prepared(self, audio):
         with self.preparing:
-            return self.pool.submit(prepare, audio).result() if self.pool else prepare(audio)
+            return self.pool.submit(self.preprocess, audio).result() if self.pool else self.preprocess(audio)
 
     def __call__(self, audio):
         return self.reader(self.prepared(audio))
@@ -53,6 +59,46 @@ class PreparedReader:
             self.pool.shutdown()
         if hasattr(self.reader, "close"):
             self.reader.close()
+
+
+class LengthReader(PreparedReader):
+    """Choose by detected speech alone, independently of load and upload order."""
+
+    def __init__(self, reader, pair, slots, *, processes=False):
+        from scicom_gpu import prepare_features
+
+        super().__init__(reader, slots, processes=processes, preprocess=partial(prepare_features, route_short=True))
+        self.pair = pair
+        self.lock = Lock()
+        self.short = self.long = self.retries = 0
+
+    def warm(self, audio):
+        from scicom_gpu import features
+
+        clip = prepare(audio)
+        self.reader(features(clip))
+        return self.pair(clip)
+
+    def __call__(self, audio):
+        prepared = self.prepared(audio)
+        if isinstance(prepared, Speech):
+            with self.lock:
+                self.short += 1
+            return self.pair(prepared)
+        text = self.reader(prepared)
+        with self.lock:
+            self.long += 1
+            if any(c.isalnum() for c in text):
+                return text
+            self.retries += 1
+        return self.pair(prepare(audio))
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            self.pair.close()
+        print(f"Short pair {self.short}, long GPU {self.long}, empty GPU retries {self.retries}", flush=True)
 
 
 class SplitReader(PreparedReader):
@@ -111,6 +157,33 @@ class MalaysianCTC(MalaysianTransducer):
 
 def trial_model(parser, args, load_model):
     slots = args.trial_prep_slots or args.trial_prep_processes
+    if args.trial_short_pair and not args.trial_scicom_gpu:
+        parser.error("--trial-short-pair requires GPU Scicom")
+    if args.trial_scicom_gpu:
+        from scicom_gpu import ScicomGPU, prepare_features
+
+        if (args.device != "cuda" or args.device_index or args.batch_size < 2
+                or args.workers < args.batch_size or args.trial_beam_size or args.trial_guided
+                or args.trial_offload or args.rojak_model or args.transducer or args.progressive
+                or args.trial_scicom or args.trial_cascade is not None or args.trial_teacher or args.trial_checker):
+            parser.error("GPU Scicom needs batched CUDA 0, optionally with --trial-short-pair")
+        if args.trial_short_pair and (args.workers < 24 or args.cpu_slots != 3):
+            parser.error("short pair needs >=24 workers and three CPU slots")
+        gpu = ScicomGPU(args.model, args.batch_size)
+        if args.trial_short_pair:
+            from edith_voice.worker import local_model
+
+            whisper, transducer = args.trial_short_pair
+            try:
+                # Preparation has already run. Supply the same clip to both local readers.
+                pair = local_model(whisper, device="cuda", workers=args.workers, batch_size=24,
+                                   transducer_path=transducer, cpu_slots=3)
+            except Exception:
+                gpu.close()
+                raise
+            return LengthReader(gpu, pair, slots or 2, processes=bool(args.trial_prep_processes))
+        return PreparedReader(gpu, slots or 2, preprocess=prepare_features,
+                              processes=bool(args.trial_prep_processes))
     if args.trial_offload and not args.trial_guided:
         parser.error("CPU offload requires --trial-guided")
     if args.trial_guided:
