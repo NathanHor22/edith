@@ -94,6 +94,21 @@ def test_wearer_clip_uses_real_permit_and_automatic_board(rig, states):
     assert result["groups"] == [{"text": "What time does it start?", "count": 1}]
 
 
+def test_shortcut_follows_known_badge_across_port_changes(rig, monkeypatch):
+    client, admin, _ = rig
+    store = client.app.state.voice_store
+    pool = Mock()
+    desk = UsbDesk(client, desk_event(client, admin), store, pool, threading.Event(), threading.Event())
+    ports = [("COM1", "different-board")]
+    monkeypatch.setattr(usb_desk, "discover", lambda: iter(ports))
+    assert not desk.add_known("saved-board", "Nathan")
+    assert not pool.submit.called
+    ports.append(("COM9", "saved-board"))
+    assert desk.add_known("saved-board", "Nathan")
+    assert pool.submit.call_args.args[1:3] == ("COM9", "saved-board")
+    assert list(desk.snapshot()[0].values()) == [("COM9", "Nathan")]
+
+
 def test_usb_candidate_is_bound_to_event_and_hardware(rig, monkeypatch):
     client, admin, _ = rig
     store = client.app.state.voice_store

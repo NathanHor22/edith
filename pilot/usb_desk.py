@@ -169,6 +169,13 @@ class UsbDesk:
             available = [{"port": port, "control": key} for (port, _), key in self.candidates.items()]
             return self.ports.copy(), available
 
+    def add_known(self, identity, label):
+        """A saved USB preference follows the physical badge, not a reused port."""
+        self.snapshot()
+        with self.lock:
+            control = next((key for (_, device), key in self.candidates.items() if device == identity), None)
+        return bool(control and self.add(control, label))
+
     def add(self, control, name=None):
         with self.lock:
             if control in self.active.values():
@@ -221,14 +228,15 @@ def open_desk(url, operator):
             browser.close()
 
 
-def run(args):
+def run(args, open_window=open_desk):
     model = load_model(args)
     with (closing(model) if hasattr(model, "close") else nullcontext(),
           tempfile.TemporaryDirectory(prefix="edith-desk-") as temp):
         settings = Settings(database_path=str(Path(temp) / "venue.db"), master_secret=secrets.token_bytes(32),
                             admin_token=secrets.token_urlsafe(32))
         app = create_app(settings, Path(":memory:"))
-        config = uvicorn.Config(app, access_log=False, proxy_headers=False, log_level="error")
+        # pythonw launches without a terminal. Disable Uvicorn's isatty probe.
+        config = uvicorn.Config(app, access_log=False, proxy_headers=False, log_level="error", use_colors=False)
         with listener(config, LOCAL, 0) as port:
             url = f"http://{LOCAL}:{port}"
             store = app.state.voice_store
@@ -240,13 +248,15 @@ def run(args):
                 store.usb_desk = usb_desk
                 reader = pool.submit(worker, store, model, stop, received)
                 try:
+                    if args.known_badge:
+                        usb_desk.add_known(*args.known_badge)
                     _, available = usb_desk.snapshot()
                     for index, name in enumerate(args.ports):
                         candidate = next((item for item in available if item["port"] == name), None)
                         label = args.names[index].strip() if args.names else None
                         if not candidate or not usb_desk.add(candidate["control"], label):
                             raise SystemExit(f"{name} is not an available native ESP32 USB port.")
-                    open_desk(url, staff)
+                    open_window(url, staff)
                 finally:
                     stop.set()
                     received.set()
@@ -255,15 +265,22 @@ def run(args):
                 job.result()
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+def arguments(parser):
     model_arguments(parser)
-    parser.add_argument("--ports", nargs="+", default=[], help="Preselect these connected EDITH USB badges")
+    auto = parser.add_mutually_exclusive_group()
+    auto.add_argument("--ports", nargs="+", default=[], help="Preselect these connected EDITH USB badges")
+    auto.add_argument("--known-badge", nargs=2, metavar=("UNIT", "NAME"),
+                      help="Add a specific USB badge if present, otherwise open with the desk empty")
     parser.add_argument("--names", nargs="+", help="Public test badge names in the same order as --ports")
     args = parser.parse_args()
-    if args.names and (len(args.names) != len(args.ports) or any(
-            not name.strip() or not name.isprintable() or len(name) > 48 for name in args.names)):
+    names = [args.known_badge[1]] if args.known_badge else args.names or []
+    if (args.names and len(args.names) != len(args.ports)) or any(
+            not name.strip() or not name.isprintable() or len(name) > 48 for name in names):
         parser.error("Supply one short display name per preselected USB port")
     if len(set(port.casefold() for port in args.ports)) != len(args.ports):
         parser.error("Supply each port once")
-    run(args)
+    return args
+
+
+if __name__ == "__main__":
+    run(arguments(argparse.ArgumentParser(description=__doc__)))

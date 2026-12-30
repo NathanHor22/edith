@@ -504,6 +504,33 @@ the cache with its SQLite sidecars at the end of the event.
 
 ## USB dashboard
 
+### Windows desktop app
+
+The Windows app opens the same React board in a private WebView2 window,
+starts a loopback server and runs transcription locally. Install the
+WebView2 runtime if it is missing. From the repository root, build the
+UI and create a desktop shortcut once, substituting your model directory.
+
+```powershell
+npm --prefix frontend run build
+uv --project pilot sync --locked --extra trial --extra desktop --inexact
+.\pilot\desktop-shortcut.ps1 -Model LOCAL_WHISPER -Device cuda -Port COM13 -BadgeName Nathan
+```
+
+Use `-Device cpu` for CPU inference. If CUDA needs a separate library
+directory, add `-CudaBin PATH_TO_BIN`. Omit the port and name to choose
+badges in the app. When given a port, the shortcut saves the public name
+and the unit ID of that connected badge. It follows the badge when its
+port changes and ignores other boards until you add them.
+
+Open **EDITH Q&A** on the desktop. Launching it again brings the open
+window forward. The shortcut uses this checkout, its pilot environment
+and the model directory. It is local to this PC. For terminal diagnostics,
+run `pilot.desktop` in place of `pilot.usb_desk` below with `--extra desktop`
+alongside `--extra trial`.
+
+### Browser window
+
 For a local hardware test, close any serial monitor on the badge port. Run
 these commands from the repository root with a local Faster-Whisper model.
 
@@ -520,6 +547,8 @@ Only add boards running EDITH. The desk waits for a reply before showing
 **Ready**. Select **Done** to close the panel. To preselect known badges,
 append `--ports COM13 COM14 --names Nathan Mei` using the actual ports
 and display names in matching order.
+
+### Testing in either window
 
 Use **Start Q&A** on the PC. Attendees may ignore the screen prompt.
 To send a question, tap **+**, speak when **Recording** appears and tap
