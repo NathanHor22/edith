@@ -15,7 +15,7 @@ npm --prefix frontend start
 | --- | --- | --- |
 | [Rehearsal](src/dashboard/live.tsx) | [Open rehearsal](http://127.0.0.1:8783/rehearsal) | Replay seven questions on one board. |
 | [Battery](src/analytics/Battery.tsx) | [Open calculator](http://127.0.0.1:8783/battery) | Estimate use from measured currents. The 1,000 mAh capacity is editable. |
-| [Host board](src/fleet/HostBoard.tsx) | [Open host dashboard](http://127.0.0.1:8781/fleet) | Start Q&A in place. Each question appears under its badge name. Open **Badges** to manage participation. |
+| [Host board](src/fleet/HostBoard.tsx) | [Open host dashboard](http://127.0.0.1:8781/fleet) | Start Q&A in place. Drag question cards, select one to read it in full, or open the complete list. Open **Badges** to manage participation. |
 | [Live Q&A](src/dashboard/Board.tsx) | [Open Q&A](http://127.0.0.1:8781/voice/live) | Open the room once. Each finished transcript appears automatically. |
 
 The [pilot](../pilot/README.md) also serves the calculator at

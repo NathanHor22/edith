@@ -1,6 +1,6 @@
-import { memo, useEffect, useState } from "react";
-import { Byline } from "../dashboard/Board";
-import { useStream, type Connection, type Frame, type Group } from "../dashboard/session";
+import { useEffect, useState } from "react";
+import { QuestionPile } from "./QuestionPile";
+import { useStream, type Connection, type Frame } from "../dashboard/session";
 import { voiceMark } from "./VoiceMark";
 
 type Props = {
@@ -37,20 +37,10 @@ function useWindow(frame: Frame | undefined, synced: number) {
   return { live: left(frame.deadline), grace: left(frame.finish) };
 }
 
-const Question = memo(function Question({ group }: { group: Group }) {
-  return <div className="question" data-long={group.text.length > 95}>
-    <div className="author">
-      <Byline names={group.names ?? ["Guest"]} />
-      {group.count > 1 && <small className="frequency">Asked {group.count} times</small>}
-    </div>
-    <span dir="auto">{group.text}</span>
-  </div>;
-});
-
 export function HostBoard({ session, leave, start, manage, ready, task, reserved, unavailable, message }: Props) {
   const { frame, status, synced } = useStream(session, leave);
   const { live, grace } = useWindow(frame, synced);
-  const [latest, ...earlier] = frame?.groups ?? [];
+  const groups = frame?.groups;
   const working = !!frame?.transcribing;
   const linking = !!session && status !== "Live";
   const disabled = !!(unavailable || task || reserved || grace || linking);
@@ -59,9 +49,13 @@ export function HostBoard({ session, leave, start, manage, ready, task, reserved
   const note = message || (linking ? "Connecting to the board…" : working ? "Transcribing…" :
     !live && grace ? "Finishing uploads…" : !live ? unavailable : "");
   return <div className="host" data-working={working} data-live={!!live}>
+    <svg className="grain" aria-hidden="true">
+      <filter id="felt"><feTurbulence type="fractalNoise" baseFrequency=".79" numOctaves="3" stitchTiles="stitch" /></filter>
+      <rect width="100%" height="100%" filter="url(#felt)" />
+    </svg>
     <header>
       <h1 className="brand"><i aria-hidden="true" />EDITH</h1>
-      <button id="manage" aria-label={"Badges, " + ready + " ready"} onClick={manage} aria-haspopup="dialog" aria-controls="fleet-panel">
+      <button className="control" id="manage" aria-label={"Badges, " + ready + " ready"} onClick={manage} aria-haspopup="dialog" aria-controls="fleet-panel">
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
           <rect x="4" y="5" width="16" height="16" rx="3" />
           <path d="M9 3h6v4H9zM8 17c0-3 8-3 8 0" />
@@ -69,7 +63,7 @@ export function HostBoard({ session, leave, start, manage, ready, task, reserved
         </svg>
         <span>Badges</span> <b>{ready} ready</b>
       </button>
-      <button id="start" disabled={disabled} onClick={start} data-active={!!live}>
+      <button className="control" id="start" disabled={disabled} onClick={start} data-active={!!live}>
         {label === "Start Q&A" && <svg aria-hidden="true" viewBox="0 0 16 16">
           <path d="M3 2Q3 1 4.2 1.5l10 5.6q1 .9 0 1.8l-10 5.6Q3 15 3 14Z" fill="currentColor" />
         </svg>}
@@ -79,20 +73,18 @@ export function HostBoard({ session, leave, start, manage, ready, task, reserved
     </header>
     <main id="display" aria-label="Audience questions">
       <section className="spotlight">
-        {voiceMark}
-        <div className="current" aria-live="polite" aria-atomic="true">
-          {latest ? <Question key={latest.text} group={latest} /> :
+        {groups?.length ? <QuestionPile key={session?.id} groups={groups} /> : <>
+          {voiceMark}
+          <div className="current" aria-live="polite" aria-atomic="true">
             <div className="waiting">
               <h2>{live ? "Ask a question" : frame ? "Q&A closed" : "Audience Q&A"}</h2>
               {!note && (live ? <p>Press <kbd>+</kbd> on your badge to speak. Press <kbd>+</kbd> again to send.</p> :
                 <p>Wait for your badge to show <strong>Open</strong>.</p>)}
-            </div>}
-        </div>
+            </div>
+          </div>
+        </>}
         {note && <p className="notice" role="status">{note}</p>}
       </section>
-      {earlier.length > 0 && <ol id="groups" aria-label="Earlier questions">
-        {earlier.map(group => <li key={group.text}><Question group={group} /></li>)}
-      </ol>}
     </main>
   </div>;
 }

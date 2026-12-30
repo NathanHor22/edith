@@ -428,7 +428,12 @@ the Start button. A finished question appears under the name printed on
 the active badge. Let attendees know about attribution before projecting
 the host board. Use the separate read-only stage for an unnamed feed.
 
-Repeats move the question to the top and update its count. The board
+The newest card has a cyan outline. Drag a card to move it or select
+one to read it in full. New questions keep arriving while you read.
+**Back to table** or Escape returns to the table. The button below the
+cards opens every question in the window, newest first.
+
+Repeats bring a visible card forward in place and update its count. The board
 lists up to three badge names, latest first, and counts any additional
 badges. If a badge assignment ends, its name changes to **Guest**.
 One window accepts questions for 60 seconds

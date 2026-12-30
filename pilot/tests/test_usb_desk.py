@@ -196,13 +196,15 @@ def test_dashboard_add_remove_start_and_return(rig, monkeypatch):
         ask(first, "first", "How do we join?")
         expect(page.locator(".current .byline")).to_have_text("Nathan")
         expect(page.locator(".current .question span")).to_have_text("How do we join?")
+        first_position = page.locator(".current").bounding_box()
         ask(second, "second", "Can we use it offline?")
         expect(page.locator(".current .byline")).to_have_text("Mei")
-        expect(page.locator("#groups .byline")).to_have_text("Nathan")
+        expect(page.locator("#groups .previous .byline")).to_have_text("Nathan")
         ask(second, "third", "How do we join?")
         expect(page.locator(".current .byline")).to_have_text("Mei, Nathan")
-        expect(page.locator(".frequency")).to_have_text("Asked 2 times")
-        expect(page.locator("#groups .question span")).to_have_text("Can we use it offline?")
+        assert page.locator(".current").bounding_box() == first_position
+        expect(page.locator(".current .frequency")).to_have_text("Asked 2 times")
+        expect(page.locator("#groups .previous .question span")).to_have_text("Can we use it offline?")
         assert display.evaluate("e => e.isConnected")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert "COM" not in page.locator("#display").inner_text()
@@ -210,6 +212,94 @@ def test_dashboard_add_remove_start_and_return(rig, monkeypatch):
         with desk.stream("GET", f"/voice/v1/sessions/{sid}/live?view=stage", headers=bearer(staff)) as feed:
             line = next(feed.iter_lines())
             assert "How do we join?" in line and "Nathan" not in line and "Mei" not in line
+        page.locator(".current .question").click()
+        expect(page.locator("dialog article .byline")).to_have_text("Mei, Nathan")
         clock[0] += 91
         expect(page.locator(".current .byline")).to_have_text("Guest, Guest")
+        expect(page.locator("dialog article .byline")).to_have_text("Guest, Guest")
+        page.keyboard.press("Escape")
+        expect(page.locator(".current .question")).to_be_focused()
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1", reason="requires a local browser")
+def test_table_keeps_selection_and_all_500_questions_during_a_burst(rig):
+    import uvicorn
+    from playwright.sync_api import sync_playwright, expect
+    from pilot.link import listener
+
+    client, admin, clock = rig
+    staff = desk_event(client, admin)
+    store = client.app.state.voice_store
+    sid = client.post(f"/voice/v1/events/{EVENT}/sessions", headers=bearer(staff),
+                      json={"operation": "start", "room": "main", "instant": True}).raise_for_status().json()["id"]
+
+    def publish(begin, end):
+        with store.transaction(write=True) as db:
+            db.executemany("""INSERT INTO questions
+                (session, device, id, digest, received, shard, state, approved_text, group_id)
+                VALUES (?, ?, 'one', ?, ?, 0, 'approved', ?, ?)""",
+                [(sid, f"test-{i}", str(i), clock[0] + i / 1000, f"Question {i}?", str(i))
+                 for i in range(begin, end)])
+        clock[0] += 1
+
+    config = uvicorn.Config(client.app, lifespan="off", proxy_headers=False, access_log=False, log_level="error")
+    with listener(config, "127.0.0.1", 0) as port, sync_playwright() as driver:
+        browser = driver.chromium.launch(channel="msedge" if sys.platform == "win32" else None)
+        page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+        page.goto(f"http://127.0.0.1:{port}/fleet")
+        page.fill("#event", EVENT)
+        page.fill("#token", staff)
+        page.click("#enter")
+        publish(1, 8)
+        cards = page.locator("#groups .question")
+        expect(cards).to_have_count(7)
+        assert page.evaluate("document.getAnimations().length") == 0
+        positions = [card.bounding_box() for card in cards.all()]
+        assert min(box["x"] for box in positions) < 180 and max(box["x"] for box in positions) > 950
+        held = cards.filter(has_text="Question 1?")
+        before = held.bounding_box()
+        page.mouse.move(before["x"] + before["width"] / 2, before["y"] + before["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(610, 440, steps=6)
+        after = held.bounding_box()
+        assert abs(before["x"] - after["x"]) > 50
+        publish(8, 11)
+        expect(page.locator(".current .question span")).to_have_text("Question 10?")
+        assert held.bounding_box() == after
+        page.mouse.up()
+        dialog = page.locator(".question-index")
+        expect(dialog).not_to_be_visible()
+        held.click()
+        expect(dialog.locator("article span")).to_have_text("Question 1?")
+        publish(11, 494)
+        expect(page.locator(".open-index")).to_have_text("All 493 questions")
+        expect(dialog.locator("article span")).to_have_text("Question 1?")
+        dialog.get_by_text("Back to table").click()
+        page.keyboard.press("Tab")
+        cards.first.focus()
+        focused = cards.filter(has_text="Question 493?")
+        position = focused.bounding_box()
+        for i in range(494, 501):
+            publish(i, i + 1)
+            newest = page.locator(".current .question")
+            expect(newest.locator("span")).to_have_text(f"Question {i}?")
+            expect(focused).to_be_focused()
+            assert focused.bounding_box() == position
+            assert newest.evaluate("""el => {
+                const r = el.getBoundingClientRect();
+                return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }""")
+        expect(page.locator(".open-index")).to_have_text("All 500 questions")
+        expect(page.locator(".current .question span")).to_have_text("Question 500?")
+        assert cards.count() <= 14
+        page.locator(".open-index").press("Enter")
+        expect(dialog.locator("li")).to_have_count(500)
+        dialog.locator("li").last.get_by_role("button").press("Enter")
+        expect(dialog.locator("article span")).to_have_text("Question 1?")
+        page.keyboard.press("Escape")
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(cards).to_have_count(6)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        expect(page.locator(".open-index")).to_be_in_viewport()
         browser.close()
