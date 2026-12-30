@@ -32,7 +32,7 @@ typedef struct {
 #define VIEW  0, 707, -707  // native top up at 45 degrees
 #define DOWN  0, 0, 1000    // face down
 #define STAND 0, 500, -866  // 30 degrees from facing up: a desk stand inside the view range
-#define BAND  0, 924, -383  // 67 degrees from facing up: between rest and view
+#define BAND  0, 940, -342  // 70 degrees from facing up: between rest and view
 
 static void start(Sim *s, uint32_t t) {
     s->t = t;
@@ -66,7 +66,7 @@ static unsigned lifts(Sim *s) {
 }
 // Boot wake times out while the badge rests.
 static void settle(Sim *s, int x, int y, int z) {
-    hold(s, WAKE_AWAKE_MS + WAKE_COOLDOWN_MS + 200, x, y, z, 10);
+    hold(s, WAKE_AWAKE_MS + 200, x, y, z, 10);
 }
 
 static void test_display(void) {
@@ -83,10 +83,12 @@ static void test_display(void) {
     wake_request(&w, 70000, WAKE_BUTTON);
     CHECK(w.on && w.reason == WAKE_BUTTON);
     wake_update(&w, 74000);
-    wake_request(&w, 74000, WAKE_SERIAL); // a new wake extends
+    wake_request(&w, 74000, WAKE_SERIAL); // a shorter alert must not cut a button wake short
     wake_update(&w, 79000);
     CHECK(w.on);
-    wake_update(&w, 80000);
+    wake_update(&w, 81999);
+    CHECK(w.on);
+    wake_update(&w, 82000);
     CHECK(!w.on && w.count[WAKE_BUTTON] == 1 && w.count[WAKE_SERIAL] == 1);
 
     wake_init(&w, 0u - 3000u); // timeout across the 32-bit wrap
@@ -103,7 +105,7 @@ static void test_lift(void) {
     settle(&s, HANG);
     CHECK(!s.w.on);
     move(&s, 400, HANG, VIEW);
-    hold(&s, 100, VIEW, 10);
+    hold(&s, 50, VIEW, 10);
     CHECK(!s.w.on); // the view began partway through the move: not held long enough yet
     hold(&s, 200, VIEW, 10);
     CHECK(s.w.on && s.w.reason == WAKE_LIFT && lifts(&s) == 1);
@@ -155,18 +157,17 @@ static void test_lift(void) {
     hold(&s, 10000, FLAT, 10);
     CHECK(lifts(&s) == 0);
 
-    start(&s, 0); // too soon after the display slept
+    start(&s, 0); // putting it back to rest saves power, with no blind interval
     settle(&s, HANG);
     move(&s, 400, HANG, VIEW);
     hold(&s, 600, VIEW, 10);
     CHECK(lifts(&s) == 1);
     move(&s, 400, VIEW, HANG);
-    while (s.w.on)
-        hold(&s, DT, HANG, 10);
-    CHECK(s.w.cooling);
+    hold(&s, WAKE_PUT_AWAY_MS + DT, HANG, 10);
+    CHECK(!s.w.on);
     move(&s, 400, HANG, VIEW);
     hold(&s, 600, VIEW, 10);
-    CHECK(lifts(&s) == 1);
+    CHECK(s.w.on && lifts(&s) == 2);
 
     start(&s, 0); // walking: swinging on the lanyard with steps of +-0.3 g, for a minute
     settle(&s, HANG);
@@ -188,6 +189,114 @@ static void test_lift(void) {
     settle(&s, HANG);
     hold(&s, 5000, 0, 0, 0, 0);
     CHECK(lifts(&s) == 0);
+}
+
+static void test_pickup(void) {
+    Sim s;
+    // Simulated desk and lanyard lifts, four directions, different speeds and tremor.
+    const int views[][3] = {
+        {0, -707, -707}, {0, 707, -707}, {-850, 0, -527}, {850, 0, -527},
+        {0, -924, -383}, {0, 924, -383}, {-500, 0, -866}, {500, 0, -866},
+        {0, -966, -259}, {0, 200, -980}
+    };
+    for (unsigned i = 0; i < 100; ++i) {
+        const int *v = views[i % 10];
+        unsigned duration = 150 + (i / 10) * 50;
+        start(&s, 0u - 6400u);
+        s.seed = i + 1;
+        if (i % 10 == 8 || (i % 10 != 9 && (i / 10) % 2)) {
+            settle(&s, FLAT);
+            move(&s, duration, FLAT, v[0], v[1], v[2]);
+        } else {
+            settle(&s, HANG);
+            move(&s, duration, HANG, v[0], v[1], v[2]);
+        }
+        hold(&s, 350, v[0], v[1], v[2], 20);
+        if (!s.w.on) printf("missed pickup %u at %u ms\n", i, duration);
+        CHECK(s.w.on && lifts(&s) == 1);
+        hold(&s, 8000, v[0], v[1], v[2], 20);
+        CHECK(!s.w.on && lifts(&s) == 1);
+    }
+    start(&s, 0);
+    settle(&s, FLAT);
+    hold(&s, DT, 0, 0, -1350, 0); // bump on the desk
+    hold(&s, DT, 0, 0, -730, 0);
+    hold(&s, 1000, FLAT, 10);
+    CHECK(!s.w.on);
+    hold(&s, 150, 0, 0, -1140, 10); // pickup with no angle change
+    hold(&s, 150, 0, 0, -820, 10);
+    hold(&s, 350, FLAT, 10);
+    CHECK(s.w.on && lifts(&s) == 1);
+    start(&s, 0);
+    settle(&s, HANG);
+    hold(&s, 150, VIEW, 0);
+    s.t += 300; // missing samples cannot finish a gesture
+    hold(&s, 1000, VIEW, 0);
+    CHECK(!s.w.on);
+    start(&s, 0);
+    settle(&s, HANG);
+    hold(&s, 150, VIEW, 0);
+    wake_sleep(&s.w); // blank mid-lift
+    hold(&s, 1500, VIEW, 0);
+    CHECK(!s.w.on);
+    hold(&s, 600, HANG, 0);
+    CHECK(!s.w.on);
+    hold(&s, 350, VIEW, 0);
+    CHECK(s.w.on && lifts(&s) == 1);
+
+    start(&s, 0);
+    settle(&s, BAND); // lanyard resting on a sloped shirt
+    hold(&s, 400, STAND, 10);
+    CHECK(s.w.on && lifts(&s) == 1);
+    start(&s, 0);
+    settle(&s, HANG);
+    hold(&s, 100, FLAT, 0);
+    hold(&s, 500, HANG, 0); // swung out and back
+    CHECK(!s.w.on);
+    hold(&s, 100, FLAT, 0);
+    hold(&s, 350, 0, -1000, 0, 10); // complete wearer flip
+    CHECK(s.w.on && lifts(&s) == 1);
+
+    start(&s, 0);
+    settle(&s, FLAT);
+    wake_request(&s.w, s.t, WAKE_POWER);
+    hold(&s, WAKE_MANUAL_MS - 350, FLAT, 10);
+    hold(&s, 500, VIEW, 10); // about to time out when picked up
+    CHECK(s.w.on && lifts(&s) == 1);
+}
+
+static void test_power_key(void) {
+    wake_t w;
+    power_key_t power = {0};
+    uint32_t now = UINT32_MAX - 150;
+    wake_init(&w, now);
+    button_init(&power.key, now, true); // still holding the key after powering on
+    for (unsigned i = 0; i < 250; ++i, now += 10)
+        CHECK(!wake_power_key(&w, &power, now, i < 240, w.on, false));
+    CHECK(w.on && w.reason == WAKE_BOOT);
+    for (unsigned press = 0; press < 100; ++press) {
+        for (unsigned i = 0; i < 20; ++i, now += 10) {
+            bool down = i == 0 || (i >= 2 && i <= 10) || i == 12;
+            CHECK(!wake_power_key(&w, &power, now, down, w.on, false));
+        }
+        CHECK(w.on == (press % 2 == 1));
+    }
+    CHECK(w.count[WAKE_POWER] == 50);
+    for (unsigned i = 0; i < 20; ++i, now += 10)
+        CHECK(!wake_power_key(&w, &power, now, i < 10, true, true)); // meeting / recording
+    CHECK(w.on);
+    wake_update(&w, w.until - 1);
+    CHECK(w.on && w.until == now - 350 + WAKE_MANUAL_MS);
+    now = w.until;
+    wake_update(&w, now);
+    CHECK(!w.on);
+    unsigned holds = 0;
+    for (unsigned i = 0; i < 260; ++i, now += 10)
+        if (wake_power_key(&w, &power, now, i < 250, w.on, false)) {
+            ++holds;
+            wake_sleep(&w); // USB stays powered after latch release
+        }
+    CHECK(holds == 1 && !w.on);
 }
 
 static void test_rotation(void) {
@@ -898,6 +1007,8 @@ int main(void) {
     test_link();
     test_display();
     test_lift();
+    test_pickup();
+    test_power_key();
     test_rotation();
     test_wearer_flip();
     test_panel_strips();

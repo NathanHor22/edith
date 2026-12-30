@@ -3,8 +3,16 @@
 *Even in denial I'm the hero.*
 
 ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch. The badge starts at
-**Ready**. After check-in a lift or wake key displays the guest's name. The backlight
-and panel sleep six seconds after the last wake.
+**Ready**. After check-in a lift or wake key displays the guest's name.
+
+## Phase 11A · Screen controls · 0.55.0
+
+Tap **Power** to show the card for 12 seconds. Tap again to put the display
+to sleep immediately. A lift gives a six-second glance. Put it back in its
+original resting position and the display can sleep early. During a recording
+or meeting decision the prompt stays visible. Holding **Power** for two
+seconds still releases the battery latch. USB can keep the badge powered.
+Pickup works only while the badge has power.
 
 The microphone, speaker and Bluetooth start off. Wi-Fi stays off unless a
 pending question has a one-use recovery profile. A two-second PLUS press or USB
@@ -76,7 +84,7 @@ The [rotation filter](src/rotation.c) uses the existing 50 ms accelerometer
 poll. It requires a stable direction for 200 ms, with a clear dominant axis,
 before changing the display. A failed reading or a gap over 100 ms breaks
 the hold. Rotation keeps working while the panel sleeps so a normal
-400 ms lift can wake directly into the new position. Turning alone never
+lift can wake directly into the new position. Turning alone never
 requests a wake, extends a timeout or changes a button assignment. All
 cards share the same rotation step. The separate touch target is unchanged.
 
@@ -101,8 +109,8 @@ Hold each edge uppermost for two seconds. Check that the text is upright
 in each position. The check uses `w` every four seconds to keep the screen
 lit. It stops at four confirmed orientations or after 90 seconds. It reads
 no audio and changes no assignment. To check lift-to-wake separately,
-wait for the panel to go dark and for the two-second cooldown. Let the
-badge hang before bringing the lower edge up toward your face.
+let the badge hang while the panel goes dark, then immediately bring
+the lower edge up toward your face. Repeat from a desk.
 
 USB `o` reads one line without changing the wake timer.
 `O <imu_ok> <x_mg> <y_mg> <z_mg> <selected> <drawn> <backlight> <lifts>`
@@ -313,8 +321,8 @@ initialization. A reboot before acceptance restores the previous application.
 The compact build uses [ESP-IDF dynamic frequency scaling](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32s3/api-reference/system/power_management.html)
 with an 80 MHz minimum and a 240 MHz maximum as of 0.46. The RTOS and
 drivers can request higher clocks. Automatic chip light sleep stays off
-to preserve USB, touch-free wake and key handling. The six-second display
-timeout stays the same.
+to preserve USB, touch-free wake and key handling. The panel sleeps
+independently of the processor. See [screen timing](#behaviour).
 
 While rejoining, the station tries its last successful channel first.
 The hint clears on a failed association or a new session. From 0.46,
@@ -653,7 +661,7 @@ wearer check. The host tests exercise the wake logic with simulated motion.
 This builds with MSVC `/W4 /WX` and runs the tests. They also pass with clang `-Wall -Wextra -Werror`
 and UBSan. The tests cover:
 
-- Display: the boot wake, the 6 s timeout, wakes extending the timeout, and the 32-bit time wrap.
+- Display: the boot wake, 6 s and 12 s timeouts, extensions and 32-bit time wrap.
 - Lift to view, counting as a wake: from a lanyard, from a desk, and again after a new rest.
 - Lift to view, not counting:
   - held at the viewing angle after the display sleeps
@@ -662,10 +670,11 @@ and UBSan. The tests cover:
   - a tilted desk stand
   - flat or face down
   - lingering short of the viewing angle
-  - the cooldown after sleep
   - a minute of walking
   - failed sensor reads
-- Button: contact bounce, glitches, a 2 s hold, and the power key still held at boot.
+- Power: 100 simulated toggles with bounce, a protected prompt, a 2 s hold and startup release.
+- Motion: 100 simulated lifts across speeds and directions, a level lift, an immediate
+  second pickup, early sleep on return and manual sleep during an unfinished lift.
 - Card: strip rendering matches a full render at any strip height, nothing is drawn out of bounds,
   the labels are present, and only the card palette is used.
 - Journal, on an in-memory medium with synthetic records:
@@ -697,22 +706,27 @@ sequence check, accepting unknown files, and writing a record and its commit mar
 | Trigger | Result |
 |---|---|
 | Boot | The card shows for 6 s. |
-| Wake button GPIO4 (active low) | Wakes the display, or keeps it on for another 6 s. |
-| Lift to view | Wakes the display once per lift. |
-| Serial `w` | Wakes the display (bench use). |
+| Tap Power, GPIO5 | Wakes on a debounced press when dark. A short release when already lit blanks the screen. |
+| PLUS, GPIO4 (active low) | Wakes the display or extends the timer to 12 s. Its other gestures still work. |
+| Lift to view | Wakes once for a 6 s glance. |
+| Serial `w`, live Q&A opening or verified match | Wakes the display for 6 s without shortening a longer timer. |
 | Power key GPIO5 (active low), held 2 s | Releases the battery latch, which powers the badge down on battery. On USB it logs that it is still powered and keeps running. |
-| 6 s after the latest wake | Backlight off, then the ST7789 sleeps. It stays dark until the next wake. |
+| Timer expired | Backlight off, then the ST7789 sleeps. Required Q&A and meeting screens stay visible. |
 
 The badge never powers down on its own.
 
-**Lift to view.** The badge must first rest for 0.5 s, either hanging on a lanyard (screen near
-vertical) or flat on a desk. Within 2 s of that rest it must reach a viewing angle, with the screen 25
-to 65 degrees from facing up. It must then be held there steadily (under 0.15 g change per sample)
-for 0.4 s.
+**Lift to view.** The sensor looks for 350 ms of rest on a desk or lanyard,
+or 800 ms at a stable incline. A pickup must reach a steady view within
+2 seconds. A lanyard flip can end face-up or continue over to the wearer's
+side. A desk pickup can end nearly upright. For a level pickup the sensor
+looks for acceleration followed by braking. A very slow, perfectly level
+lift may be indistinguishable from rest. Use Power in that case.
 
-Each lift wakes the display once. Holding the badge at the viewing angle, walking or leaving it on a
-tilted stand cannot keep the display awake, because another lift needs a new rest first. There is a
-2 s cooldown after the display sleeps.
+The view must settle for 200 ms. A sensor gap over 100 ms resets detection.
+A manual blank clears any gesture already underway. A fresh rest arms the
+next pickup without a cooldown after timeout. Returning to the original
+rest for 1.2 s can end a glance early. A stationary view alone never
+extends the timer. The existing four-way orientation logic is independent.
 
 The sign of the screen-up axis comes from the B01 bench traces (`WAKE_UP_Z` in `wake.h`).
 Lift thresholds are in `wake.h`. Rotation uses a separate hold timer.
@@ -824,7 +838,8 @@ Not in B03: an internal store for when no card is present, and acknowledgements 
 ## Bench checks
 
 1. Boot shows the card, which goes dark after 6 s and stays dark.
-2. Press GPIO4: the card shows for 6 s.
+2. Tap Power to wake, tap again to sleep, then tap again and check the
+   12 s timeout. Press PLUS and verify the same 12 s timeout.
 3. Hang the badge, then lift it to look at it and hold it still: the card shows. Keep holding it: it
    goes dark after 6 s and stays dark until the badge rests again.
 4. Walk around with the badge on a lanyard for a minute: no `display on (lift)` lines.
@@ -842,4 +857,4 @@ Not in B03: an internal store for when no card is present, and acknowledgements 
     off. Flip the lower edge up to read, return it to hanging, then try
     near-flat and diagonal holds. Check that movement alone never opens
     the mic. Repeat during a Q&A countdown and verify the key labels
-    and six-second identity timeout.
+    and the identity timeout for the last activity.

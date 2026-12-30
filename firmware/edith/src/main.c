@@ -1,6 +1,6 @@
 // EDITH on the Waveshare ESP32-S3-LCD-1.54 (non-touch).
 // A long PLUS press or a USB bench command opens a brief BLE discovery window.
-// The display wakes on the button, a lift to view or serial 'w', and sleeps 6 s later.
+// Short power presses toggle the screen. Lifts wake it for a glance.
 // Serial 'j' and 't' probe and exercise the microSD test journal (store.c).
 #include "card.h"
 #include "assignment.h"
@@ -55,7 +55,9 @@
 #define DIAG_PERIOD_MS 30000u
 
 static const char *TAG = "edith";
-static const char *const reasons[WAKE_REASONS] = {"none", "boot", "button", "lift", "serial"};
+static const char *const reasons[WAKE_REASONS] = {
+    "none", "boot", "button", "lift", "serial", "power", "alert"
+};
 
 static wake_t wake;
 static rotation_t rotation;
@@ -129,6 +131,11 @@ static bool session_started;
 static name_card_t name_card;
 static unsigned plus_count, minus_count;
 
+static bool display_required(void) {
+    bool live_wait = view.live && view.state == EDITH_QUESTION_ARMED;
+    return meeting.state != MEET_IDLE || (view.state != EDITH_QUESTION_IDLE && !live_wait);
+}
+
 static void draw_rows(int y) {
     if (meeting.state != MEET_IDLE && view.state == EDITH_QUESTION_IDLE) {
         card_meeting(strip, y, STRIP_H, meeting);
@@ -182,7 +189,7 @@ static bool display(bool on) {
     if (on)
         ESP_LOGI(TAG, "display on (%s)", reasons[wake.reason]);
     else
-        ESP_LOGI(TAG, "display off (timeout)");
+        ESP_LOGI(TAG, "display off");
     if (!lcd_ok) return false;
     if (on) {
         if (esp_lcd_panel_disp_sleep(panel, false) != ESP_OK) {
@@ -381,6 +388,7 @@ static void imu_poll(uint32_t now) {
 // Releasing the latch cuts battery power. On USB power the badge keeps running.
 static void power_off(void) {
     ESP_LOGW(TAG, "power key held: powering down");
+    wake_sleep(&wake);
     if (lit) display(false);
     gpio_set_level(PIN_BAT_EN, 0);
     vTaskDelay(pdMS_TO_TICKS(1000));
@@ -443,11 +451,12 @@ void app_main(void) {
     fcntl(STDIN_FILENO, F_SETFL, 0);
 
     uint32_t now = now_ms(), last_imu = now, last_retry = now, last_diag = now;
-    button_t button, minus_button, power;
+    button_t button, minus_button;
+    power_key_t power = {0};
     taps_t taps = {0};
     button_init(&button, now, gpio_get_level(PIN_BUTTON) == 0);
     button_init(&minus_button, now, gpio_get_level(PIN_MINUS) == 0);
-    button_init(&power, now, gpio_get_level(PIN_POWER) == 0); // still held from power-on
+    button_init(&power.key, now, gpio_get_level(PIN_POWER) == 0); // still held from power-on
     wake_init(&wake, now);
     if (esp_reset_reason() == ESP_RST_POWERON && !update_locked())
         edith_audio_cue(i2c, CUE_START, NULL);
@@ -474,14 +483,16 @@ void app_main(void) {
             (view.state == EDITH_QUESTION_ARMED || view.state == EDITH_QUESTION_WEAK ||
              view.state == EDITH_QUESTION_CANCELLED || view.state == EDITH_QUESTION_ERROR);
         bool available = (identity || prompt_ready) && name_card.visible && lcd_ok &&
-            !minus && !minus_button.down && !power.down && !update_locked() && !radio_active() &&
+            !minus && !minus_button.down && !power.key.down && !update_locked() && !radio_active() &&
             !discovering && !introduction && meeting.state == MEET_IDLE && !edith_question_checking();
         int tap = note_taps(&taps, &button, action, now, available, view.generation, name_card.started_ms);
         if (tap == TAP_DOUBLE) edith_note_begin(view.generation);
         if (tap == TAP_SINGLE && prompt_ready && !view.note) edith_question_single_tap(view.generation);
         if (action == BUTTON_LONG && !update_locked() && view.state == EDITH_QUESTION_IDLE &&
             !edith_question_checking()) radio_find(now);
-        if (button_feed(&power, now, gpio_get_level(PIN_POWER) == 0) == BUTTON_LONG) power_off();
+        uint32_t previous_power_wakes = wake.count[WAKE_POWER];
+        if (wake_power_key(&wake, &power, now, gpio_get_level(PIN_POWER) == 0,
+                           backlight, display_required())) power_off();
         unsigned char c;
         usb_input(EOF, now);
         for (int n = 0; n < 96 && read(STDIN_FILENO, &c, 1) == 1; n++) { // bounded per loop pass
@@ -514,7 +525,7 @@ void app_main(void) {
         bool alert;
         const session_t *next_card = agenda_view(now, show_intro && name_card.visible && !new_intro,
                                                  tap == TAP_SINGLE, &alert);
-        if (alert) wake_request(&wake, now, WAKE_BUTTON);
+        if (alert) wake_request(&wake, now, WAKE_ALERT);
         uint32_t elapsed = now - name_card.started_ms;
         uint32_t remaining = lcd_ok && name_card.visible && elapsed < name_card.lifetime_ms ?
                              name_card.lifetime_ms - elapsed : 0;
@@ -543,21 +554,22 @@ void app_main(void) {
         if (next.generation != view.generation)
             ESP_LOGI(TAG, "question state %d", (int)next.state);
         if (next.live && next.state == EDITH_QUESTION_ARMED && !view.live)
-            wake_request(&wake, now, WAKE_SERIAL);
+            wake_request(&wake, now, WAKE_ALERT);
         cue_t cue = cue_transition(view, next, meeting.state, prompt.state);
         if (cue != CUE_NONE && !update_locked()) edith_audio_cue(i2c, cue, NULL);
         view = next;
-        if (verified && !peer_verified) wake_request(&wake, now, WAKE_SERIAL);
+        if (verified && !peer_verified) wake_request(&wake, now, WAKE_ALERT);
         peer_verified = verified;
         meeting = prompt;
         discovering = radio_active();
         introduction = new_intro;
         session_card = next_card;
         session_started = started;
-        bool live_wait = view.live && view.state == EDITH_QUESTION_ARMED;
-        bool should_light = wake.on || meeting.state != MEET_IDLE || (view.state != EDITH_QUESTION_IDLE && !live_wait);
+        bool should_light = wake.on || display_required();
         bool drew = false;
-        if (should_light != lit) drew = display(should_light) && should_light;
+        // A fresh power press also retries a failed wake with the backlight still off.
+        bool retry = !backlight && lcd_ok && wake.count[WAKE_POWER] != previous_power_wakes;
+        if (should_light != lit || retry) drew = display(should_light) && should_light;
         else if (lit && changed && lcd_ok) {
             drew = lcd_draw() && set_backlight(true);
         }
@@ -567,7 +579,7 @@ void app_main(void) {
             else if (transition) ESP_LOGI(TAG, "meeting prompt drawn %d", (int)meeting.state);
         }
         if (view.wireless)
-            edith_question_prompt(view.generation, lit && lcd_ok && (!changed || drew));
+            edith_question_prompt(view.generation, lit && backlight && lcd_ok && (!changed || drew));
         if (view.state == EDITH_QUESTION_SHOW_RECORDING && drew)
             edith_question_visible(view.generation);
         if (now - last_diag >= DIAG_PERIOD_MS) {
