@@ -64,7 +64,7 @@ def test_trial_engine_requires_preservation_and_gpu(monkeypatch):
     engine.assert_not_called()
     reader = asr_trial.trial_model(parser, parser.parse_args(flags + select + ["--trial-large-batch", "8"]), None)
     try:
-        engine.assert_called_once_with("large", 8, "fused", adaptive=False)
+        engine.assert_called_once_with("large", 8, "fused", adaptive=False, device_output=False)
         assert reader.gate.skip_redundant and reader.gate.preserve_switches
     finally:
         reader.close()

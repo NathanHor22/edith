@@ -39,6 +39,8 @@ def trial_arguments(parser):
                         help="limit the experimental Large decoder batch (default 12)")
     parser.add_argument("--trial-adaptive", action="store_true",
                         help="group ready Large requests by age and speech length on the stable path")
+    parser.add_argument("--trial-device-output", action="store_true",
+                        help="keep the Stable encoder output on CUDA 0 for the decoder")
     parser.add_argument("--trial-short-only", action="store_true",
                         help="isolate short readers, set --model to the pair's Whisper directory")
     parser.add_argument("--trial-cascade", type=float, metavar="CUTOFF",
@@ -216,6 +218,8 @@ def trial_model(parser, args, load_model):
     slots = args.trial_prep_slots or args.trial_prep_processes
     if args.trial_adaptive and args.trial_large_engine != "stable":
         parser.error("adaptive batching requires --trial-large-engine stable")
+    if args.trial_device_output and args.trial_large_engine != "stable":
+        parser.error("device output requires --trial-large-engine stable")
     if args.trial_large_batch and not args.trial_large_engine:
         parser.error("--trial-large-batch requires --trial-large-engine")
     if args.trial_large_engine and not args.trial_short_preserve:
@@ -256,7 +260,7 @@ def trial_model(parser, args, load_model):
 
                     cpu = MalaysianTransducer(transducer, 3)
                     primary = TrialLarge(whisper, args.trial_large_batch or 12, args.trial_large_engine,
-                                         adaptive=args.trial_adaptive)
+                                         adaptive=args.trial_adaptive, device_output=args.trial_device_output)
                     pair = RojakWhisper(primary, cpu, parallel_slots=3)
                 else:
                     pair = local_model(whisper, device="cuda", workers=args.workers,

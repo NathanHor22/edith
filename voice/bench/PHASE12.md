@@ -61,8 +61,9 @@ The original future follows each row through reordering and failure.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Stable control | 1.536 s | 36.672 s | 70.557 s | 78.368 s | 409 | 3 / 15.72 s | 69 |
 | 12A | 1.745 s | 37.443 s | 81.248 s | 87.879 s | 370 | 6 / 30.70 s | 75 |
+| 12B alone | 1.581 s | 32.572 s | 74.290 s | 78.052 s | 396 | 4 / 22.08 s | 75 |
 
-¹ Includes one warmup row. Both trials routed 243 clips to Large with 10
+¹ Includes one warmup row. The control and 12A routed 243 clips to Large with 10
 additional paired retries. All 500 normalized transcripts matched, with
 395 exact matches, 470 retained phrases, 227 edits and no empty outputs.
 The control's per-badge scores were computed locally from the synthetic
@@ -76,3 +77,37 @@ Windows PC. Excluded starts include a control and two adaptive attempts
 stopped by resource guards, and one startup failure in the NVIDIA driver.
 The cause of the driver fault is unknown. Benchmark files were staged on
 another drive and subsequent starts checked available system and GPU memory.
+
+## 12B · Keep Large encoder output on CUDA
+
+Run this independently of 12A to isolate the handoff.
+
+```powershell
+& $v -B -u voice/bench/burst.py @only @burst --trial-device-output --compare-wording $control
+$env:EDITH_TEST_CUDA_HANDOFF = '1'
+& $v -B -m pytest -q voice/tests/test_device_output.py
+```
+
+The [device adapter](device_output.py) binds the full FP16 output to CUDA
+device 0. It synchronizes the producer before giving the CTranslate2 decoder
+a view of the same data. The view holds the ONNX tensor owner. Device,
+shape, precision and pointer identity are checked on every batch. Input
+features still come from the CPU. The output alone contains 1,500 × 1,280
+FP16 values per question. Avoiding both directions of that copy for 243
+questions removes about 1.87 GB of explicit transfers from this path.
+Driver paging and kernel work can still dominate wall time.
+
+On this PC the optional GPU tests check pointer identity, owner lifetime
+under garbage collection, and bitwise equality with host output on a small
+ONNX graph across two different batch sizes. Use the installed Phase 10
+runtime versions. Repeat these tests before changing either runtime.
+An early integration attempt compared the runtime's string device name
+against an enum. It triggered single-item fallback and was stopped. The
+corrected trial also checks for failed Large batches immediately after
+warmup, before opening the timed session.
+
+12B finished 0.316 s earlier than the control with a 4.100 s lower median
+but a worse p95 and 13 fewer drafts at the deadline. The timing difference
+in one pair of runs is inconclusive. There were no changed normalized
+drafts, lost phrases, extra edits or empty drafts. The measured peak was
+81 °C. All 24 focused tests passed, including both CUDA checks.

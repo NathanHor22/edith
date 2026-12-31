@@ -432,6 +432,8 @@ def main():
         warm = getattr(model, "warm", model)
         if not warm(clips[0]):
             raise RuntimeError("check synthetic speech and local model")
+        if args.trial_large_engine and model.pair.primary.failures:
+            raise RuntimeError("Large warmup fell back, aborting before the timed run")
         path = Path(directory) / "burst.db"
         with closing(VoiceStore(path)) as store:
             if args.private and args.spread is not None:

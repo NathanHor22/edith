@@ -179,6 +179,8 @@ def cuda_session(source):
 
 
 class FusedEncoder:
+    device_output = False
+
     def __init__(self, path):
         self.session = cuda_session(Path(path) / "model.bin")
 
@@ -188,6 +190,10 @@ class FusedEncoder:
 
         if features.ndim != 3 or features.shape[1:] != (128, 3000):
             raise ValueError("expected full Large input for each clip")
+        if self.device_output:
+            from device_output import encode_on_device
+
+            return encode_on_device(self.session, features)
         encoded, = self.session.run(None, {"audio": features.astype(np.float16)})
         if encoded.shape != (len(features), 1500, 1280) or encoded.dtype != np.float16:
             raise ValueError("unexpected encoder output")
@@ -197,7 +203,7 @@ class FusedEncoder:
 class TrialLarge(BatchedWhisper):
     """Only the local batched pass uses the new encoder. Count even small batches."""
 
-    def __init__(self, path, size, engine, *, adaptive=False):
+    def __init__(self, path, size, engine, *, adaptive=False, device_output=False):
         if engine not in ("fp16", "int8", "fused", "checked", "stable"):
             raise ValueError("unknown Large engine")
         precision = "int8_float16" if engine == "int8" else "float16"
@@ -212,6 +218,7 @@ class TrialLarge(BatchedWhisper):
         super().__init__(local, size, decoder_factory=AdaptiveDecoder if adaptive else BatchDecoder)
         try:
             if encoder:
+                encoder.device_output = device_output
                 # Never replace the original encoder on the shared model.
                 self.pipeline.model = copy.copy(local.model)
                 self.pipeline.model.encode = encoder
