@@ -51,31 +51,11 @@ and replay, expiry, revocation during an upload, and refusal of stale
 credentials after verified return. It uses temporary state and synthetic WAV
 bytes. Local transcription is a separate [voice worker](../voice/README.md#local-transcription).
 
-## Private notes
+## Agenda and legacy recovery
 
-Use a synthetic guest on one enrolled 0.51.0 compact badge with an active
-assignment and a working test microSD. For everyday reminders use the
-[offline note queue](#offline-note-queue). No live window or Wi-Fi is
-needed to record. With the name or agenda showing, or with the screen
-asleep, double-tap **+**. Say a name, company and reminder when recording
-starts. Tap **+** once to finish, or **−** to discard. **Saved / On badge**
-means the clip is on the card. The private text appears after sync. If
-the screen says **Not saved**, follow the card or sync instruction and
-record again. The room never receives a private note.
-
-In a visible wireless Q&A window one **+** requests a question, while two
-quick taps still select a private note. Check the **Private note** label
-during Q&A. If the input is unclear and the badge stays at **Open**, release
-the button and pause briefly before retrying. Close an introduction or finish a
-meeting before using the shortcut. The USB bench is a separate test mode.
-
-### Supervised live note window
-
-The older Batch 072 trial uses temporary badge memory. Use an
-enrolled 0.47.0 or later compact badge, an active assignment and an active Wi-Fi
-profile from the [wireless setup](#wireless-health). Leave enough time on
-both leases for the window and 90 seconds of transfer grace. Finish any
-outstanding question and stop the room relay for this badge first.
+Firmware 0.55.1 retires manual voice notes. The pilot no longer offers
+a capture command. The archive tools below can recover existing data.
+For agenda setup, skip the model and continue to [Personal agenda](#personal-agenda).
 
 Use the launcher's private data directory, the same `EDITH_VENUE_SECRET`,
 the event's `EDITH_OPERATOR_TOKEN` and an existing local Faster-Whisper
@@ -83,66 +63,11 @@ model. Replace the placeholders. CUDA needs the local runtime on PATH.
 
 ```powershell
 $badge = @('--data-dir', "$env:LOCALAPPDATA\Edith\Pilot", '--event', 'EVENT_ID', '--assignment', 'ASSIGNMENT_ID')
-uv --project pilot run --locked --extra trial python -m pilot.notes @badge capture --state STATE --model LOCAL_FOLDER --device cuda
 ```
 
-Lift to wake. At **Private / Note**, double-tap **+** on 0.50.0 or later
-(single tap on earlier versions), wait for **Recording**,
-then say “I met Daniel from Alpha Labs. Send the drawings on Tuesday.”
-Tap **+** to finish or **−** to discard during recording. A pause can
-finish a clip, with a hard limit of 20 seconds. Repeat the gesture for
-each note. The trial lasts five minutes by default. Use `--once` for one note.
-
-The laptop checks the speaker's assignment, validates the clip and runs
-local Whisper. The resolver uses the spoken name, company and existing
-two-sided meeting approvals in the same event. It recognises a limited set
-of English, Malay and Mandarin phrases. It compares common Malaysian titles,
-some Mohd spellings and company suffixes, and can match a Chinese name in
-its original script. It does not invent transliterations. A first name alone can be ambiguous. Unclear
-notes keep their transcript without a link or a confirmation prompt.
-The resolver never creates a meeting or shares contact details.
-
-Batch 081 allows one spelling edit in one longer Latin name token after
-a meeting phrase. It requires a matching company or the rest of the full
-name plus an existing two-sided meeting. Short names, conflicting entries
-and uncertain matches stay unlinked. The transcript stays verbatim. A new
-collision can hide an old link but cannot redirect it to another guest.
-This is a conservative spelling check on text. It cannot repair arbitrary
-speech errors or establish who was physically present.
-
-Only the encrypted note payload goes to `notes.sqlite3` on this laptop.
-Event, assignment and clip IDs are visible in the index. The venue operator
-with the local secret can read the active badge's notes. The capture log
-omits their contents. The explicit preview below writes private text to
-the terminal. No audio is retained on disk. The badge shows **Saved**
-after the laptop commits. A power loss before that can lose the recording.
-If delivery is interrupted, check the preview before repeating the note.
-The Q&A worker, Agora, cloud export and contact emails do not receive notes.
-
-```powershell
-uv --project pilot run --locked --extra trial python -m pilot.notes @badge show
-uv --project pilot run --locked --extra trial python -m pilot.notes @badge brief
-uv --project pilot run --locked --extra trial python -m pilot.notes @badge clear
-```
-
-Preview before return. Clear test data when finished. The clear command
-deletes only this assignment's notes and remains available after return.
-There is no automatic cleanup or live delivery in this trial.
-
-Batch 073 adds private preview highlights for a stated need, personal
-commitment or follow-up. Rules quote the original clause and a single
-recognised day expression. They never infer a calendar date, send a
-message or create a task. The original text stays available even when
-there is no match. These hints are generated locally at preview time.
-
-Batch 082's `brief` groups reminders under each revalidated guest. It
-lists personal commitments first, removes duplicate action lines and
-keeps unresolved notes separate. Context quotes can include a stated
-need or offer. The wearer's own registration can supply related topics
-through exact phrases in comma-separated offers and needs. A suggested
-question appears separately when context has no explicit next step.
-These are local rules over the transcript. Review the original via
-`show` for nuance. No model service, email or contact exchange is invoked.
+Use the same arguments with `show` or `brief` on a private terminal to
+inspect an existing archive. The `clear` command deletes that assignment's
+local archive and remains available after return.
 
 ### Daily handbook in a private test inbox
 
@@ -171,15 +96,15 @@ See the [synthetic example](../docs/handbook-example.txt).
 
 ### Offline note queue
 
-The badge holds up to eight private clips. To collect them, use the
+Older badges may hold up to eight private clips. To recover them, use the
 same private data directory, event credentials, `$badge` arguments and local
 Whisper model described above. Enable the venue Wi-Fi profile and run
 
 ```powershell
-uv --project pilot run --locked --extra trial python -m pilot.notes @badge sync --watch --state STATE --model LOCAL_FOLDER --device cuda
+uv --project pilot run --locked --extra trial python -m pilot.notes @badge sync --state STATE --model LOCAL_FOLDER --device cuda
 ```
 
-Omit `--watch` for a single drain. The collector never arms a microphone.
+Use `--watch` only for a continuing recovery session. The collector never arms a microphone.
 It checks the assignment, length, hash and media before transcription. A
 repeated clip with the same digest only needs a receipt. A different
 owner, mismatched hash, unavailable card or empty transcript stops the
@@ -190,7 +115,7 @@ reissue the same assignment and renew the Wi-Fi profile before syncing.
 ### Personal agenda
 
 Batch 076 accepts one chosen track per assignment. Use the same private
-Wi-Fi profile and assignment options as the note trial. Load the agenda
+Wi-Fi profile and assignment options as above. Load the agenda
 while the assigned badge is idle, before leaving the desk.
 
 ```powershell
@@ -216,6 +141,9 @@ five minutes before and at the start, when the badge is free. A missed
 start alert expires after a minute. Q&A, meetings and recording take priority.
 
 ## Wireless Q&A
+
+This pilot receives completed recordings and can display names. Use the
+[live Q&A plan](../docs/LIVE-QA.md) for the proposed PA and anonymous modes.
 
 Update the pilot first. Its base install includes the Opus decoder, and
 the launcher runs validation in a bounded pool so the control loop can

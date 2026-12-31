@@ -5,6 +5,14 @@
 ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch. The badge starts at
 **Ready**. After check-in a lift or wake key displays the guest's name.
 
+## 0.55.1 · Retired private voice notes
+
+The name card and wireless Q&A no longer offer a double-tap action. The
+old remote note prompt is rejected. Previously saved items remain eligible
+for [recovery](../../pilot/README.md#offline-note-queue). The existing Q&A
+pilot still captures a completed question. See the [live microphone
+plan](../../docs/LIVE-QA.md) for the next firmware work.
+
 ## Phase 11A · Screen controls · 0.55.0
 
 Tap **Power** to show the card for 12 seconds. Tap again to put the display
@@ -34,7 +42,7 @@ The durations below are the audible portions.
 | Question recorded | 80 ms rise | A usable recording entered the queue. Look for **Saved** to confirm delivery. |
 
 No sound announces a session or the start of recording. Retries,
-weak or cancelled questions, private reminders and incomplete exchanges
+weak or cancelled questions and incomplete exchanges
 stay quiet. A capture request interrupts playback. The display remains
 the source of status if the speaker is absent or a cue is dropped.
 
@@ -137,43 +145,17 @@ display timeout, Wi-Fi availability, ADC and encoder settings are unchanged.
 Compare battery-side traces for the same day on each build with
 [`fleet.power`](../../fleet/power.py) before claiming a runtime gain.
 
-## Batch 078 · Unclear presses and early speech
+## Button handling
 
-During wireless Q&A, a second detected contact cancels a pending room
-request even if the contact is too short to count as a tap. A clean
-double-tap still starts a note. If the badge stays at **Open**, let go,
-pause briefly and try again. A single deliberate tap at **Open** still
-asks a question. Check for **Private note** before dictating anything
-sensitive. A missed contact or a long gap can still look like a single tap.
-
-For the one-badge test, the USB log reports elapsed milliseconds from
-recognition of the second press to the completed display draw, then to
-the first complete 20 ms audio frame. It also reports the number of
-[startup frames](audio/README.md#batch-078--early-speech) kept in the
-clip. These diagnostics contain no words or names.
-
-## Batch 077 · One-button reminders
-
-On an assigned compact badge, double-tap **+** from the name card, agenda
-or sleeping display to record a private reminder. The second press starts
-the recording screen. The mic waits for a successful draw. Speak close to
-the badge, then tap **+** once to finish or **−** to discard. The speech
-end detector and 20-second limit still apply. **Saved / On badge** means
-the encrypted local write succeeded. **Not saved** needs attention. Check
-the card or sync a full queue before retrying. The speaker stays off.
-
-The keys require 30 ms of stable input. The first tap may last up to
-350 ms. Start the second press within 360 ms of the first debounced
-release. The stop press bypasses this wait. With a wireless question
-open, a single tap must begin after the prompt is visible. The badge
-waits out the double-tap interval before starting a question. A double-tap
-closes the unused room prompt and starts a separate private note. USB
-bench capture retains its original single-press behaviour.
+During wireless Q&A, tap **+** once after **Open** appears. A second
+detected contact cancels the request even when too brief to debounce.
+If the badge stays at **Open**, release, pause briefly and try again.
+A tap can last up to 350 ms. The badge waits 360 ms after stable release
+to reject a second press. Stopping a recording bypasses this wait.
+USB bench capture retains its original single-press behaviour.
 
 On the name card hold **+** for two seconds to discover or tap **−** for
-an introduction. Discovery, meeting, introduction and update screens
-take priority over the note shortcut. A pending recovered question
-must be resolved first. No gesture crosses a prompt or wearer change.
+an introduction. No gesture crosses a prompt or wearer change.
 
 ## Batch 076 · Personal agenda
 
@@ -181,26 +163,12 @@ After [desk setup](../../pilot/README.md#personal-agenda), tap **+** once
 on the name card to see the next session and room. The schedule can show
 silent reminders while offline. Reload it after a reboot or reissue.
 
-## Batch 075 · Local note storage
+## Recovery from older badges
 
-An enrolled badge has eight offline slots. A verified encrypted card file
-and a separate authenticated NVS reference are both required for local
-success. Recovery binds the original owner across reboot. The desk cannot
-return a badge with pending notes. [Private sync](../../pilot/README.md#offline-note-queue)
-fetches the oldest note, commits the transcript and acknowledges the exact
-clip before retiring the key. Card cleanup is best effort. NVS failures
-block reuse until recovery. Hardware card and power-cut trials are pending.
-
-## Batch 072 · Private notes
-
-On an enrolled compact badge the [private pilot](../../pilot/README.md#private-notes)
-can offer an exclusive note window. At **Private / Note** double-tap **+**
-on 0.50.0 (one press on 0.47.0). The 20-second limit, mic indicator,
-stop and discard controls use the existing audio policy. The authenticated
-command prefix `NOTE ` selects this purpose. The normal room commands are
-blocked throughout, including reads and acknowledgements. An outstanding
-Q&A recovery slot also blocks notes. A note uses RAM only and never enters
-the card recovery path. Keep the badge connected until **Saved**.
+A desk return remains blocked until outstanding encrypted notes have
+synced to the original assignment. The firmware accepts only the legacy
+NEXT, FETCH and COMMIT operations under the NOTE prefix. New note storage
+is compiled only for host tests that create pre-upgrade fixtures.
 
 ## Batch 046 · Encoding during capture
 

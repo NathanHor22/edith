@@ -58,24 +58,7 @@ bool question_policy_live(question_policy_t *policy, uint64_t now)
     return true;
 }
 
-void question_policy_note_done(question_policy_t *policy, uint64_t now, edith_question_state_t state)
-{
-    policy->armed_until = policy->control_until = now + 2200;
-    set_state(policy, state);
-}
-
-void question_policy_note(question_policy_t *policy, uint64_t now, bool full)
-{
-    if (policy->state != EDITH_QUESTION_IDLE) return;
-    policy->wireless = policy->live = true; // isolate from USB, reuse the Opus encoder
-    policy->note_only = true;
-    policy->armed_at = now;
-    policy->armed_until = policy->control_until = policy->upload_until = now + 30000;
-    if (full) question_policy_note_done(policy, now, EDITH_QUESTION_ERROR);
-    else set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
-}
-
-bool question_policy_can_start(const question_policy_t *policy)
+static bool question_policy_can_start(const question_policy_t *policy)
 {
     return policy->state == EDITH_QUESTION_ARMED || policy->state == EDITH_QUESTION_CANCELLED ||
            policy->state == EDITH_QUESTION_WEAK || policy->state == EDITH_QUESTION_ERROR;
@@ -83,15 +66,8 @@ bool question_policy_can_start(const question_policy_t *policy)
 
 bool question_policy_ask(question_policy_t *policy)
 {
-    if (!policy->wireless || policy->note_only || !policy->ask_pending || policy->plus_raw ||
+    if (!policy->wireless || !policy->ask_pending || policy->plus_raw ||
         policy->minus_raw || !policy->prompt_at || !question_policy_can_start(policy)) return false;
-    set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
-    return true;
-}
-
-bool question_policy_note_tap(question_policy_t *policy)
-{
-    if (!policy->note_only || !policy->wireless || !question_policy_can_start(policy)) return false;
     set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
     return true;
 }
@@ -143,7 +119,6 @@ void question_policy_disarm(question_policy_t *policy)
     // cannot be recalled by the wearer or a serial disarm.
     if (policy->state == EDITH_QUESTION_SENDING && !policy->wireless) return;
     policy->wireless = false;
-    policy->note_only = false;
     policy->control_until = policy->upload_until = 0;
     policy->armed_at = policy->armed_until = 0;
     policy->live = false;
@@ -156,11 +131,10 @@ void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus,
     question_policy_tick(policy, now);
     if (plus != policy->plus_raw) {
         if (plus) {
-            // Even a press too brief to debounce can be half of a private
-            // gesture. Withdraw room consent on contact, before filtering.
+            // Reject closely spaced presses even if one is too short to debounce.
             policy->ask_pending = false;
             policy->ask_blocked = policy->plus_changed &&
-                now - policy->plus_changed <= BUTTON_DEBOUNCE_MS + NOTE_SECOND_TAP_MS;
+                now - policy->plus_changed <= BUTTON_DEBOUNCE_MS + SECOND_TAP_MS;
         }
         policy->plus_changed = now;
         policy->plus_raw = plus;
@@ -189,9 +163,8 @@ void question_policy_buttons(question_policy_t *policy, uint64_t now, bool plus,
     } else if (new_plus && !minus && policy->state == EDITH_QUESTION_RECORDING &&
                policy->plus_changed > policy->recording_at) {
         policy->finish_requested = true;
-    } else if (new_plus && !minus && !policy->note_only && question_policy_can_start(policy)) {
-        // The USB bench keeps its single-press behaviour. On the wearable a
-        // question waits until this cannot be the first half of a private note.
+    } else if (new_plus && !minus && question_policy_can_start(policy)) {
+        // Wireless Q&A needs an isolated tap. USB keeps its single-press behaviour.
         if (!policy->wireless) set_state(policy, EDITH_QUESTION_SHOW_RECORDING);
         else policy->ask_pending = !policy->ask_blocked && policy->prompt_at &&
                                    policy->plus_changed > policy->prompt_at;
@@ -238,13 +211,6 @@ void question_policy_complete(question_policy_t *policy, uint64_t now, bool deli
     set_state(policy, delivered ? EDITH_QUESTION_SAVED : EDITH_QUESTION_WAITING);
     if (delivered && policy->live)
         policy->armed_until = now + 3000;
-    question_policy_tick(policy, now);
-}
-
-void question_policy_unheard(question_policy_t *policy, uint64_t now)
-{
-    if (!policy->wireless || policy->state != EDITH_QUESTION_SENDING) return;
-    set_state(policy, EDITH_QUESTION_WEAK);
     question_policy_tick(policy, now);
 }
 

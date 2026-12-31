@@ -1,156 +1,102 @@
-# Live Q&A · user flow and build plan
+# Live Q&A and conversation memory
 
-The host asks "any questions?". You press one button, and either talk to the room
-through your badge or send your question to the big screen. Nobody passes a mic round,
-and the host never sorts questions.
+**Next milestone** — hear one real badge through the venue PC while the wearer
+is still speaking. The desktop controls the room. Only one lanyard can reach
+the PA. Require playback to work even with transcription stopped.
 
-The two-mode flow is a proposal. See the [500-person capacity plan](LIVE-QA-500.md)
-for measured limits, room setup and the tests to pass before using it at an event.
+**Current status** — 0.55.1 removes manual private voice notes. The existing
+USB and wireless Q&A pilots still collect completed recordings and can show a
+name. Neither is a live microphone or an anonymous submission service. The
+following flow is the design to build. It supersedes earlier recording and
+retention proposals for these modes.
 
-## Experience rules
+## Question time
 
-1. **One decision per screen.** Never more than two buttons, each labelled beside its key.
-2. **The badge always says what happens next.** No spinner without words.
-3. **The mic opens only when you press.** While it is open, the screen says so.
-4. **Every press gets an answer at once** (*target* 0.1 s), even if the network is slow.
-5. **Offer a way out of the line.** If live fails or time runs out, offer the screen and confirm the outcome.
-6. **The host has one job.** Answer, then press Next.
+The host clicks **Start Q&A** once. Keep the board in place. Wake the ready
+badges, chime once and show two actions. Ignoring the prompt leaves the mic off.
 
-## The person asking
-
-**Start.** The badge lights up with one soft chime.
-
-| Badge shows | + | − |
-| --- | --- | --- |
-| **Any questions?** | Ask live | Send to screen |
-
-Ignore it and it goes dark after a few seconds. Lift the badge and the choice is still there until Q&A closes.
-
-**Ask live**
-
-| Moment | Badge shows | + | − |
-| --- | --- | --- | --- |
-| Nobody is talking | **LIVE · Speak now** · 30 s countdown | Done | Stop |
-| Someone is talking | **You're 3rd** | | Send to screen instead |
-| One person ahead | **You're next** | | Send to screen instead |
-| Your turn, with a chime | **Your turn** | Talk | Skip |
-| Talking | **LIVE · Speak now** · countdown | Done | Stop |
-| Finished | **Thanks, that's been asked** | | |
-
-- Show **Joining…** immediately. Only show **LIVE** after the PC grants the mic and the badge is ready.
-  A late grant or a turn after waiting requires a fresh press. Keep the private double-tap separate.
-- If you don't press within 10 seconds of your turn, the next person is called. You move back one place, once.
-- "Send to screen instead" starts a recording. Pause the live place during capture and transfer,
-  restore it on cancel, and release it on receipt. Never call a badge while it records privately.
-
-**Send to screen**
-
-| Moment | Badge shows | + | − |
-| --- | --- | --- | --- |
-| Straight away | **Recording · not on speakers** · 20 s countdown | Done | Cancel |
-| Sent | **Received · Checking your question** | | |
-| Text ready | *your question as text* · 5 s | Post now | Remove |
-| Waiting for a display slot | **In the list** · with 19 others if grouped | | |
-| On screen | **On screen, with 19 others** | | |
-| Answered | **Your question was answered** | | |
-
-**Received** appears only after the PC has safely stored the recording. Until then it says **Sending**.
-Only say **On screen** when the group actually appears. A busy session can end before every group is shown.
-
-## The host
-
-The host wears a badge marked as host at check-in.
-
-| Moment | Badge shows | + | − |
-| --- | --- | --- | --- |
-| Before Q&A | **Q&A** | Open | |
-| Someone talking | *name* · **LIVE** | | Mute |
-| Answering | **4 waiting · 6 on screen** | Next | |
-| Hold − for two seconds | **Q&A closed** | | |
-
-- **The first question starts on its own.** The first ready live turn or eligible screen question starts while the room is free.
-- **Next takes turns:** one live person, then the top screen question. If one side is empty it uses the other.
-- A live mic closes by itself when the person finishes, so Next is never needed to cut someone off.
-- The PC dashboard has the same Open, Next, Mute and Close as a backup for staff.
-
-## The big screen
-
-- **Someone is live:** their name, large, with live captions left out at first.
-- **A screen question is up:** the question, large, then "Asked by Aisha, Daniel, Mei and 17 others".
-- **Below:** the next few screen questions, most-asked first. Questions only move between answers, so nothing
-  jumps while people are reading.
-- **Names:** each person chooses at check-in whether to show their name. Without that yes, they count as "others".
-
-## What the AI does
-
-- **Turns speech into text** with the local Whisper setup we already have.
-- **Combines questions with the same meaning** and shows one person's real wording, never an invented version.
-  If unsure, it keeps them apart. Different amounts or opposite meanings never combine.
-- **Remembers what was asked.** A live question is transcribed too. When the host finishes the answer
-  and presses Next, mark the matching group answered. Hearing a question alone never marks it answered.
-- **Holds back abuse and empty recordings.** The asker sees "We couldn't post that. Try again?".
-
-It cannot check a live question before the room hears it. That is what Mute is for.
-
-## When things go wrong
-
-| Problem | What people see |
+| Badge | What happens |
 | --- | --- |
-| Wi-Fi drops while live | The room sound fades out. Badge: **Lost connection.** + Try again · − Send to screen |
-| Wi-Fi drops while sending | **Saved. Sending when connected.** It retries by itself. |
-| Question can't be understood | **Didn't catch that.** + Try again |
-| Q&A closes while you wait | **Out of time.** − Send to screen, open for 60 more seconds |
-| Transcription is behind | Live carries on. Badge keeps saying **Received · Checking your question**. |
-| Squealing starts | The PC lowers the volume, then mutes. The room keeps a normal handheld mic as backup. |
+| **+ Ask live** | Show **Joining** immediately. The room PC grants the first valid request it receives while free. Show **LIVE · Speak now** once the mic and output are ready. The winning wearer can speak without pressing again. |
+| **You're 3rd · Mic off** | Keep a place in arrival order. **+** leaves the queue. **−** offers to switch to an anonymous question. Switching cancels the live request before any recording begins. |
+| **Your turn · + Talk · − Skip** | After waiting, require a fresh press. Skip after 10 seconds without a response. Never open a delayed or reconnected mic automatically. |
+| **LIVE · 20 s** | Hold the badge 5–10 cm away. **+ Done** or **− Stop** ends audio immediately. The badge also stops at the deadline. |
+| **− Ask anonymously** | A separate screen explains **Text only · + Record · − Back**. Capture up to 20 seconds after confirmation. **+ Send** finishes early and **− Discard** cancels. The room never hears this audio. |
 
-## Targets
-
-| Moment | Target |
-| --- | --- |
-| Host presses Open → 95% of badges light up | 2 s |
-| Press → badge responds | 0.1 s |
-| Voice → room speakers | 0.2 s |
-| Finish speaking → text on badge | 3 s in a quiet queue |
-| First-time user asks a question with no instructions | 9 of 10 people |
-
-One physical question took 2.173 s from finishing to the private speaker view on firmware 0.46.0.
-No other target has been measured.
-
-## What exists and what is new
-
-| Already there | New |
-| --- | --- |
-| Buttons, mic capture, Opus compression during speech | Sending sound while you speak, not after |
-| Encrypted Wi-Fi link, safe upload, retry | Fast link from badge to PC and playback to the room |
-| Local transcription and the big screen | Automatic posting, names, answered state |
-| Cautious same-language grouping, with room for a meaning model | Grouping across Malay, English and Mandarin |
-| Board and case space for a small speaker | Chime. Firmware keeps the speaker off today |
-| Staff dashboard | The line, host badge, Mute and Next |
-
-**Three things to settle in the build:**
-
-- **Sleeping badges can't ping at once.** Planned Wi-Fi rest can last up to 120 seconds. Badges must stay
-  connected during sessions with Q&A, using the agenda. The battery cost needs measuring.
-- **The approval rule changes.** Today every question waits for a person. README and the voice service say so,
-  and both change when automatic posting ships.
-- **The existing word checks are English-first and strict.** They compare words like "no" and "tidak" literally,
-  so they would block correct matches between languages.
+While the host answers, keep all audience mics closed. **Next** releases
+the room to the next person. No host approval or sorting. Keep **Mute** and
+**End Q&A** available at all times. The live indicator should show the active
+speaker's chosen display name only with permission. Anonymous cards arrive
+independently and never move the card the host is reading.
 
 ## Build order
 
-| Step | Build | Done when |
-| --- | --- | --- |
-| **Q1 · Try the flow** | A clickable badge, host badge and big screen in the browser. Fake data, no hardware. | Five people who have never seen it ask both ways without help. Fix the words and buttons first. |
-| **Q2 · One live badge** | One badge streams to the PC and out of a loud speaker. No line or dashboard. | Delay is measured and speech is clear at 2 m from the speaker without squealing. **If not, stop and rethink live.** |
-| **Q3 · Screen questions** | Automatic posting, preview on the badge, grouping, names, answered state. | On 200 labelled question pairs, no two different questions combine. Report the repeats it missed. |
-| **Q4 · The line and host badge** | Join, leave, call, skip, Mute, Next, chime. | Three badges run a 10-minute Q&A with no staff help, including a Wi-Fi drop. |
-| **Q5 · Real room** | A talk with every badge we have, then [25, 100 and 500](LIVE-QA-500.md#rehearsal-and-release). | Measure the targets above, check the host never sorts questions and publish only the room size that passed. |
+### 13A · One working wireless microphone
 
-Q1 and Q3 need no new hardware work. Q2 can run alongside Q1.
+1. Add a live frame output to the badge microphone driver. Start with 20 ms
+   frames of 16 kHz, 16-bit mono PCM. Bypass file encoding, card recovery,
+   upload permits and transcription. Keep just short, bounded RAM buffers.
+2. Connect one enrolled badge over local Wi-Fi. Use an authenticated control
+   link and a separate protected media stream. Send only after a fresh press
+   and a matching grant. Test sequence numbers, late packets and loss.
+3. Play through a native audio worker on the venue PC. Select the wired output
+   in the Tauri dashboard and check it before opening. Keep playback independent
+   of React redraws and the GPU. Disable badge speaker cues during a live turn.
+   Never write live audio or transcripts to files, logs, databases or replay.
+4. Test with headphones first, then a consenting speaker and the actual PA.
+   Measure mouth-to-speaker delay separately from press-to-ready time. Check
+   first syllables, intelligibility, feedback, and echo heard by the wearer.
+   Aim for the lowest usable delay. Treat 200 ms p95 as a failure ceiling,
+   and fail earlier if speaking feels distracting. Compare streaming Opus
+   only if radio tests justify it.
 
-## Left out for now
+### 13B · First press and safe handover
 
-- **Host approval.** The host is busy. Staff can still remove a question from the dashboard.
-- **AI rewriting questions.** People should recognise their own words.
-- **Voice trigger on "any questions?".** One press is quicker to trust, and it can't fire by accident.
-- **Live captions, upvoting and phone app.** Add only if Q5 shows people miss them.
+- Preconnect badges before Q&A. Have one room controller serialize requests
+  and issue one short-lived grant bound to room, session, badge and turn.
+  The PC can order received presses. Wi-Fi cannot guarantee physical order
+  for nearly simultaneous taps. Retry the same request ID without adding a
+  second place. Ignore held keys, old sessions and accidental repeated taps.
+- Accept only current-turn frames. A stop, mute, timeout, lost link or closed
+  session revokes the grant and flushes playback. Use a short stream watchdog
+  independent of fleet heartbeats. Restart muted. Never play a backlog.
+- Try two physical badges racing, then 500 simulated requests. Prove one
+  speaker, 499 silent waiters, idempotent Next, no stale audio after Mute and
+  no surprise mic after a reconnect. Check the [room trials](LIVE-QA-500.md)
+  separately with real radios. Keep a wired microphone available.
+
+### 13C · Anonymous questions on the board
+
+Reuse local speech recognition, grouping and the card view. Only this mode
+creates a temporary recording. Keep it in RAM, drop it after transcription,
+cancellation or expiry and give the wearer an explicit result on failure.
+Do not silently save to SD, fall back to live audio or retry in another session.
+
+Separate admission from the content. Use a single-use submission token. Keep
+names, badge IDs, ports and linkable request logs out of cards, operator views,
+exports and analytics. A hidden name alone does not guarantee anonymity. Verify
+what the operator can correlate and explain that boundary before launch. Warn
+that spoken details can identify the author. Display only the question text and
+a count such as **Asked by 20 people**. Group only confident matches, preserve
+negation and amounts, and publish automatically without host approval.
+
+### 14 · Hands-free conversation memory
+
+Run only during networking, separately from Q&A. After a verified introduction,
+both people must explicitly agree to remember this conversation. Proximity and
+a contact exchange alone never start listening. Show a continuous indicator on
+both badges. Either wearer can stop or discard. Stop on separation, lost consent,
+loss of processing link, timeout or Q&A opening. Never resume automatically.
+
+Try a single agreed microphone with a pair speaking away from bystanders.
+Process speech transiently on the local computer and discard the audio and
+working transcript. No SD clips, background listening, saved raw conversation
+or route to the PA. If the service is offline, keep ordinary contact exchange
+available. At the end, offer each wearer a short summary and suggested actions
+with an owner and any stated deadline. Keep only confirmed items, encrypted,
+with deletion and expiry controls. No automatic follow-up messages.
+
+Test refusal, withdrawal, a third voice, uncertain ownership, mixed languages
+and network loss. Require zero unintended starts and no audio retained. Check
+action accuracy with consenting pairs and measure battery cost on the 1,000 mAh
+badge before extending the trial.

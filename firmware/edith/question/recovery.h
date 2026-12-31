@@ -34,7 +34,11 @@ bool recovery_forget(void);
 enum { NOTE_CAPACITY = 8 };
 unsigned notes_count(void);
 const recovery_t *notes_first(void);
+#ifndef ESP_PLATFORM
+// Host tests create pre-upgrade receipts to exercise the recovery path.
 bool notes_commit(const recovery_t *record);
+#endif
+
 bool notes_ack(const char *owner, const char *id, const char *hash);
 
 // Blocking card operations. Call on the question worker without the UI lock.

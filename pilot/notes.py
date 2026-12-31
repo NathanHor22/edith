@@ -1,4 +1,4 @@
-"""Supervised private notes for one enrolled compact badge, using only local Whisper."""
+"""Provision a badge agenda or recover an existing private archive."""
 import argparse
 import asyncio
 from contextlib import closing
@@ -7,9 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
-import secrets
 import sqlite3
-import time
 
 from cryptography.exceptions import InvalidTag
 
@@ -80,92 +78,20 @@ async def sync(book, radio, reader, watch=False, report=print):
             await asyncio.sleep(min(retries, 5))
 
 
-async def collect(book, radio, reader, sid, match):
-    session, clip, digest, size, _ = match.groups()
-    if (radio.assignment != book.assignment or session != sid
-            or not 46 <= int(size) <= questions.MAX_WAV):
-        raise ValueError("Wrong clip")
-    book.active()
-    if not book.received(clip, digest):
-        text = await read_clip(radio, reader, f"NOTE GET {sid} {clip}", int(size), digest)
-        if not text.strip():
-            if await radio.request(f"NOTE EMPTY {sid} {clip} {digest}") != b"UNHEARD":
-                raise ValueError("Unconfirmed empty reading")
-            return False
-        book.save(clip, digest, text)
-    # A lost ACK repeats only this step. Never show Saved before local commit.
-    book.active()
-    if await radio.request(f"NOTE ACK {sid} {clip} {digest}") != b"SAVED":
-        raise ValueError("Unconfirmed receipt")
-    return True
-
-
-async def listen(book, radio, reader, seconds, report=print, *, repeat=True):
-    """Offer note capture only. A visible prompt and physical button start the mic."""
-    start = time.time()
-    limit = min(radio.assignment_expires, radio.link.expires or radio.assignment_expires)
-    deadline = min(start + seconds, limit - 92)
-    if deadline - start < 5:
-        raise ValueError("Badge lease too short")
-    window = dict(id=secrets.token_urlsafe(18), opens=start, deadline=deadline, finish=deadline + 90)
-    previous = last_clip = None
-    saved = 0
-    while time.time() < window["finish"]:
-        book.active()
-        try:
-            reply = await radio.request(lambda: "NOTE " + questions.offer(window))
-            match = questions.CLIP.fullmatch(reply.decode("ascii"))
-            if match:
-                last_clip = match.group(2, 3)
-                confirmed = await collect(book, radio, reader, window["id"], match)
-                status = "saved" if confirmed else "too quiet"
-            else:
-                status = questions.state(reply)
-            if status == "saved":
-                # A previous window can still show its three-second receipt.
-                if not last_clip or not book.received(*last_clip):
-                    raise ValueError("Unexpected note receipt")
-                report("Private note saved.")
-                saved += 1
-                if not repeat or time.time() + 4 >= deadline:
-                    return saved
-                await asyncio.sleep(3.25)
-                # Reoffer only the prompt. Keep the original closing time.
-                window["id"] = secrets.token_urlsafe(18)
-                previous = last_clip = None
-                continue
-            if status == "idle" and time.time() >= deadline:
-                return saved
-            if status not in ("open", "recording", "starting", "too quiet", "cancelled",
-                              "capture error", "waiting") or reply.split()[1].decode() != window["id"]:
-                raise ValueError("Unexpected badge response")
-        except (OSError, asyncio.IncompleteReadError):
-            status = "waiting for badge"
-        if status != previous:
-            report("Private note · " + status)
-            previous = status
-        await asyncio.sleep(1)
-    return saved
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--event", required=True)
     parser.add_argument("--assignment", required=True)
     actions = parser.add_subparsers(dest="command", required=True)
-    capture = actions.add_parser("capture", help="Offer private notes on the selected badge")
-    drain = actions.add_parser("sync", help="Collect encrypted offline notes without arming the mic")
+    drain = actions.add_parser("sync", help="Recover encrypted items saved on older firmware")
     plan = actions.add_parser("agenda", help="Load a personal schedule on the selected badge")
     plan.add_argument("--state", type=Path, required=True)
     plan.add_argument("--file", type=Path, required=True)
-    for command in (capture, drain):
-        command.add_argument("--state", type=Path, required=True)
-        command.add_argument("--model", type=Path, required=True)
-        command.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
-    drain.add_argument("--watch", action="store_true", help="Stay ready for the next note")
-    capture.add_argument("--seconds", type=int, choices=range(10, 3601), metavar="SECONDS", default=300)
-    capture.add_argument("--once", action="store_true", help="Exit after the first saved note")
+    drain.add_argument("--state", type=Path, required=True)
+    drain.add_argument("--model", type=Path, required=True)
+    drain.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    drain.add_argument("--watch", action="store_true", help="Keep retrying legacy sync")
     actions.add_parser("show", help="Display this active assignment's notes on a private terminal")
     actions.add_parser("brief", help="Group the wearer's private next steps by guest")
     for name, help_text in (("handbook", "Prepare encrypted local test mail"),
@@ -202,18 +128,13 @@ def main():
             else:
                 folder = args.state.resolve(strict=True)
                 if folder.is_relative_to(repo):
-                    raise ValueError("Check private profile folder and duration")
+                    raise ValueError("Check private profile folder")
                 radio = select_badge(book, folder, master)
                 if args.command == "agenda":
                     print(asyncio.run(agenda.provision(book, radio, args.file)), "sessions loaded.")
                     return
                 reader = LocalWhisper(args.model, device=args.device)
-                if args.command == "sync":
-                    asyncio.run(sync(book, radio, reader, args.watch))
-                    return
-                if not asyncio.run(listen(book, radio, reader, args.seconds,
-                                          lambda status: print(status, flush=True), repeat=not args.once)):
-                    parser.exit(1, "No new receipt confirmed. Check the private preview before retrying.\n")
+                asyncio.run(sync(book, radio, reader, args.watch))
     except (KeyError, OSError, ValueError, ApiError, InvalidTag, RuntimeError, sqlite3.Error, KeyboardInterrupt):
         parser.exit(1, "Note operation unconfirmed. Check the local pilot, assignment and badge. "
                        "Keep private notes off the room display.\n")

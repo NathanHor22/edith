@@ -10,8 +10,6 @@
 esp_err_t edith_question_init(i2c_master_bus_handle_t bus, FILE *usb_out);
 /* Feed the current raw physical levels every UI iteration, before USB commands. */
 void edith_question_buttons(bool plus_down, bool minus_down);
-// Physical gesture on the active identity card only. Never a remote command.
-bool edith_note_begin(uint32_t generation);
 void edith_question_single_tap(uint32_t generation);
 /* Complete ASCII line, excluding newline. Returns false for non-Q commands. */
 bool edith_question_usb_line(const char *line);

@@ -1,26 +1,26 @@
 # Edith Q&A for a room of 500
 
 **Design target.** One room, 500 attendee badges, a separate host and a staff backup.
-Each attendee can have one outstanding request at a time. Size one burst for all 500
-pressing together, then test repeat bursts. The [two choices](LIVE-QA.md) stay on the
-badge. The host opens Q&A, answers, then presses Next. No approval queue for the host.
+Each attendee can have one outstanding request at a time. Size one burst for
+all 500 pressing together, then test repeat bursts. The [two choices](LIVE-QA.md)
+are **+ Ask live** and **− Ask anonymously**. Only the anonymous path creates
+a temporary recording. The host opens Q&A, answers, then presses Next.
+No approval queue for the host.
 
 ## What happens when everyone presses
 
 | Situation | What people experience | What the venue computer does |
 | --- | --- | --- |
 | 500 choose live | One sees **LIVE** in a free room. The other 499 see their places and can switch to the screen. | Order requests once, grant one mic and send each badge its own result. The queue holds IDs only. |
-| 500 choose the screen | Everyone can record up to 20 seconds straight away. Each sees **Sending**, **Received**, then the wording to check. | Collect finished clips in small groups. Start processing the first as the rest arrive. Show eligible questions progressively. |
+| 500 choose the screen | Each wearer confirms a temporary recording of up to 20 seconds. Show progress, then the wording to check. | Collect finished clips in small groups. Start processing the first as the rest arrive. Show eligible questions progressively. |
 | One is live and 499 choose the screen | The room keeps hearing one voice. Screen recordings never play over the PA. | Give audio and Mute priority. Reduce background transfers if live packets start arriving late. |
-| 20 ask the same thing | One question appears with, for example, “Aisha, Daniel, Mei and 17 others”. | Count distinct participants once, keep one actual question and notify all 20 when the host moves on. |
+| 20 ask the same thing | One anonymous card says “Asked by 20 people”. | Count each valid submission token once, keep one actual question and return the result to all 20. |
 
-Even 500 uninterrupted 30-second mic turns would take 4 h 10 min before answers.
-Use the remaining session time and observed time per answer to warn people early
-with **Long wait · − Send to screen**. Never switch someone automatically. Keep
-the current question still while the host answers. At Next alternate between a
-live turn and the most requested eligible screen question, using the other side
-when one is empty. Break ties by arrival. Keep **In the list**, **On screen** and
-**Answered** distinct. Close with **Session ended** for anything left unanswered.
+Even 500 uninterrupted 20-second mic turns would take 2 h 46 min 40 s
+before answers. Show **Long wait · − Ask anonymously** when appropriate.
+Switch only by explicit choice. The live queue advances on Next. Anonymous
+cards appear alongside it as they are ready. Keep the selected card still
+while the host answers. Mark any remaining requests **Session ended** on close.
 
 ## Evidence and limits
 
@@ -129,7 +129,7 @@ whole queue on each join. Keep Kube32 observing health independently.
 Run the room with Kube32 stopped as a failure test. Monitor the oldest upload,
 the oldest unprocessed question, late audio frames and connected badges by
 access point on the staff screen. The host only needs the two question counts.
-Defer updates, note sync and handbook generation during Q&A.
+Defer updates and archive recovery during Q&A. Stop all conversation memory first.
 
 Use managed, wired access points and a dedicated badge network with at least
 600 usable address leases, room for the host and no captive portal. Wire the
@@ -146,78 +146,63 @@ Use one room controller to order joins and commit a single current turn.
 Deduplicate by session, participant and operation ID. Return the same place on
 retry. A host retry of Next must advance the same turn only once. A speaker
 finishing moves the room into **Answering**. Only Next frees it for another
-question. If the room is idle, the controller starts the first eligible item
-automatically. A delayed live request cannot interrupt a screen answer.
-An unattended invitation expires after 10 s and follows the one
-requeue rule in the [flow](LIVE-QA.md).
-
-Show local feedback within 100 ms. Respect the [360 ms private-note gesture](../firmware/edith/README.md#batch-077--one-button-reminders)
-before committing a single + to live. Bind the grant to the session, badge
+question. In an idle room, grant the first valid live request received.
+A delayed request cannot interrupt an answer. Move past an unattended
+invitation after 10 s. Show local feedback within 100 ms. Give the new
+live action its own deliberate press detection. Test double presses and
+reject keys already held at Open. Bind each grant to the session, badge
 and turn. Accept immediate start only for a fresh, unambiguous tap in a free
 room. Require another tap after a wait, reconnect or stale response.
 
 Give live audio its own authenticated media path and playback process. Test
 20 ms frames of 16 kHz mono PCM first (256 kbit/s payload, 50 packets/s).
 Compare streaming Opus if needed. Bound the playback buffer and drop late
-frames. Never queue live audio behind a file transfer, browser redraw or AI
-job. Mute cuts the PC output and clears buffered audio before acknowledging.
+frames. Never save live audio or send it to transcription. The PA must keep
+working during an upload, dashboard redraw or AI failure. Mute cuts the PC
+output and clears buffered audio before acknowledging.
 Reject old turns, expire on stream loss and restart muted. Keep a wired mic
 available. The existing completed-file upload path cannot provide live sound.
 
-### 3. Collect screen recordings without interrupting the room
+### 3. Collect anonymous questions without interrupting the room
 
-Keep the [existing permit and receipt service](../voice/README.md). Each badge
-stores one pending Opus clip, encrypted on microSD where available. Only say
-**Saved on badge** after a verified write. Warn if the only copy is in memory.
-Send a small ready message first. Schedule the oldest waiting clips fairly
-across coverage areas. Start a test with 8 simultaneous transfers, increase
-toward the existing global limit of 25 while live delay is stable, and halve
-new admissions if late frames or missed control acknowledgements rise. Let
-in-flight transfers finish. Test fixed limits of 8, 16 and 25 for comparison.
-Release slots on commit or expiry. Retry with jitter and the same ID.
+The [existing recording service](../voice/README.md) binds completed clips
+to assignments and supports durable recovery. Keep that pilot separate.
+In the new mode, issue one-use tokens to eligible badges through an admission
+service. Give the text worker only the submission token and temporary audio.
+Check logs, timestamps, exports, duplicate handling and error reporting for
+identity leaks. Test the limits of unlinkability before promising anonymity.
 
-Keep FastAPI and the local SQLite WAL journal as the authority. Acknowledge
-only after audio, receipt and queued work commit together. Match the assignment,
-session, question ID and digest on retry. A lost reply returns the original
-receipt. If the disk fills, stop issuing permits and keep pending copies.
-Recover a crashed process from the journal. A lost disk can still lose a local
-commit. If the event requires surviving total PC loss, replicate to a wired
-standby before acknowledging, keep one writer, and test failover under load.
+Keep at most one pending Opus clip per badge in RAM. Start with 8 simultaneous
+transfers. Increase toward 25 only while live delay stays stable. Halve new
+admissions on rising late frames or missed acknowledgements. Compare fixed
+limits of 8, 16 and 25. Release slots on receipt or timeout. Retry with jitter
+and the same token. Stop accepting clips before the memory budget runs out.
 
-Separate the end of live turns from the last allowed recording start and
-the last upload. At live close offer queued people **60 s** to start a screen
-question. Announce the final recording deadline to badges. After that deadline
-trial **120 s** of upload grace, including the last 20 s of recording. Today's
-[dashboard](../voice/edith_voice/web/live.js) sets 45 s, leaving only 25 s for
-a last-second full clip. The [API](../voice/edith_voice/api.py) supports up to
-120 s. The current API blocks a new session in that room during grace.
-Allow the old session to finish receiving its own clips if the host needs to
-reopen sooner. Route by session ID and keep just one live turn for the room.
-Test both deadlines on the bridge and firmware, including recovery.
-Keep processing accepted clips after upload closes. Never move an expired clip
-to another session. Tell the wearer explicitly if it could not be submitted.
+Erase temporary audio after transcription, cancellation or expiry. Distinguish
+a received clip from a posted question. If the venue PC restarts before a
+result, show an explicit failure or allow a retry while a copy is still in
+memory. A reset can lose temporary audio. Never save to disk for recovery,
+route an expired clip into another session or switch someone to live audio.
 
 ### 4. Let the AI work while the host answers
 
 1. Preload the multilingual models. Keep the existing five logical queues and
    run inference outside the API and audio processes. Start with one warmed
    batch worker. For extra machines, add an authenticated claim/result API
-   with expiring jobs and reject stale results. Keep SQLite on the host.
+   with expiring jobs and reject stale results. Keep temporary audio and working transcripts in RAM.
 2. Screen completed text for empty, unclear or abusive content. Give the badge
    a five-second preview starting when it displays the text. Honor Remove
    before publication. If screening fails or preview cannot be delivered,
-   hold privately and report the reason. The host does no manual review.
+   discard the item and report the reason. The host does no manual review.
 3. Within this session, look up exact repeats first. Compute a multilingual
    embedding once per new wording and compare with cached representatives.
    Verify likely matches for intent, subject, numbers, conditions and negation.
    Keep uncertain matches separate. A single ordered grouping step prevents
    simultaneous identical questions creating several groups. Count each
-   participant once per group and show only names approved at check-in.
-4. Publish text and counts progressively. At Next record the answered group or
-   live turn. Link late transcripts only to a confidently matched answered
-   question. A muted or skipped turn never counts as answered. Keep live audio
-   off the screen-recording path and out of private notes. A failed grouping
-   model can fall back to exact repeats if the safety check still works.
+   submission once per group. Do not display names or badge IDs.
+4. Publish anonymous text and counts progressively. A failed grouping model
+   can fall back to exact repeats if the safety check still works. No live
+   captions or matching against the voice on the PA.
 
 ## Transcription on one GPU
 
@@ -228,8 +213,8 @@ to finish the entire batch are three separate measurements.
 | Stage | Design |
 | --- | --- |
 | Order at the door | Give each screen request a sequence number when the server sees it. Use that order for upload permits among finished clips. A badge still recording or reconnecting cannot block others. Live turns have their own queue. |
-| Keep ownership | Use the existing unique session, badge and question key for retries. A hash map can track outstanding requests in memory. The journal is authoritative after a restart. |
-| Select work | The [worker](../voice/edith_voice/worker.py) already claims the oldest eligible **receipt** across five hash shards. To respect earlier requests, order ready jobs by the saved request sequence, with a stable tie break. A stack would put the latest request first. A linked list alone would still need durable claims and recovery. |
+| Prevent duplicates | Use a random submission token for retries and keep a bounded map of in-flight requests. Confirm completion separately from receipt. |
+| Select work | The [current worker](../voice/edith_voice/worker.py) claims the oldest eligible receipt across five shards. For the RAM-only path order ready jobs by request sequence with a stable tie break. |
 | Feed the GPU | Use one warm model. The [batcher](../voice/edith_voice/batching.py) starts with up to two clips after 500 ms idle, then collects work for up to 60 ms per batch. A limit of 24 allows smaller batches. The 30 worker slots in this trial share the GPU. Five shards do not provide five GPU engines. |
 | Overlap CPU work | While Whisper runs, prepare the next recordings and run the [second reader](../voice/edith_voice/rojak.py) on the CPU. Each recording has separate features, language detection, results and a claim token. |
 | Release results | Complete each job independently. A slow first clip should never stall the whole screen. Use the earliest ready eligible question while the room is idle. Keep the question fixed during an answer. Exact wording lookup and cached semantic matches reduce repeated grouping work after transcription. |
@@ -304,16 +289,16 @@ optional and does not change the agreed two-choice flow by default.
 
 ## Rehearsal and release
 
-Pair these checks with [Q1–Q5](LIVE-QA.md#build-order). Use synthetic identities
+Pair these checks with [phases 13A–13C](LIVE-QA.md#build-order). Use synthetic identities
 and generated audio for load. Use consenting speakers for intelligibility.
 
 | Trial | What to prove |
 | --- | --- |
 | One real badge first | Measure mouth-to-PA delay and feedback at useful room volume, including front-row seats. Repeat with 499 simulated screen requests and the actual GPU busy. Verify Mute and discarded late frames. Simulated traffic cannot prove airtime. |
 | Software with 500 clients | Repeat all-live, all-screen and mixed bursts. Race a switch with a live call, double Next, lose acknowledgements and restart mid-transfer. Test a closing rush, multiple rounds over a full talk and a hot GPU. |
-| Grouping and privacy | Try 500 unique questions, 500 versions of one question and labelled English, Malay and Mandarin pairs with differing amounts or intent. Check group counts, opted-out names, removal, private double-taps and late results. |
+| Grouping and privacy | Try 500 unique questions, 500 versions of one question and labelled English, Malay and Mandarin pairs with differing amounts or intent. Check group counts, identity leaks, removal, accidental double presses and late results. |
 | 25, then 100 physical badges | Include adjacent talkers at 5–10 cm from their own mics, live PA spill, audience phones, screen bursts and an AP outage. Measure wrong voices, dropped words, power and reconnects. Adjust the transfer cap. |
-| 500 physical badges in the hall | Repeat from occupied seats with the host, staff backup and Kube32 running. Test internet loss, late joins, radio outages and recovery. Verify each receipt against the original badge and each final disposition. |
+| 500 physical badges in the hall | Repeat from occupied seats with the host, staff backup and Kube32 running. Test internet loss, late joins, radio outages and recovery. Reconcile each synthetic request token with a final outcome. |
 
 **Proposed pass criteria, measured across repeated runs**
 
@@ -323,10 +308,10 @@ and generated audio for load. Use consenting speakers for intelligibility.
 - Exactly one live source at most, zero private audio on the PA, no sustained
   feedback and p95 mouth-to-PA delay below 200 ms under load. Treat audible
   distraction reported by speakers as a failure even below that ceiling.
-- All 500 valid full clips have one durable receipt each within 30 s of
-  simultaneous finishes on a healthy network. In fault tests reconcile every
-  attempt, with no lost acknowledgements that cause duplicate work, no lost
-  acknowledged clips and no silent drops.
+- Accept all 500 valid full anonymous clips in memory within 30 s of
+  simultaneous finishes on a healthy network. Reconcile each test token.
+  During faults, distinguish lost temporary audio from a completed question,
+  surface failures, prevent duplicates and verify audio deletion.
 - First eligible screen question available within 10 s of finish in a burst of
   clear questions, including preview. Track p50, p95 and last decision. A
   one-minute decision for all 500 is a separate stretch target. Count real

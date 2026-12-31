@@ -155,7 +155,7 @@ static void draw_rows(int y) {
 
 static bool lcd_draw(void) {
     drawn_angle = -1;
-    view.shortcuts = audio_ok && name_card.visible && assignment_voice() != NULL;
+    view.ready = audio_ok && name_card.visible && assignment_voice() != NULL;
     view.agenda = agenda_available(now_ms());
     uint16_t *wire = strip + CARD_W * STRIP_H;
     for (int y = 0; y < CARD_H; y += STRIP_H) {
@@ -485,9 +485,8 @@ void app_main(void) {
         bool available = (identity || prompt_ready) && name_card.visible && lcd_ok &&
             !minus && !minus_button.down && !power.key.down && !update_locked() && !radio_active() &&
             !discovering && !introduction && meeting.state == MEET_IDLE && !edith_question_checking();
-        int tap = note_taps(&taps, &button, action, now, available, view.generation, name_card.started_ms);
-        if (tap == TAP_DOUBLE) edith_note_begin(view.generation);
-        if (tap == TAP_SINGLE && prompt_ready && !view.note) edith_question_single_tap(view.generation);
+        int tap = button_taps(&taps, &button, action, now, available, view.generation, name_card.started_ms);
+        if (tap == TAP_SINGLE && prompt_ready) edith_question_single_tap(view.generation);
         if (action == BUTTON_LONG && !update_locked() && view.state == EDITH_QUESTION_IDLE &&
             !edith_question_checking()) radio_find(now);
         uint32_t previous_power_wakes = wake.count[WAKE_POWER];
@@ -546,7 +545,7 @@ void app_main(void) {
         bool started = next_card && agenda_started(next_card, now);
         bool changed = previous_angle != rotation.angle ||
             next_card != session_card || started != session_started || alert ||
-            next.generation != view.generation || next.backed != view.backed || next.full != view.full ||
+            next.generation != view.generation || next.backed != view.backed ||
             discovering != radio_active() ||
             verified != peer_verified || transition || meeting.seconds != prompt.seconds ||
             introduction != new_intro ||

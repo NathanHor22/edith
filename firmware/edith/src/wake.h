@@ -15,7 +15,7 @@
 #define WAKE_STEADY_MG      150  // maximum excursion from the start of a hold
 #define WAKE_UP_Z          (-1) // screen facing up reads negative Z (B01 bench traces)
 #define BUTTON_DEBOUNCE_MS 30u
-#define NOTE_SECOND_TAP_MS 360u // from stable release to the next raw press
+#define SECOND_TAP_MS 360u // from stable release to the next raw press
 #define BUTTON_LONG_MS     2000u // deliberate hold, used by the power key
 
 typedef enum {
@@ -74,12 +74,12 @@ typedef struct {
 bool wake_power_key(wake_t *w, power_key_t *power, uint32_t now, bool pressed,
                     bool visible, bool required);
 
-enum { TAP_NONE, TAP_SINGLE, TAP_DOUBLE };
+enum { TAP_NONE, TAP_SINGLE };
 typedef struct {
     bool first_down, released;
     uint32_t released_at, generation, issued_at;
 } taps_t;
 
 // Uses debounced edges. Cancel the sequence when the prompt or wearer changes.
-int note_taps(taps_t *taps, const button_t *button, int edge, uint32_t now,
+int button_taps(taps_t *taps, const button_t *button, int edge, uint32_t now,
               bool enabled, uint32_t generation, uint32_t issued_at);

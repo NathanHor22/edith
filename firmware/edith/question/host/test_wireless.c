@@ -120,13 +120,12 @@ static void resume(const recovery_t *r, const char *metadata) {
 
 // Sample the keys every 10 ms just as on the badge. No actual microphone or radio.
 static void test_shortcuts(void) {
-    enum { HOME, ROOM_DOUBLE, ROOM_SINGLE, ASLEEP_SINGLE, ASLEEP_DOUBLE, LIVE_NOTE };
-    for (int mode = HOME; mode <= LIVE_NOTE; ++mode) {
+    enum { HOME, ROOM_DOUBLE, ROOM_SINGLE, ASLEEP_SINGLE, ASLEEP_DOUBLE };
+    for (int mode = HOME; mode <= ASLEEP_DOUBLE; ++mode) {
         reset_badge();
         unsigned notifications = 0;
         bench.parked = &notifications;
-        if (mode == LIVE_NOTE) assert(ask("NOTE OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
-        else if (mode != HOME) assert(ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
+        if (mode != HOME) assert(ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
         bool twice = mode != ROOM_SINGLE && mode != ASLEEP_SINGLE;
         bool asleep = mode == ASLEEP_SINGLE || mode == ASLEEP_DOUBLE;
         button_t button;
@@ -141,19 +140,16 @@ static void test_shortcuts(void) {
             edith_question_buttons(plus, false);
             int edge = button_feed(&button, (uint32_t)ticks, plus);
             bool ready = v.state == EDITH_QUESTION_IDLE || v.state == EDITH_QUESTION_ARMED;
-            int tap = note_taps(&taps, &button, edge, (uint32_t)ticks, ready, v.generation, 42);
-            if (tap == TAP_DOUBLE) assert(edith_note_begin(v.generation));
+            int tap = button_taps(&taps, &button, edge, (uint32_t)ticks, ready, v.generation, 42);
             if (tap == TAP_SINGLE) edith_question_single_tap(v.generation);
             if (mode == HOME && ms == 200)
                 assert(!ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
             question_policy_t *p = &bench.policy;
-            unsigned start = twice ? 270 : 530;
-            if (ms < start || mode == ASLEEP_SINGLE) {
+            unsigned start = 530;
+            if (twice || ms < start || mode == ASLEEP_SINGLE) {
                 assert(p->state == (mode == HOME ? EDITH_QUESTION_IDLE : EDITH_QUESTION_ARMED));
                 continue;
             }
-            assert(bench.note == twice && bench.local == (twice && mode != LIVE_NOTE));
-            if (twice) assert(!ask("POLL"));
             if (ms < start + 30) {
                 assert(p->state == EDITH_QUESTION_SHOW_RECORDING && !p->recording_at);
                 assert(!notifications);
@@ -164,8 +160,8 @@ static void test_shortcuts(void) {
             assert(p->state == EDITH_QUESTION_RECORDING && p->recording_until - p->recording_at == 20000);
             assert(p->finish_requested == (ms >= 830));
         }
-        if (mode == ASLEEP_SINGLE) {
-            assert(!notifications);
+        if (twice || mode == ASLEEP_SINGLE) {
+            assert(!notifications && !bench.clip && !notes_count());
             continue;
         }
         edith_question_buttons(false, true);
@@ -173,14 +169,14 @@ static void test_shortcuts(void) {
         edith_question_buttons(false, true);
         assert(bench.policy.state == EDITH_QUESTION_CANCELLED && !bench.clip && !notes_count());
     }
-    puts("Single question, double private note, wake, room isolation, immediate stop and cancel passed");
+    puts("Single question, ignored double press, wake, room isolation, immediate stop and cancel passed");
 }
 
 // With Q&A visible, a short second press, a short first press or a brief
 // release between them must never collapse into a request for the room.
 static void test_two_presses(void) {
     const unsigned widths[] = {10, 20, 30, 40, 80, 160, 350, 360};
-    unsigned room = 0, notes = 0, ignored = 0;
+    unsigned ignored = 0;
     reset_badge();
     for (unsigned i = 0; i < sizeof widths / sizeof *widths; i++)
     for (unsigned j = 0; j < sizeof widths / sizeof *widths; j++)
@@ -200,127 +196,86 @@ static void test_two_presses(void) {
             uint32_t gen = bench.policy.generation;
             edith_question_buttons(plus, false);
             int edge = button_feed(&key, (uint32_t)ticks, plus);
-            int tap = note_taps(&taps, &key, edge, (uint32_t)ticks, true, gen, 42);
+            int tap = button_taps(&taps, &key, edge, (uint32_t)ticks, true, gen, 42);
             if (tap == TAP_SINGLE) edith_question_single_tap(gen);
-            if (tap == TAP_DOUBLE) assert(edith_note_begin(gen));
             if (bench.policy.state != EDITH_QUESTION_ARMED) break;
         }
-        bool valid = widths[i] > BUTTON_DEBOUNCE_MS && widths[i] <= 350 &&
-                     widths[j] > BUTTON_DEBOUNCE_MS && gap > BUTTON_DEBOUNCE_MS;
-        assert((bench.note && bench.local) == valid);
-        if (bench.policy.state == EDITH_QUESTION_ARMED) {
-            ++ignored;
-            // An isolated retry after the quiet interval must still work.
-            uint32_t gen = bench.policy.generation;
-            for (unsigned ms = 0; ms <= 500; ms += 10) {
-                ticks += 10;
-                edith_question_buttons(ms < 80, false);
-                int edge = button_feed(&key, (uint32_t)ticks, ms < 80);
-                int tap = note_taps(&taps, &key, edge, (uint32_t)ticks, true, gen, 42);
-                if (tap == TAP_SINGLE) edith_question_single_tap(gen);
-            }
-            assert(bench.policy.state == EDITH_QUESTION_SHOW_RECORDING && !bench.note);
-        } else if (bench.note && bench.local) ++notes;
-        else ++room;
-    }
-    printf("Two-press sweep: %u private, %u ignored, %u room\n", notes, ignored, room);
-    assert(!room && notes && ignored);
-}
-
-static void test_private_note(void) {
-    reset_badge();
-    assert(ask("NOTE OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
-    assert(edith_question_view().note && bench.policy.state == EDITH_QUESTION_ARMED);
-    assert(!ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
-    assert(!ask("POLL"));
-    // A press while the display sleeps may only wake it.
-    ticks += 50;
-    edith_question_buttons(true, false);
-    ticks += 50;
-    edith_question_buttons(true, false);
-    assert(bench.policy.state == EDITH_QUESTION_ARMED);
-    edith_question_prompt(bench.policy.generation, true);
-    for (int i = 0; i < 3; ++i) {
-        ticks += 50;
-        edith_question_buttons(false, false);
-        ticks += 50;
-        edith_question_buttons(false, false);
-        ticks += 50;
-        edith_question_buttons(true, false);
-        ticks += 50;
-        edith_question_buttons(true, false);
-        assert(bench.policy.state != EDITH_QUESTION_SHOW_RECORDING);
-        assert(edith_note_begin(bench.policy.generation));
-        assert(bench.policy.state == EDITH_QUESTION_SHOW_RECORDING);
-        edith_question_visible(bench.policy.generation);
-        assert(bench.policy.state == EDITH_QUESTION_RECORDING);
-        ticks += 3000;
-        capture(bench.policy.generation);
-        assert(ask("NOTE POLL") && !strncmp(response, "CLIP ", 5));
-        assert(bench.clip && !recovery_pending() && !edith_question_view().backed);
-        if (i == 0) {
-            edith_question_buttons(false, true);
-            ticks += 50;
-            edith_question_buttons(false, true);
-            assert(bench.policy.state == EDITH_QUESTION_CANCELLED && !bench.clip);
-            edith_question_prompt(bench.policy.generation, true);
-        } else if (i == 1) {
-            sprintf(command, "NOTE GET %s %s", sid, bench.id);
-            assert(ask(command) == 50128);
-            sprintf(command, "NOTE EMPTY %s %s %s", sid, bench.id, bench.hash);
-            assert(!ask(command + 5));
-            assert(ask(command) && !strcmp(response, "UNHEARD"));
-            assert(bench.policy.state == EDITH_QUESTION_WEAK && !bench.clip);
-            edith_question_prompt(bench.policy.generation, true);
+        assert(bench.policy.state == EDITH_QUESTION_ARMED && !bench.clip && !notes_count());
+        ++ignored;
+        // An isolated retry after the quiet interval must still work.
+        uint32_t gen = bench.policy.generation;
+        for (unsigned ms = 0; ms <= 500; ms += 10) {
+            ticks += 10;
+            edith_question_buttons(ms < 80, false);
+            int edge = button_feed(&key, (uint32_t)ticks, ms < 80);
+            int tap = button_taps(&taps, &key, edge, (uint32_t)ticks, true, gen, 42);
+            if (tap == TAP_SINGLE) edith_question_single_tap(gen);
         }
+        assert(bench.policy.state == EDITH_QUESTION_SHOW_RECORDING);
     }
-    sprintf(command, "NOTE GET %s %s", sid, bench.id);
-    assert(!ask(command + 5));
-    assert(ask(command) == 50128 && !memcmp(response, "RIFF", 4));
-    assert(ask(command) == 50128);
-    sprintf(command, "NOTE ACK %s %s %s", sid, bench.id, bench.hash);
-    assert(!ask(command + 5));
-    assert(ask(command) && !strcmp(response, "SAVED") && !bench.clip);
-    assert(edith_question_view().note && !recovery_pending());
-    edith_question_buttons(false, false);
-    ticks += 50;
-    edith_question_buttons(false, false);
-    ticks += 3100;
-    assert(ask("POLL") && !strcmp(response, "IDLE") && !edith_question_view().note);
-    assert(ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
-    assert(!ask("NOTE POLL") && !edith_question_view().note);
-    puts("Private note prompt, cancel, retry, isolated transfer and receipt passed");
+    printf("Two-press sweep: %u ignored, all isolated retries accepted\n", ignored);
 }
 
-static void offline_capture(void) {
-    assert(edith_note_begin(bench.policy.generation));
-    assert(edith_question_view().local && bench.policy.state == EDITH_QUESTION_SHOW_RECORDING);
-    ticks += 80;
-    edith_question_visible(bench.policy.generation);
-    ticks += 1000;
-    capture(bench.policy.generation);
+static void test_retired_note_commands(void) {
+    reset_badge();
+    unsigned notifications = 0;
+    bench.parked = &notifications;
+    for (int armed = 0; armed < 2; ++armed) {
+        if (armed) assert(ask("OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
+        assert(!ask("NOTE OPEN abcdefghijklmnopqrstuvwx 60000 45000"));
+        assert(!ask("NOTE POLL") && !ask("NOTE PROBE"));
+        assert(bench.policy.state == (armed ? EDITH_QUESTION_ARMED : EDITH_QUESTION_IDLE));
+        assert(!notifications && !bench.clip && !notes_count());
+    }
+    record();
+    sprintf(command, "NOTE GET %s %s", sid, bench.id);
+    assert(!ask(command));
+    sprintf(command, "NOTE EMPTY %s %s %s", sid, bench.id, bench.hash);
+    assert(!ask(command));
+    sprintf(command, "NOTE ACK %s %s %s", sid, bench.id, bench.hash);
+    assert(!ask(command) && bench.clip && recovery_pending());
+    recovery_t saved = *recovery_pending();
+    confirm(&saved);
+    recovery_remove(&bench.retired);
+    puts("Retired note commands cannot start a mic or access a room question");
+}
+
+// Seed a pre-upgrade SD card and receipt directly, without a capture API.
+static bool seed_legacy_note(unsigned index) {
+    recovery_t r = {.remaining_ms = 30000};
+    edith_audio_result_t result = {0};
+    uint8_t hash[32];
+    synthetic((uint8_t *)response, &result);
+    r.bytes = (uint32_t)result.wav_bytes;
+    strcpy(r.owner, assignment);
+    strcpy(r.session, sid);
+    sprintf(r.id, "%032x", index + 1);
+    assert(!mbedtls_sha256((uint8_t *)response, r.bytes, hash, 0));
+    hex_encode(hash, sizeof hash, r.hash);
+    if (!recovery_stage(&r, (uint8_t *)response)) return false;
+    if (notes_commit(&r)) return true;
+    recovery_remove(&r);
+    return false;
 }
 
 static void test_offline(void) {
     reset_badge();
     missing = true;
-    offline_capture();
-    assert(!notes_count() && bench.policy.state == EDITH_QUESTION_ERROR);
+    assert(!seed_legacy_note(0) && !notes_count());
     missing = false;
     char ids[NOTE_CAPACITY][33];
     for (int i=0; i<NOTE_CAPACITY; ++i) {
         reset_badge();
         assert(notes_count() == (unsigned)i);
         unsigned before = notes_count();
-        offline_capture();
-        assert(notes_count() == before + 1 && bench.policy.state == EDITH_QUESTION_SAVED);
+        assert(seed_legacy_note(i) && notes_count() == before + 1);
         assert(!bench.clip && !recovery_pending());
         if (!i) strcpy(ids[0], notes_first()->id);
-        assert(!ask("POLL") && !ask("NOTE POLL"));
+        assert(ask("POLL") && !strcmp(response, "IDLE") && !ask("NOTE POLL"));
     }
     reset_badge();
     assert(notes_count() == NOTE_CAPACITY && !strcmp(notes_first()->id, ids[0]));
-    assert(edith_note_begin(bench.policy.generation) && bench.policy.state == EDITH_QUESTION_ERROR);
+    assert(!seed_legacy_note(NOTE_CAPACITY));
     reset_badge();
     assert(!edith_question_return() && ask("POLL") && !strcmp(response, "IDLE"));
     char other[33] = "ffffffffffffffffffffffffffffffff";
@@ -362,7 +317,7 @@ void test_wireless(void) {
     test_offline();
     test_shortcuts();
     test_two_presses();
-    test_private_note();
+    test_retired_note_commands();
     network = (recovery_wifi_t){0, "test-network", "test-only-passphrase",
                                 "00001111222233334444555566667777", 11, {0}};
     recovery_wifi_t claimed;

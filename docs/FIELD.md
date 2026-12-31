@@ -76,14 +76,9 @@ matched a direct Opus-to-Whisper pass on the same input. Three guest links
 were correct and one ambiguous name stayed unlinked. No questions or
 contact exports were created.
 
-**Physical check still open.** Compare one bare badge and the same badge
-in the case with the same test card and a synthetic assignment. Starting
-from sleep, repeat the same short phrase immediately after each double-tap.
-Record missed starts, extra presses, lost words at either end and the
-`note startup ms` diagnostics. Try one clean single tap and a double-tap
-with wireless Q&A open using harmless test words. Verify both destinations
-privately. Stop if a note reaches the room queue. The timings exclude
-mechanical button travel and the debounce interval.
+**Superseded in 0.55.1.** The same 2,304 simulated two-press patterns
+now leave the wireless mic off. An isolated retry succeeds after each.
+Recheck on hardware before release. The earlier note trial is retired.
 
 ## Batches 073–077 · One-badge rehearsal
 
@@ -101,14 +96,6 @@ The test produced zero questions and zero contact exports. Text fixtures
 also exercised Malaysian names, mixed-language phrases, Chinese script
 and verbatim follow-up hints. These checks do not measure room accuracy.
 
-**Next physical trial** — use a test card, a synthetic assignment and the
-printed case. Start with the display asleep. Double-tap **+**, say a short
-reminder, tap **+** and verify **Saved / On badge**. Repeat at wireless
-**Q&A Open** and verify the room queue stays empty. Test **−** cancellation.
-Restart, reissue the same assignment and sync both saved notes. Check the
-first and last words, the private links and the public screen. Time the
-second press to the first captured syllable before relying on eyes-free use.
-
 ## Batch 072 · Private notes
 
 The compact 0.47.0 firmware compiled with rollback enabled and a synthetic
@@ -124,11 +111,8 @@ The first name alone stayed unlinked. The private preview held all four
 transcripts, with zero questions and zero exported contacts. Clearing the
 assignment removed the notes from the preview.
 
-This is an initial functional check. Test the [private note trial](../pilot/README.md#private-notes)
-on one enrolled badge before relying on the controls, radio timing or speech
-recognition. Repeat with local names, mixed speech and room noise. Check
-for wrong-person links as well as missed names. No badge was flashed for
-this software test.
+This historical software test used no physical badge. Capture was
+retired in 0.55.1. See [recovery for older badges](../pilot/README.md#offline-note-queue).
 
 ## Software rehearsals
 

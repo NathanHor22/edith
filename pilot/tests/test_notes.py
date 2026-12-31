@@ -3,8 +3,7 @@ import asyncio
 from contextlib import closing
 import hashlib
 import secrets
-import time
-from types import SimpleNamespace
+import sys
 
 import pytest
 
@@ -158,8 +157,6 @@ def test_only_confirmed_encounters_can_break_a_tie(notebook):
 class Badge:
     def __init__(self, book):
         self.assignment = book.assignment
-        self.link = SimpleNamespace(expires=0)
-        self.assignment_expires = time.time() + 3600
         self.audio = clip()
         self.digest = hashlib.sha256(self.audio).hexdigest()
         self.gets = self.acks = 0
@@ -167,20 +164,29 @@ class Badge:
 
     async def request(self, operation, size=None):
         command = operation() if callable(operation) else operation
-        purpose, action, sid, *fields = command.split()
-        assert purpose == "NOTE"
         cid = "a" * 32
-        if action == "OPEN":
-            return f"CLIP {sid} {cid} {self.digest} {len(self.audio)} 1000".encode()
-        if action == "GET":
+        if command == "NOTE NEXT":
+            if self.acks > int(self.lose_ack):
+                return b"EMPTY"
+            return f"NOTE {cid} {self.digest} {len(self.audio)}".encode()
+        if command == "NOTE FETCH " + cid:
             self.gets += 1
-            assert fields == [cid] and size == len(self.audio)
+            assert size == len(self.audio)
             return self.audio
-        assert action == "ACK" and fields == [cid, self.digest]
+        assert command == f"NOTE COMMIT {cid} {self.digest}"
         self.acks += 1
         if self.lose_ack and self.acks == 1:
             raise OSError("simulated interruption")
         return b"SAVED"
+
+
+def test_capture_command_removed(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["pilot.notes", "--data-dir", ".", "--event", "notes",
+                                      "--assignment", "a" * 32, "capture"])
+    with pytest.raises(SystemExit) as exc:
+        notes.main()
+    assert exc.value.code == 2
+    assert "invalid choice: 'capture'" in capsys.readouterr().err
 
 
 def test_retry_commits_one_encrypted_note_without_disclosing_words(notebook):
@@ -189,60 +195,18 @@ def test_retry_commits_one_encrypted_note_without_disclosing_words(notebook):
     radio.lose_ack = True
     logs = []
     text = "Met Daniel from Beacon. Call tomorrow."
-    assert asyncio.run(notes.listen(book, radio, lambda _: text, 60, logs.append, repeat=False))
+    asyncio.run(notes.sync(book, radio, lambda _: text, report=logs.append))
     assert radio.acks == 2 and radio.gets == 1 and text not in str(logs)
     assert book.preview() == [dict(text=text, name="Daniel Tan", company="Beacon",
                                    highlights=[dict(kind="follow_up", words="Call tomorrow.", when="tomorrow")])]
 
 
-def test_next_note_has_a_new_id_without_extending_the_window(notebook, monkeypatch):
+def test_unheard_archive_is_never_acknowledged(notebook):
     book, _, _ = notebook
     radio = Badge(book)
-    current = [time.time()]
-    monkeypatch.setattr(notes, "time", SimpleNamespace(time=lambda: current[0]))
-    monkeypatch.setattr(notes.questions, "time", notes.time)
-    remaining = {}
-
-    async def advance(delay):
-        current[0] += delay
-
-    async def request(operation, size=None):
-        command = operation() if callable(operation) else operation
-        purpose, action, sid, *fields = command.split()
-        assert purpose == "NOTE"
-        cid = hashlib.sha256(sid.encode()).hexdigest()[:32]
-        if action == "OPEN":
-            remaining[sid] = int(fields[0])
-            return f"CLIP {sid} {cid} {radio.digest} {len(radio.audio)} 1000".encode()
-        if action == "GET":
-            assert fields == [cid]
-            return radio.audio
-        assert action == "ACK" and fields == [cid, radio.digest]
-        return b"SAVED"
-
-    radio.request = request
-    monkeypatch.setattr(notes.asyncio, "sleep", advance)
-    words = iter(["I met Daniel Lim", "I met Daniel"])
-    assert asyncio.run(notes.listen(book, radio, lambda _: next(words), 7)) == 2
-    assert list(remaining.values()) == [7000, 3750]
-    assert len(book.preview()) == 2
-
-
-def test_unheard_is_never_acknowledged(notebook):
-    book, _, _ = notebook
-    radio = Badge(book)
-    request = radio.request
-
-    async def unheard(command, size=None):
-        if command.startswith("NOTE EMPTY "):
-            return b"UNHEARD"
-        return await request(command, size)
-
-    radio.request = unheard
-    sid = "s" * 24
-    match = notes.questions.CLIP.fullmatch(asyncio.run(request("NOTE OPEN " + sid)).decode())
-    assert not asyncio.run(notes.collect(book, radio, lambda _: "", sid, match))
-    assert radio.gets == 1 and not radio.acks and not book.preview()
+    with pytest.raises(ValueError):
+        asyncio.run(notes.sync(book, radio, lambda _: ""))
+    assert not radio.acks and not book.preview()
 
 
 @pytest.mark.parametrize("case", ["digest", "peer", "expired", "returned", "operator"])
@@ -264,7 +228,7 @@ def test_never_ack_bad_or_unowned_notes(notebook, case):
         return "I met Daniel Lim"
 
     with pytest.raises((ValueError, ApiError)):
-        asyncio.run(notes.listen(book, radio, reader, 60))
+        asyncio.run(notes.sync(book, radio, reader))
     assert not radio.acks
     assert not book.conn.execute("SELECT * FROM notebook.notes").fetchall()
 

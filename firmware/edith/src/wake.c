@@ -162,7 +162,7 @@ void button_init(button_t *b, uint32_t now, bool pressed) {
     b->raw = b->down = b->long_sent = pressed;
 }
 
-int note_taps(taps_t *t, const button_t *button, int edge, uint32_t now,
+int button_taps(taps_t *t, const button_t *button, int edge, uint32_t now,
               bool enabled, uint32_t generation, uint32_t issued_at) {
     enum { MAX_PRESS = 350 };
     if (!enabled || t->generation != generation || t->issued_at != issued_at) {
@@ -170,10 +170,10 @@ int note_taps(taps_t *t, const button_t *button, int edge, uint32_t now,
         if (!enabled) return TAP_NONE;
     }
     if (edge == BUTTON_PRESS) {
-        bool twice = t->released && button->changed - t->released_at <= NOTE_SECOND_TAP_MS;
+        bool twice = t->released && button->changed - t->released_at <= SECOND_TAP_MS;
         t->first_down = !twice;
         t->released = false;
-        return twice ? TAP_DOUBLE : TAP_NONE;
+        return TAP_NONE; // Consume both presses of the retired double-tap shortcut.
     }
     if (t->first_down && now - button->down_at > MAX_PRESS) t->first_down = false;
     if (t->first_down && !button->down) {
@@ -181,7 +181,7 @@ int note_taps(taps_t *t, const button_t *button, int edge, uint32_t now,
         t->first_down = false;
         t->released_at = now;
     }
-    if (t->released && !button->raw && now - t->released_at > NOTE_SECOND_TAP_MS) {
+    if (t->released && !button->raw && now - t->released_at > SECOND_TAP_MS) {
         t->released = false;
         return TAP_SINGLE;
     }

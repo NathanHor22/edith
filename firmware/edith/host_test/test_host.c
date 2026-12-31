@@ -370,14 +370,14 @@ static void test_wearer_flip(void) {
     CHECK(r.angle == TURN_90 && !s.w.on && lifts(&s) == 1);
 }
 
-static void test_note_shortcut(void) {
+static void test_isolated_tap(void) {
     enum { SINGLE, DOUBLE, BOUNCE, LONG, BLOCKED, NEW_PROMPT, REISSUED, WRAP, AT_LIMIT };
     for (int mode = SINGLE; mode <= AT_LIMIT; ++mode) {
         button_t key;
         taps_t taps = {0};
         uint32_t base = mode == WRAP ? UINT32_MAX - 180 : 100;
         button_init(&key, base, false);
-        int singles = 0, doubles = 0, holds = 0;
+        int singles = 0, holds = 0;
         unsigned second = mode == AT_LIMIT ? 520 : 240;
         for (unsigned ms = 0; ms <= 2400; ms += 10) {
             bool pressed = ms >= 50 && ms < 130;
@@ -386,19 +386,14 @@ static void test_note_shortcut(void) {
             else if (mode != SINGLE) pressed |= ms >= second && ms < second + 80;
             int edge = button_feed(&key, base + ms, pressed);
             holds += edge == BUTTON_LONG;
-            int tap = note_taps(&taps, &key, edge, base + ms, !(mode == BLOCKED && ms == 200),
+            int tap = button_taps(&taps, &key, edge, base + ms, !(mode == BLOCKED && ms == 200),
                                 mode == NEW_PROMPT && ms >= 200, mode == REISSUED && ms >= 200);
-            if (tap == TAP_DOUBLE) {
-                CHECK(ms == second + BUTTON_DEBOUNCE_MS);
-                ++doubles;
-            }
             if (tap == TAP_SINGLE) {
                 CHECK(ms > 520);
                 ++singles;
             }
         }
         CHECK(holds == (mode == LONG));
-        CHECK(doubles == (mode == DOUBLE || mode == WRAP || mode == AT_LIMIT));
         CHECK(singles == (mode == SINGLE || mode == BLOCKED || mode == NEW_PROMPT || mode == REISSUED));
     }
 }
@@ -548,16 +543,13 @@ static void test_card(void) {
 
     for (int state = EDITH_QUESTION_IDLE; state <= EDITH_QUESTION_EXPIRED; ++state) {
         edith_question_view_t v = {(edith_question_state_t)state, 0, 20, false, false, false};
-        for (int mode = 0; mode <= 15; ++mode) {
+        for (int mode = 0; mode <= 11; ++mode) {
             int discovery = mode % 2;
             v.live = mode >= 2;
             v.wireless = mode >= 4;
             v.backed = mode == 6 || mode == 7;
-            v.note = mode >= 8 && state != EDITH_QUESTION_IDLE;
-            v.local = mode >= 10 && v.note;
-            v.shortcuts = mode >= 10;
-            v.agenda = mode >= 12;
-            v.full = mode >= 14;
+            v.ready = mode >= 8;
+            v.agenda = mode >= 10;
             card_compact(full, 0, CARD_H, v, discovery != 0, NULL);
             CHECK(full[0] == paper && full[CARD_W * CARD_H - 1] == ink);
             CHECK(count(30, 40, 180, 28, ink) > 25);
@@ -963,11 +955,8 @@ static void test_cues(void) {
     after.state = EDITH_QUESTION_WAITING;
     before.state = EDITH_QUESTION_PREPARING;
     CHECK(cue_transition(before, after, MEET_IDLE, MEET_IDLE) == CUE_QUESTION);
-    before.note = true;
-    CHECK(cue_transition(before, after, MEET_IDLE, MEET_IDLE) == CUE_NONE);
     after.state = EDITH_QUESTION_SAVED;
     before.state = EDITH_QUESTION_SENDING;
-    before.note = false;
     CHECK(cue_transition(before, after, MEET_IDLE, MEET_IDLE) == CUE_NONE);
     CHECK(cue_frames(CUE_NONE) == 0);
     const unsigned tone[] = {0, 28, 22, 16, 400};
@@ -1013,7 +1002,7 @@ int main(void) {
     test_wearer_flip();
     test_panel_strips();
     test_button();
-    test_note_shortcut();
+    test_isolated_tap();
     test_card();
     test_agenda();
     test_name();

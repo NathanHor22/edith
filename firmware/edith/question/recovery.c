@@ -157,6 +157,8 @@ const recovery_t *notes_first(void) {
     return first ? &first->clip : NULL;
 }
 
+#ifndef ESP_PLATFORM
+// Host tests create pre-upgrade receipts to exercise the recovery path.
 bool notes_commit(const recovery_t *r) {
     if (!healthy || !valid(r) || count >= NOTE_CAPACITY ||
         (current.question.bytes && strcmp(current.question.owner, r->owner))) return false;
@@ -189,6 +191,7 @@ bool notes_commit(const recovery_t *r) {
     mbedtls_platform_zeroize(&next, sizeof next);
     return ok;
 }
+#endif
 
 bool notes_ack(const char *owner, const char *id, const char *hash) {
     note_t *first = oldest();

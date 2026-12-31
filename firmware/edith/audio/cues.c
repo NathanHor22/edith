@@ -10,7 +10,7 @@ cue_t cue_transition(edith_question_view_t before, edith_question_view_t after,
                      before.state == EDITH_QUESTION_PREPARING;
     bool accepted = after.state == EDITH_QUESTION_WAITING ||
                     after.state == EDITH_QUESTION_SENDING || after.state == EDITH_QUESTION_SAVED;
-    if (finishing && accepted && !before.note && !after.note) return CUE_QUESTION;
+    if (finishing && accepted) return CUE_QUESTION;
     if (after.state == EDITH_QUESTION_IDLE && current != last &&
         (current == MEET_SAVED || current == MEET_FINISHED)) return CUE_EXCHANGE;
     return CUE_NONE;

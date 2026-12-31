@@ -7,7 +7,7 @@ recommendation. They should leave with a private email containing only the conta
 each person agreed to share. A separate, deliberate action lets them ask the speaker a
 question. Networking never records a conversation.
 
-**Current stage — compact firmware 0.52.0 and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.55.1 source and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 supports [verified check-in and return](pilot/README.md#enrolled-badges), lift and button wake,
 six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. Two physical badges authenticated in both directions.
@@ -35,23 +35,15 @@ compresses audio on the badge while the wearer speaks. Only a completed
 question can be saved or uploaded. A 20-second test clip takes 51,714 bytes
 in Opus. Speech quality and latency in a crowded room still need measurement.
 
-**Private notes.** On the assigned compact badge, double-tap **+**, speak
-your own reminder and tap **+** once to finish. **−** discards it. Check
-for **Saved / On badge**. A single **+** opens the [agenda](pilot/README.md#personal-agenda)
-when loaded or starts a question at the visible wireless Q&A prompt.
+**Next up — [live Q&A and conversation memory](docs/LIVE-QA.md).** The
+first valid request will open one live microphone through the venue PC.
+Only an anonymous text question will use a temporary recording. The current
+pilot above still uploads completed questions and can identify the wearer.
+Hands-free follow-ups will require mutual opt-in during networking.
 
-![Firmware preview with a synthetic guest, recording and saved confirmation](docs/edith-077.png)
-
-The [one-badge trial](pilot/README.md#private-notes) queues up to eight
-encrypted notes on microSD. After sync, local Whisper and the event directory
-can associate the words with one guest. Ambiguous notes stay unlinked, with
-no confirmation prompt. Notes stay outside Q&A, meeting receipts and contact
-emails. These controls still need a physical trial.
-
-The [daily handbook](pilot/README.md#daily-handbook-in-a-private-test-inbox)
-groups private next steps separately from consented contacts. It goes to
-an encrypted local test inbox before badge return. The [recovery drill](integration/RECOVERY.md)
-covers the pilot databases and interrupted transfers.
+Manual voice notes have been retired. Tap **+** for the
+[agenda](pilot/README.md#personal-agenda) when loaded. Existing encrypted
+items can still be [recovered](pilot/README.md#offline-note-queue).
 
 **One badge first.** Run the [USB check and local voice trial](firmware/edith/question/README.md#one-badge-voice-check).
 The [HTTPS rehearsal](pilot/README.md#one-badge-https-rehearsal) runs the compiled
