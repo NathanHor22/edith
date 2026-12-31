@@ -5,6 +5,11 @@ request upload permits together**. It ends when the private speaker browser
 has 500 completed drafts. A receipt, preview, first draft, percentile or
 grouped topic count cannot stand in for the last draft.
 
+**Phase 12.** [Batch scheduling, GPU handoff and thermal pacing](PHASE12.md)
+preserved all normalized drafts in the 500-question test. The direct GPU
+handoff took 78.052 seconds, compared with 78.368 for the fresh Stable
+control. The combined trial took 88.975 seconds. No rollout is recommended.
+
 **Phase 10.** [Fused encoding and fixed-size rechecks](PHASE10.md)
 finished 500 short drafts in 85.445 seconds with the Phase 9 wording
 score. An earlier 74.470-second variant lost a time on a separate

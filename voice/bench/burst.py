@@ -265,6 +265,10 @@ def drain(store, model, count, workers, cancel=None, cooling=None):
     assert len(done) == count
     if cooling is not None:
         print(f"Cooling pauses {cooling.pauses}, waited {cooling.wait_seconds:.2f}s", flush=True)
+        from pacing import PacedCooling
+
+        if isinstance(cooling, PacedCooling):
+            print(f"Admission pacing {cooling.delays} waits, {cooling.delayed_seconds:.2f}s", flush=True)
     latencies = sorted(done.values())
     print(f"Recognition {count} in {now-started:.2f}s. Receipt to review "
           f"p50 {latencies[math.ceil(count*.50)-1]:.2f}s, p95 {latencies[math.ceil(count*.95)-1]:.2f}s, "
@@ -361,6 +365,8 @@ def main():
     model_arguments(parser)
     trial_arguments(parser)
     add_cooling_argument(parser)
+    parser.add_argument("--trial-thermal-pacing", action="store_true",
+                        help="forecast temperature and pace new claims before the normal GPU cooling limit")
     parser.add_argument("--count", type=int, default=500)
     parser.add_argument("--score-references", type=Path,
                         help="after a private burst, score the completed drafts against ordered references")
@@ -386,6 +392,10 @@ def main():
     timing.add_argument("--last-second", action="store_true", help="start 20s clips 0.1s before close, 45s grace")
     args = parser.parse_args()
     cooling = cooling_from_args(parser, args)
+    if args.trial_thermal_pacing:
+        from pacing import paced_guard
+
+        cooling = paced_guard(parser, args, cooling)
     if cooling is not None and args.measure_gpu is not None and args.measure_gpu != cooling.index:
         parser.error("measure and cool the same physical GPU")
     if args.measure_gpu is not None and (not args.simultaneous or args.measure_gpu < 0):
