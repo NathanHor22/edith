@@ -13,6 +13,10 @@ typedef enum {
 // the burst of pre-roll frames published once the channel has been chosen.
 typedef edith_audio_action_t (*edith_audio_control_fn)(void *context, size_t pcm_bytes);
 
+// Live PCM frames use the codec directly. End the stream by returning false.
+typedef bool (*edith_pcm_sink)(void *context, const int16_t *samples);
+esp_err_t edith_audio_stream(i2c_master_bus_handle_t bus, edith_pcm_sink sink, void *context);
+
 /* Call at boot to hold GPIO7 low. Does not configure the codec or I2S. */
 esp_err_t edith_audio_hold_amplifier_off(void);
 

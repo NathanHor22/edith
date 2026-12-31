@@ -2,6 +2,8 @@
 #include <stdint.h>
 #include "name_card.h"
 #include "agenda.h"
+#include "stage_policy.h"
+void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value);
 #include "shortlist.h"
 #include "../radio/meet_flow.h"
 #include "../question/question_policy.h"

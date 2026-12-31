@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS main.c wake.c rotation.c agenda.c card.c name_card.c assignment.c shortlist.c outbox.c journal.c store.c power.c fleet_wifi.c update.c qa_link.c
+    SRCS main.c stage.c stage_policy.c wake.c rotation.c agenda.c card.c name_card.c assignment.c shortlist.c outbox.c journal.c store.c power.c fleet_wifi.c update.c qa_link.c
          ../radio/radio.c ../radio/peer_link.c ../radio/meet_flow.c ../pair/edith_pair.c
          ../audio/edith_audio.c ../audio/audio_policy.c ../audio/voice_opus.c ../audio/cues.c
          ../question/edith_question.c ../question/question_policy.c ../question/recovery.c

@@ -2,6 +2,7 @@
 
 #ifdef EDITH_ENROLLED
 #include "agenda.h"
+#include "stage.h"
 #include "edith_question.h"
 #include "venue_protocol.h"
 #include "esp_heap_caps.h"
@@ -19,12 +20,14 @@ static int listener = -1, peer = -1;
 static uint64_t next_accept;
 static struct {
     uint8_t challenge[16], request[IV + FRAME + TAG];
+    bool upgrade, streaming;
     uint64_t opened, until;
     uint8_t *sealed;
     size_t sent, received, size;
 } link_state;
 
 static void finish(void) {
+    if (link_state.upgrade || link_state.streaming) stage_close();
     if (peer >= 0) close(peer);
     peer = -1;
     free(link_state.sealed);
@@ -68,7 +71,15 @@ static bool prepare(const char *owner, uint64_t expires, const uint8_t request_k
     link_state.sealed = heap_caps_malloc(4 + capacity + TAG, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     size_t n = 0;
     if (plain && link_state.sealed) {
-        if (!recovering && !strncmp(operation, "PLAN ", 5)) {
+        if (!recovering && !strncmp(operation, "STAGE ", 6)) {
+            edith_question_view_t view = edith_question_view();
+            if (!view.backed && view.state == EDITH_QUESTION_IDLE && !edith_question_checking() &&
+                stage_prepare(operation)) {
+                link_state.upgrade = true;
+                memcpy(plain, "READY", 5);
+                n = 5;
+            }
+        } else if (!recovering && !strncmp(operation, "PLAN ", 5)) {
             if (agenda_receive(operation + 5, (uint32_t)link_state.opened)) {
                 memcpy(plain, "OK", 2);
                 n = 2;
@@ -105,6 +116,10 @@ bool qa_tick(const char *address, const char *owner, uint64_t expires_ms,
     if (!owner || now >= expires_ms) {
         if (listener >= 0) qa_close();
         return false;
+    }
+    if (link_state.streaming) {
+        if (recovering || !stage_io(peer, now)) { finish(); return false; }
+        return true;
     }
     if (peer < 0) {
         if (now < next_accept) return false;
@@ -150,6 +165,14 @@ bool qa_tick(const char *address, const char *owner, uint64_t expires_ms,
     }
     link_state.sent += n;
     if (link_state.sent != link_state.size) return false;
+    if (link_state.upgrade) {
+        free(link_state.sealed);
+        link_state.sealed = NULL;
+        link_state.streaming = true;
+        int on = 1;
+        setsockopt(peer, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+        return true;
+    }
     finish();
     return true;
 }

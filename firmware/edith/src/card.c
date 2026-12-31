@@ -1,5 +1,6 @@
 #include "card.h"
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 #define RGB(r,g,b) (((r) >> 3) << 11 | ((g) >> 2) << 5 | ((b) >> 3))
@@ -236,6 +237,28 @@ static void message(strip_t s, const char *section, message_t m) {
     label(s, title, m.heading, 120, 116, -1, INK);
     label(s, body, m.detail, 120, 153, 0, MUTED);
     action(s, 120, m.button, m.hint);
+}
+
+void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value) {
+    strip_t s = {buf, y0, y0 + rows};
+    rect(s, 0, y0, CARD_W, rows, PAPER);
+    rect(s, 0, 194, CARD_W, 46, INK);
+    char detail[24] = {0};
+    static const char *const names[] = {"", "Questions", "Joining", "In line", "Your turn",
+        "LIVE", "Text only", "Recording", "Sending", "On board", "Try again"};
+    static const char *const tips[] = {"", "Choose how to ask", "Mic off", "", "Mic off",
+        "", "No PA playback", "", "Mic off", "Anonymous", "Mic off"};
+    static const char *const plus[] = {"", "Live", "Cancel", "Leave", "Talk", "Done",
+        "Record", "Send", "", "", ""};
+    static const char *const minus[] = {"", "Anon", "Anon", "Anon", "Skip", "Stop",
+        "Back", "Discard", "", "", ""};
+    if (mode == ST_WAIT) snprintf(detail, sizeof detail, "Position %u", value);
+    if (mode == ST_LIVE || mode == ST_ANON) snprintf(detail, sizeof detail, "%u sec left", value);
+    label(s, mark, mode >= ST_CHOICE && mode <= ST_OK ? "ANONYMOUS" : "Q&A", 120, 60, 2, INK);
+    label(s, title, names[mode], 120, 115, -1, mode == ST_LIVE ? RGB(180, 28, 22) : INK);
+    label(s, body, detail[0] ? detail : tips[mode], 120, 155, 0, MUTED);
+    if (*plus[mode]) action(s, 58, '+', plus[mode]);
+    if (*minus[mode]) action(s, 179, '-', minus[mode]);
 }
 
 void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, card_discovery_t discovery,

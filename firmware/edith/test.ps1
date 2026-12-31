@@ -9,6 +9,11 @@ if (-not (Get-Command cl -ErrorAction SilentlyContinue)) {
         if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($matches[1])" $matches[2] }
     }
 }
+cl /nologo /std:c11 /W4 /WX /D_CRT_SECURE_NO_WARNINGS /Isrc /Fohost_test\build\ /Fe:host_test\build\test_stage.exe host_test\test_stage.c src\stage_policy.c
+if ($LASTEXITCODE) { throw 'stage compile failed' }
+.\host_test\build\test_stage.exe
+if ($LASTEXITCODE) { throw 'stage tests failed' }
+
 cl /nologo /W4 /WX /Isrc /Iradio /Iaudio /Fohost_test\build\ /Fe:host_test\build\test_host.exe host_test\test_host.c src\wake.c src\rotation.c src\agenda.c src\card.c src\name_card.c src\shortlist.c radio\peer_link.c radio\meet_flow.c audio\cues.c
 if ($LASTEXITCODE) { throw 'host compile failed' }
 .\host_test\build\test_host.exe

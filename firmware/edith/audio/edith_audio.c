@@ -253,15 +253,34 @@ static esp_err_t read_clip(i2s_chan_handle_t rx, edith_audio_policy_t *policy,
     return status;
 }
 
-esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t capacity,
+static esp_err_t read_stream(i2s_chan_handle_t rx, edith_pcm_sink sink, void *context)
+{
+    int16_t stereo[EDITH_AUDIO_FRAME * 2], mono[EDITH_AUDIO_FRAME];
+    esp_err_t err;
+    unsigned settling = EDITH_AUDIO_SETTLE_FRAMES;
+    do {
+        size_t n = 0;
+        err = i2s_channel_read(rx, stereo, sizeof stereo, &n, READ_TIMEOUT_MS);
+        if (err != ESP_OK) break;
+        if (n != sizeof stereo) { err = ESP_ERR_INVALID_SIZE; break; }
+        if (settling) { --settling; continue; }
+        for (unsigned i = 0; i < EDITH_AUDIO_FRAME; ++i) mono[i] = stereo[i * 2];
+        if (!sink(context, mono)) break;
+    } while (true);
+    erase_buffer(stereo, sizeof stereo);
+    erase_buffer(mono, sizeof mono);
+    return err;
+}
+
+static esp_err_t use_microphone(i2c_master_bus_handle_t bus, uint8_t *wav, size_t capacity,
                               edith_audio_control_fn control, void *context,
-                              edith_audio_result_t *result)
+                              edith_audio_result_t *result, edith_pcm_sink sink)
 {
     if (!result) {
         return ESP_ERR_INVALID_ARG;
     }
     *result = (edith_audio_result_t){0};
-    if (!bus || !wav || capacity < EDITH_AUDIO_WAV_CAPACITY) {
+    if (!bus || (!sink && (!wav || capacity < EDITH_AUDIO_WAV_CAPACITY))) {
         return ESP_ERR_INVALID_ARG;
     }
     if (atomic_exchange(&capture_busy, true)) {
@@ -292,12 +311,12 @@ esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t 
     if (err != ESP_OK) {
         goto cleanup;
     }
-    policy = heap_caps_malloc(sizeof(*policy), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!policy) {
+    if (!sink) policy = heap_caps_malloc(sizeof(*policy), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!sink && !policy) {
         err = ESP_ERR_NO_MEM;
         goto cleanup;
     }
-    edith_audio_policy_init(policy, wav);
+    if (!sink) edith_audio_policy_init(policy, wav);
     err = init_rx(&rx);
     if (err != ESP_OK) {
         goto cleanup;
@@ -315,7 +334,7 @@ esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t 
         goto cleanup;
     }
     running = true;
-    err = read_clip(rx, policy, control, context, &deadline_hit, &first_frame_ms);
+    err = sink ? read_stream(rx, sink, context) : read_clip(rx, policy, control, context, &deadline_hit, &first_frame_ms);
 
 cleanup:
     if (adc) {
@@ -347,7 +366,7 @@ cleanup:
         control(context, policy->written * EDITH_AUDIO_FRAME * 2) == EDITH_AUDIO_CANCEL) {
         err = ESP_ERR_NOT_FINISHED;
     }
-    if (err == ESP_OK) {
+    if (err == ESP_OK && !sink) {
         *result = edith_audio_policy_finish(policy);
         result->first_frame_ms = first_frame_ms;
         result->time_limit |= deadline_hit;
@@ -360,4 +379,18 @@ cleanup:
     free(policy);
     atomic_store(&capture_busy, false);
     return err;
+}
+
+esp_err_t edith_audio_stream(i2c_master_bus_handle_t bus, edith_pcm_sink sink, void *context)
+{
+    edith_audio_result_t unused;
+    if (!sink) return ESP_ERR_INVALID_ARG;
+    return use_microphone(bus, NULL, 0, NULL, context, &unused, sink);
+}
+
+esp_err_t edith_audio_capture(i2c_master_bus_handle_t bus, uint8_t *wav, size_t capacity,
+                              edith_audio_control_fn control, void *context,
+                              edith_audio_result_t *result)
+{
+    return use_microphone(bus, wav, capacity, control, context, result, NULL);
 }

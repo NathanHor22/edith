@@ -1,0 +1,346 @@
+"""One local Q&A room. All mutations run on one asyncio loop. No audio journal."""
+import asyncio
+from collections import OrderedDict, deque
+from io import BytesIO
+import re
+import secrets
+import time
+import unicodedata
+import wave
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from pilot import questions, wireless
+
+FRAME = 640  # 320 signed samples at 16 kHz
+
+
+class Playback:
+    """PortAudio runs independently of the desktop and transcription worker."""
+    def __init__(self, device=None):
+        self.device = device
+        self.stream = None
+        self.frames = deque(maxlen=3)
+
+    def start(self):
+        import sounddevice as sd
+        self.stream = sd.RawOutputStream(
+            samplerate=16000, channels=1, dtype="int16", blocksize=320, latency="low",
+            device=self.device, callback=self._play)
+        self.stream.start()
+
+    def _play(self, out, count, timing, flags):
+        try:
+            ts, frame = self.frames.popleft()
+        except IndexError:
+            frame = b""
+        if frame and time.monotonic() - ts <= .09 and len(out) == FRAME:
+            out[:] = frame
+        else:
+            out[:] = bytes(len(out))
+
+    def play(self, frame):
+        self.frames.append((time.monotonic(), frame))
+
+    def flush(self):
+        self.frames.clear()
+
+    def close(self):
+        self.flush()
+        if self.stream is not None:
+            self.stream.abort()
+            self.stream.close()
+            self.stream = None
+
+
+class StageLink:
+    """Upgrade the enrolled radio exchange to an ordered, duplex stream."""
+    def __init__(self, radio):
+        self.radio = radio
+        self.writer = None
+        self.sent = self.received = 0
+
+    async def connect(self):
+        self.radio.check_time()
+        self.reader, self.writer = await asyncio.open_connection(self.radio.link.address, questions.PORT)
+        challenge = await self.reader.readexactly(16)
+        # Fresh independent traffic keys on every physical connection.
+        up, down = secrets.token_bytes(32), secrets.token_bytes(32)
+        op = f"{self.radio.assignment} STAGE {up.hex()} {down.hex()}".encode()
+        def key(label):
+            return AESGCM(wireless.derived(self.radio.key, label, self.radio.link.seed))
+        nonce = secrets.token_bytes(12)
+        packet = nonce + key("voice-in").encrypt(nonce, op.ljust(questions.FRAME, b"\0"), challenge)
+        self.writer.write(packet)
+        await self.writer.drain()
+        if int.from_bytes(await self.reader.readexactly(4), "big") != 21:
+            raise ValueError("No stage handshake")
+        reply = key("voice-out").decrypt(challenge[:12], await self.reader.readexactly(21), packet)
+        if reply != b"READY":
+            raise ValueError("Badge not ready")
+        self.up, self.down = AESGCM(up), AESGCM(down)
+        self.received = self.sent = 0
+
+    def send(self, command):
+        body = command.encode("ascii")
+        if not 1 <= len(body) <= 192 or self.sent >= 2**32:
+            raise ValueError("Invalid command")
+        if self.writer.transport.get_write_buffer_size() > 8192:
+            self.writer.close()
+            return
+        head = len(body).to_bytes(2, "big")
+        self.writer.write(head + self.down.encrypt(self.sent.to_bytes(12, "big"), body, head))
+        self.sent += 1
+
+    async def read(self):
+        head = await self.reader.readexactly(2)
+        n = int.from_bytes(head, "big")
+        if not 0 < n <= FRAME + 5 or self.received >= 2**32:
+            raise ValueError("Invalid packet")
+        enc = await self.reader.readexactly(n + 16)
+        self.radio.check_time()
+        msg = self.up.decrypt(self.received.to_bytes(12, "big"), enc, head)
+        self.received += 1
+        return msg
+
+    def close(self):
+        if self.writer:
+            self.writer.close()
+
+
+def transcribe(reader, pcm):
+    """No temporary audio files. Reader must be the local model."""
+    with BytesIO() as data:
+        with wave.open(data, "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", ""))
+            w.writeframes(pcm)
+        return reader(data.getvalue())
+
+
+class Room:
+    def __init__(self, output, reader=None, clock=time.monotonic):
+        self.output, self.reader, self.clock = output, reader, clock
+        self.peers = {}
+        self.waiting = OrderedDict()
+        self.live = self.called = None
+        self.open = self.answering = False
+        self.deadline = self.watchdog = 0
+        self.revision = 0
+        self.clips, self.jobs, self.cards = {}, {}, {}
+        self.worker = asyncio.Lock()
+        self.positions_dirty = False
+
+    def attach(self, user, send):
+        if user in self.peers:
+            raise ValueError("Already connected")
+        self.peers[user] = send
+        if self.open:
+            send("OPEN")
+
+    def detach(self, user):
+        self.peers.pop(user, None)
+        self.leave(user)
+        self.discard(user)
+
+    def tell(self, user, message):
+        if user in self.peers:
+            self.peers[user](message)
+
+    def control(self, action, revision):
+        # Always accept an emergency stop. Never replay an old Next or Open.
+        if action not in ("mute", "close") and self.revision != revision:
+            return False
+        if action == "open" and not self.open:
+            self.output.start()
+            self.open = True
+            for send in self.peers.values():
+                send("OPEN")
+        elif action == "close":
+            self.open = self.answering = False
+            self.live = self.called = None
+            self.waiting.clear()
+            self.output.close()
+            for user in list(self.peers):
+                self.discard(user)
+                self.tell(user, "CLOSE")
+            self.cards.clear()
+        elif action == "mute" and self.open:
+            self.stop()
+            self.answering = True
+        elif action == "next" and self.open and self.answering:
+            self.answering = False
+            self.advance()
+        else:
+            return False
+        self.revision += 1
+        return True
+
+    def stop(self):
+        self.output.flush()
+        target = self.live or self.called
+        if target:
+            self.tell(target[0], "STOP")
+        self.live = self.called = None
+        self.revision += 1
+
+    def grant(self, user, seq):
+        self.called = None
+        self.live = (user, seq)
+        now = self.clock()
+        self.deadline, self.watchdog = now + 20, now + 1.2
+        self.tell(user, f"GRANT {seq}")
+        self.revision += 1
+
+    def advance(self):
+        if self.open and self.waiting and not (self.live or self.called or self.answering):
+            self.called = self.waiting.popitem(last=False)
+            self.deadline = self.clock() + 10
+            self.tell(self.called[0], f"CALL {self.called[1]}")
+            self.positions_dirty = True
+            self.revision += 1
+
+    def leave(self, user):
+        if user in self.waiting:
+            del self.waiting[user]
+            self.positions_dirty = True
+        if self.live and user == self.live[0]:
+            self.output.flush()
+            self.live = None
+            self.answering = True
+            self.revision += 1
+        if self.called and user == self.called[0]:
+            self.called = None
+            self.advance()
+
+    def tick(self):
+        now = self.clock()
+        if self.live and now >= min(self.deadline, self.watchdog):
+            self.stop()
+            self.answering = True
+        if self.called and now >= self.deadline:
+            self.stop()
+            self.advance()
+        if self.positions_dirty:
+            for i, (user, seq) in enumerate(self.waiting.items(), 1):
+                self.tell(user, f"WAIT {seq} {i}")
+            self.positions_dirty = False
+        for user, (_, started, _) in list(self.clips.items()):
+            if now - started > 22:
+                self.discard(user)
+                self.tell(user, "STOP")
+        for user, (task, limit) in list(self.jobs.items()):
+            if now >= limit:
+                self.discard(user)
+                self.tell(user, "FAILED")
+
+    def discard(self, user):
+        self.clips.pop(user, None)
+        self.jobs.pop(user, None)  # Late model results cannot publish.
+
+    async def publish(self, user, samples):
+        task = asyncio.current_task()
+        def active():
+            job = self.jobs.get(user)
+            return self.open and job and job[0] is task and self.clock() < job[1]
+        async with self.worker:
+            if not active():
+                return
+            try:
+                text = await asyncio.to_thread(transcribe, self.reader, samples)
+                text = " ".join(text.split()).strip()
+            except Exception:
+                text = ""
+            if not active():
+                return
+            self.jobs.pop(user)
+            if not text:
+                self.tell(user, "FAILED")
+                return
+            # Deliberately conservative: do not merge different amounts or negatives.
+            key = unicodedata.normalize("NFC", text).casefold().rstrip("?! .")
+            if not key:
+                self.tell(user, "FAILED")
+                return
+            card = self.cards.setdefault(key, {"text": text, "count": 0})
+            card["count"] += 1
+            self.tell(user, "POSTED")
+
+    def receive(self, user, msg):
+        if not self.open or user not in self.peers or msg == b"PING":
+            return
+        now = self.clock()
+        if len(msg) == FRAME + 5:
+            seq = int.from_bytes(msg[1:5], "big")
+            if msg[:1] == b"L" and self.live == (user, seq) and now < min(self.deadline, self.watchdog):
+                self.output.play(msg[5:])
+                self.watchdog = now + .35
+            elif msg[:1] == b"A" and user in self.clips:
+                expected, started, buf = self.clips[user]
+                if seq == expected and now - started <= 22 and len(buf) < 1000 * FRAME:
+                    buf.extend(msg[5:])
+            return
+        match = re.fullmatch(rb"(JOIN|TALK|LEAVE|ANON|POST|CANCEL) ([0-9]{1,10})", msg)
+        if not match:
+            raise ValueError("Invalid stage event")
+        kind, seq = match[1], int(match[2])
+        pair = user, seq
+        busy = user in self.waiting or any(p and p[0] == user for p in (self.live, self.called))
+        if kind == b"JOIN" and not busy and user not in self.clips and user not in self.jobs:
+            if not (self.live or self.called or self.answering or self.waiting):
+                self.grant(user, seq)
+            else:
+                self.waiting[user] = seq
+                self.tell(user, f"WAIT {seq} {len(self.waiting)}")
+        elif kind == b"TALK" and self.called == pair and now < self.deadline:
+            self.grant(user, seq)
+        elif kind == b"LEAVE" and (pair in (self.live, self.called) or self.waiting.get(user) == seq):
+            self.leave(user)
+        elif kind == b"ANON" and not busy and user not in self.jobs and user not in self.clips:
+            if self.reader and len(self.clips) + len(self.jobs) < 500:
+                self.clips[user] = (seq, now, bytearray())
+            else:
+                self.tell(user, "STOP")
+        elif kind == b"CANCEL":
+            self.discard(user)
+        elif kind == b"POST" and user in self.clips and self.clips[user][0] == seq:
+            buf = self.clips.pop(user)[2]
+            if len(buf) < 10 * FRAME:
+                self.tell(user, "FAILED")
+            else:
+                self.jobs[user] = (asyncio.create_task(self.publish(user, buf)), now + 58)
+
+    def snapshot(self):
+        return dict(open=self.open, connected=len(self.peers), waiting=len(self.waiting),
+                    state="Live" if self.live else "Your turn" if self.called else
+                    "Answering" if self.answering else "Ready" if self.open else "Closed",
+                    revision=self.revision, cards=list(self.cards.values()), anonymous=bool(self.reader))
+
+
+async def serve_badge(room, radio):
+    """No reconnect can inherit a place, grant or in-flight anonymous clip."""
+    link = StageLink(radio)
+    user = radio.assignment
+    attached = False
+    try:
+        async with asyncio.timeout(3):
+            await link.connect()
+        room.attach(user, link.send)
+        attached = True
+
+        async def pulse():
+            while True:
+                link.send("PING")
+                await asyncio.sleep(.5)
+
+        beat = asyncio.create_task(pulse())
+        try:
+            while True:
+                async with asyncio.timeout(2.5):
+                    room.receive(user, await link.read())
+        finally:
+            beat.cancel()
+            await asyncio.gather(beat, return_exceptions=True)
+    finally:
+        if attached:
+            room.detach(user)
+        link.close()
