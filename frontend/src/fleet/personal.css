@@ -1,0 +1,14 @@
+
+.personal {width:min(100%,48rem);margin:auto;padding:0 0 3rem;color:var(--ink);font-size:1.04rem}
+.personal header button {margin-left:auto}
+.personal h1,.personal h2 {letter-spacing:-.04em;margin:.2em 0;font-weight:620}
+.personal h1 {font-size:clamp(1.6rem,4vw,2.6rem)}
+.personal p {max-width:68ch;line-height:1.55;color:var(--muted);overflow-wrap:anywhere}
+.personal section {padding:1.8rem 0;border-bottom:1px solid var(--line)}
+.personal article {padding:1.4rem;border-radius:1rem;background:white;margin:1rem 0}
+.personal-line {display:flex;gap:1rem;align-items:center;justify-content:space-between}
+.personal button {border:1px solid var(--line);padding:.66rem .92rem;border-radius:2rem;margin:.24rem .4rem .24rem 0;
+  color:inherit;white-space:nowrap;font-size:.93rem;font-weight:600}
+.personal button.primary {color:white;background:var(--green);border-color:var(--green)}
+.personal button:enabled:hover {background:var(--ink);color:white}
+.personal [role=status]:not(:empty) {margin:1rem 0;padding:.8rem;border-left:4px solid var(--blue);background:white}

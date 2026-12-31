@@ -48,6 +48,7 @@ impl Connection {
 struct Desk {
     client: Client,
     venue: bool,
+    personal: bool,
     connection: OnceCell<Result<Connection>>,
     helper: Mutex<Option<helper::Helper>>,
     stream: Mutex<Option<(String, oneshot::Sender<()>)>>,
@@ -77,7 +78,7 @@ impl Desk {
 }
 
 #[tauri::command]
-async fn connect(desk: State<'_, Desk>) -> Result<()> {
+async fn connect(desk: State<'_, Desk>) -> Result<bool> {
     let ready = desk
         .connection
         .get_or_init(|| async {
@@ -105,7 +106,7 @@ async fn connect(desk: State<'_, Desk>) -> Result<()> {
             Ok(connection)
         })
         .await;
-    ready.as_ref().map(|_| ()).map_err(|e| *e)
+    ready.as_ref().map(|_| desk.personal).map_err(|e| *e)
 }
 
 #[derive(Serialize)]
@@ -152,6 +153,53 @@ struct Edit {
     control: String,
     included: bool,
     name: Option<String>,
+}
+
+#[tauri::command]
+async fn finish_private(app: tauri::AppHandle, desk: State<'_, Desk>) -> Result<()> {
+    if !desk.personal {
+        return Err("Private window required");
+    }
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+async fn memory(
+    app: tauri::AppHandle,
+    desk: State<'_, Desk>,
+    body: serde_json::Value,
+) -> Result<Reply> {
+    if !desk.personal {
+        return Err("Private window required");
+    }
+    let c = desk.connection()?;
+    let mut reply = send(
+        desk.client
+            .post(format!("{}/venue/v1/events/{}/memory", c.url, c.event))
+            .json(&body),
+        c,
+    )
+    .await?;
+    if reply.status == 200 && body["action"] == "export" {
+        let error = "Couldn't save the files. Check your Downloads folder.";
+        let output: serde_json::Value = serde_json::from_str(&reply.body).map_err(|_| error)?;
+        let folder = app.path().download_dir().map_err(|_| error)?;
+        let id = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| error)?
+            .as_millis();
+        let name = format!("EDITH-{id}");
+        let target = folder.join(&name);
+        std::fs::create_dir(&target).map_err(|_| error)?;
+        let csv = output["csv"].as_str().ok_or(error)?;
+        std::fs::write(target.join("follow-ups.csv"), format!("\u{feff}{csv}"))
+            .map_err(|_| error)?;
+        std::fs::write(target.join("handbook.json"), output["handbook"].to_string())
+            .map_err(|_| error)?;
+        reply.body = json!({"folder": name}).to_string();
+    }
+    Ok(reply)
 }
 
 #[tauri::command]
@@ -287,9 +335,11 @@ fn benchmark(app: tauri::AppHandle, report: serde_json::Value) {
 }
 
 fn main() {
-    let venue = std::env::args_os().nth(1).is_some_and(|s| s == "--venue");
+    let mode = std::env::args_os().nth(1);
+    let personal = mode.as_ref().is_some_and(|s| s == "--personal");
+    let venue = personal || mode.is_some_and(|s| s == "--venue");
     #[cfg(not(feature = "rehearsal"))]
-    let Some(_guard) = helper::instance(venue).expect("EDITH instance lock") else {
+    let Some(_guard) = helper::instance(venue, personal).expect("EDITH instance lock") else {
         return;
     };
     let client = Client::builder()
@@ -302,6 +352,7 @@ fn main() {
     let builder = tauri::Builder::default().manage(Desk {
         client,
         venue,
+        personal,
         connection: OnceCell::new(),
         helper: Mutex::new(None),
         stream: Mutex::new(None),
@@ -313,12 +364,14 @@ fn main() {
             window.eval(concat!("window.finishBenchmark=report=>window.__TAURI_INTERNALS__.invoke('benchmark',{report});\n",
             include_str!("../../pilot/bench/board.js"))).unwrap();
         }
-    }).invoke_handler(tauri::generate_handler![connect,fleet,change,start,subscribe,unsubscribe,benchmark]);
+    }).invoke_handler(tauri::generate_handler![connect,fleet,stage,memory,finish_private,change,start,subscribe,unsubscribe,benchmark]);
     #[cfg(not(feature = "rehearsal"))]
     let builder = builder
         .setup(move |app| {
             let main = app.get_webview_window("main").unwrap();
-            if venue {
+            if personal {
+                main.set_title("EDITH Personal")?;
+            } else if venue {
                 main.set_title("EDITH Venue")?;
             }
             main.show()?;
@@ -336,6 +389,8 @@ fn main() {
             connect,
             fleet,
             stage,
+            memory,
+            finish_private,
             change,
             start,
             subscribe,

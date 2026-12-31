@@ -32,8 +32,10 @@ pub struct Instance {
     _guard: OwnedHandle,
 }
 
-pub fn instance(venue: bool) -> Result<Option<Instance>, &'static str> {
-    let name = wide(if venue {
+pub fn instance(venue: bool, personal: bool) -> Result<Option<Instance>, &'static str> {
+    let name = wide(if personal {
+        r"Local\EDITH.PersonalDesk"
+    } else if venue {
         r"Local\EDITH.VenueDesk"
     } else {
         r"Local\EDITH.UsbDesk"
@@ -46,6 +48,9 @@ pub fn instance(venue: bool) -> Result<Option<Instance>, &'static str> {
         }
         let guard = OwnedHandle(handle);
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            if personal {
+                return Ok(None);
+            }
             let mut window = std::ptr::null_mut();
             loop {
                 window = FindWindowExW(

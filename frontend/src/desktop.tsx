@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { Personal } from "./fleet/Personal";
 import { Fleet } from "./fleet/Fleet";
 import type { Desk } from "./fleet/transport";
 
@@ -54,7 +55,11 @@ const desk: Desk = {
 const root = createRoot(document.getElementById("root")!);
 const status = (message: string) => root.render(<div className="launching" role="status">{message}</div>);
 status("Opening EDITH…");
-invoke<void>("connect").then(() => {
+invoke<boolean>("connect").then((personal) => {
+  if (personal) {
+    root.render(<Personal request={body => invoke<Reply>("memory", {body})} close={() => void invoke("finish_private")} />);
+    return;
+  }
   // Session credentials never leave the Rust process through the UI bridge.
   root.render(<Fleet desk={desk} initial={{ event: "desktop", token: "" }} />);
 }).catch(error => status(typeof error === "string" ? error : "Could not start EDITH."));
