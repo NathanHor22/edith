@@ -38,6 +38,16 @@ $env:EDITH_STAGE_OUTPUT = "Headphones"
 uv run --project pilot --locked --extra trial python -m pilot.launcher --data-dir D:\EDITH\pilot
 ```
 
+For a local CUDA installation, put the directory containing cublas64_12.dll
+and cublasLt64_12.dll on the process PATH before launching on Windows. Set
+EDITH_STAGE_DEVICE to cuda. EDITH_STAGE_BATCH defaults to eight on CUDA
+and one on CPU. Independent questions enter the existing batched reader
+without concatenating recordings. Choose 1 to run the single reader.
+Test with EDITH_TEST_STAGE_MODEL pointing at the local model directory
+and run pilot/tests/test_stage_speech.py on Windows. It synthesises two
+English phrases in memory with the David system voice. It does not sample
+the room or require a speaker.
+
 Use the appropriate local output name or numeric PortAudio device index.
 If omitted, the PC default is used. The model is a local Faster-Whisper
 directory. Omitting it disables board transcription. Firmware 0.58.0 hides Anon

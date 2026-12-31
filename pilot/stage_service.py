@@ -43,6 +43,7 @@ class StageService:
         self.room.speaker_action = self.speaker
         self.delivered = {}
         self.last_sync = 0
+        self.memory = None
 
     @classmethod
     def configured(cls, settings, store):
@@ -55,7 +56,15 @@ class StageService:
         output = os.environ.get("EDITH_STAGE_OUTPUT") or None
         if output and output.isdecimal():
             output = int(output)
-        return cls(settings, store, event, folder, Playback(output), os.getenv("EDITH_STAGE_MODEL"))
+        stage = cls(settings, store, event, folder, Playback(output), os.getenv("EDITH_STAGE_MODEL"))
+        if os.getenv("EDITH_STAGE_MEMORY") == "1":
+            from pilot.memory_service import MemoryService
+            if filename := os.getenv("EDITH_MEMORY_GGUF"):
+                from pilot.evidence import EvidenceFilter
+                stage.memory = MemoryService(stage, EvidenceFilter.load(filename))
+            else:
+                stage.memory = MemoryService(stage)
+        return stage
 
     def candidates(self):
         event, badges, sessions, now = self.store.fleet_snapshot(self.event)
@@ -76,6 +85,8 @@ class StageService:
         while True:
             try:
                 radios = await asyncio.to_thread(self.candidates)
+                if self.memory:
+                    await self.memory.refresh()
                 self.error = ""
             except Exception:
                 radios = None
@@ -161,10 +172,18 @@ class StageService:
             await asyncio.sleep(.05)
 
     async def load(self):
-        from edith_voice.worker import LocalWhisper
+        from edith_voice.worker import local_model
         try:
+            device = os.getenv("EDITH_STAGE_DEVICE", "cpu")
+            slots = int(os.getenv("EDITH_STAGE_BATCH", "8" if device == "cuda" else "1"))
+            if slots not in range(1, 17):
+                raise ValueError("Choose one to sixteen slots")
             self.room.reader = await asyncio.to_thread(
-                LocalWhisper, self.model, device=os.getenv("EDITH_STAGE_DEVICE", "cpu"))
+                local_model, self.model, device=device, workers=slots, batch_size=slots)
+            self.room.worker = asyncio.Semaphore(slots)
+            if self.memory:
+                for user in self.room.peers:
+                    self.memory.live.attach(user)
         except Exception:
             self.room.reader = None
         finally:
@@ -176,6 +195,9 @@ class StageService:
             self.background.append(asyncio.create_task(self.load()))
 
     async def shutdown(self):
+        if self.memory:
+            self.memory.live.interrupt()
+            self.memory.live.drafts.clear()
         self.room.control("close", 0)
         for task in self.background:
             task.cancel()
@@ -184,9 +206,13 @@ class StageService:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if hasattr(self.room.reader, "close"):
+            await asyncio.to_thread(self.room.reader.close)
 
     def router(self):
         routes = APIRouter()
+        if self.memory:
+            routes.include_router(self.memory.router())
 
         @routes.post("/v1/events/{event_id}/stage")
         async def command(body: Command, response: Response, principal: Principal = Depends(require_operator)):

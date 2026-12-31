@@ -51,6 +51,7 @@ class Conversations:
         self.room, self.clock = room, room.clock
         self.capacity = capacity
         self.extract = extract
+        self.review_worker = asyncio.Lock()
         self.enabled = set()
         self.pending, self.by_user, self.sessions, self.drafts = {}, {}, {}, {}
         self.used = set()
@@ -236,6 +237,9 @@ class Conversations:
                     return
                 text = await asyncio.to_thread(transcribe, self.room.reader, audio)
                 audio.clear()
+                if s.key not in self.sessions:
+                    return
+            async with self.review_worker:
                 if s.key not in self.sessions:
                     return
                 items = await asyncio.to_thread(lambda: list(self.extract(text)))
