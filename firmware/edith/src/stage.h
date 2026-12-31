@@ -1,5 +1,7 @@
 #pragma once
 #include "stage_policy.h"
+#include "podium.h"
+extern podium_t podium;
 #include "driver/i2c_master.h"
 extern stage_policy_t stage;
 bool stage_prepare(const char *cmd);

@@ -498,6 +498,8 @@ static void test_agenda(void) {
     CHECK(agenda_receive("123456abcdef 0102090000012001300|Robotics|Hall B", t+30));
     item = agenda_view(t+40,true,true,&wake);
     CHECK(wake && item && !strcmp(item->title,"Robotics") && !strcmp(item->time,"13:00"));
+    CHECK(!strcmp(agenda_scroll(t+41, -1)->title, "Lunch"));
+    CHECK(agenda_scroll(t+42, 1) == item);
     card_agenda(full, 0, CARD_H, item, false);
     for (int y = 0; y < CARD_H; y += STRIP_H)
         card_agenda(part + y * CARD_W, y, STRIP_H, item, false);
@@ -525,6 +527,14 @@ static void test_agenda(void) {
     CHECK(agenda_view(t+16020,true,true,&wake) == item && wake);
     CHECK(!agenda_view(t+310010,false,false,&wake) && !wake);
     CHECK(agenda_view(t+310011,true,false,&wake) == item && wake);
+    CHECK(agenda_receive("aaaabbbbcccc 0001086400012001200|Late talk|Hall A", t));
+    agenda_managed(false);
+    item = agenda_view(t+1,true,true,&wake);
+    CHECK(item && !agenda_started(item, t+1));
+    agenda_managed(true);
+    CHECK(agenda_started(item,t+2));
+    agenda_disconnect();
+    CHECK(!agenda_online() && !agenda_started(item,t+3));
     agenda_clear();
 }
 

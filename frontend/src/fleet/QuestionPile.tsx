@@ -168,7 +168,7 @@ function QuestionList({ matches, origin, read }: {
   </div>;
 }
 
-type PileProps = { groups: Group[]; remaining: number; connected: boolean };
+type PileProps = { groups: Group[]; remaining: number | null; connected: boolean };
 
 export const QuestionPile = memo(function QuestionPile({ groups, remaining, connected }: PileProps) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -239,7 +239,7 @@ export const QuestionPile = memo(function QuestionPile({ groups, remaining, conn
           {selected && many ? <button className="control" onClick={() => show()}>All questions</button> :
             <h2>{selected ? "Question" : "All questions"}</h2>}
           <span className="reader-clock" aria-live="off">{!connected ? "Reconnecting…" :
-            remaining ? <>Q&amp;A open <b>{remaining}s</b></> : "Q&A closed"}</span>
+            remaining === null ? "Q&A open" : remaining ? <>Q&amp;A open <b>{remaining}s</b></> : "Q&A closed"}</span>
           <button ref={back} className="control" onClick={() => dialog.current?.close()}>Back to table</button>
         </div>
         {selected ? <>

@@ -311,18 +311,41 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
     }
 }
 
+void card_timer(uint16_t *buf, int y0, int rows, podium_mode_t role, int seconds, bool qa) {
+    strip_t s = {buf, y0, y0+rows};
+    bool running = role == POD_TIMER;
+    uint16_t accent = running && seconds <= 60 ? RED : seconds <= 300 ? RGB(175, 89, 9) : INK;
+    unsigned n = (unsigned)(seconds < 0 ? -seconds : seconds);
+    char time[24];
+    snprintf(time, sizeof time, "%s%02u:%02u", seconds < 0 ? "+" : "", n/60, n%60);
+    rect(s, 0, y0, CARD_W, rows, PAPER);
+    rect(s, 0, 194, CARD_W, 46, accent);
+    label(s, mark, running ? seconds <= 0 ? "TIME IS UP" : "ON STAGE" :
+        role == POD_UP ? "YOUR TURN" : "UP NEXT", 120, 53, 2, accent);
+    label(s, title, time, 120, 119, 0, accent);
+    label(s, body, running ? (seconds < 0 ? "Overtime" : "Remaining") :
+        seconds <= 0 ? "Stand by" : "Until talk", 120, 159, 0, MUTED);
+    if (running) {
+        action(s, 58, '+', qa ? "Next" : "Q&A");
+        action(s, 179, '-', "End");
+    } else if (role == POD_UP) action(s, 120, '+', "Start talk");
+    else action(s, 120, 0, "Speaker");
+}
+
 void card_agenda(uint16_t *buf, int y0, int rows, const session_t *item, bool started) {
     strip_t s = {buf, y0, y0 + rows};
     rect(s, 0, y0, CARD_W, rows, PAPER);
     rect(s, 0, 194, CARD_W, 46, INK);
-    label(s, mark, started ? "NOW" : "UP NEXT", 120, 42, 3, INK);
+    label(s, mark, !agenda_online() ? "OFFLINE" : started ? "NOW" : "UP NEXT", 120, 42, 3, INK);
     label(s, title, item->time, 120, 92, 1, INK);
     char text[sizeof item->title];
     memcpy(text, item->title, sizeof text);
     size_t n = strlen(text);
     while (n && width(body, text, 0) > 222) text[--n] = 0;
     label(s, body, text, 120, 144, 0, INK);
-    label(s, body, item->room, 120, 222, 0, PAPER);
+    label(s, body, item->room, 120, 178, 0, MUTED);
+    action(s, 58, '-', "Back");
+    action(s, 179, '+', "Next");
 }
 
 // The touch comparison board has no compact-badge keys.

@@ -10,3 +10,22 @@
 .host.stage .control.silence {border-color:#ff9a83;color:#ffc9bb}
 .host.stage .control:disabled {opacity:.5}
 @media(max-width:680px) {.host.stage .room-title {display:none}.host.stage header{gap:.5rem}}
+.running {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:1.2rem;margin-bottom:3rem;font-size:1.4rem}
+.running strong {color:var(--ice);font-variant-numeric:tabular-nums}
+.running strong[data-late=true],.running small {color:#ffb690}
+.programme {width:min(65rem,94vw);max-height:88vh;padding:1.6rem;border:0;border-radius:1.25rem;color:#132c39;background:#fffaf0;overflow:auto}
+.programme::backdrop {background:#061825bf}
+.programme :is(input,select,textarea) {padding:.65rem;border:1px solid #a9bab8;border-radius:.5rem;background:white;min-width:0;max-width:100%;color:#132c39;font:inherit}
+.programme textarea {width:100%;resize:vertical}
+.programme button {padding:.8rem 1.1rem;background:#126961;color:white;border:0;border-radius:.6rem;font-weight:650}
+.programme button:disabled{opacity:.45}
+.plan-top,.plan-actions,.plan-row,.plan-slot {display:flex;flex-wrap:wrap;align-items:center;gap:.9rem;margin:1rem 0}
+.plan-top {justify-content:space-between;margin-top:0}
+.plan-top h2 {margin:0}
+.plan-row {border:1px solid #d1dbd7;border-radius:.7rem;padding:1rem;gap:.65rem}
+.plan-row label {display:grid;gap:.25rem;flex:1 1 6rem;font-size:.9rem;text-transform:capitalize}
+.plan-row label:nth-child(4){flex-basis:10rem}
+.plan-slot {padding:.8rem;gap:1.2rem;border-bottom:1px solid #d5dfdc}
+.plan-slot[data-current=true]{background:#daf3ee}
+.plan-slot time {font-variant-numeric:tabular-nums}
+.programme [role=alert] {color:#93291a}

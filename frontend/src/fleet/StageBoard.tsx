@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Desk, Operator } from "./transport";
 import { QuestionPile } from "./QuestionPile";
 
+import { Programme, Running, type Plan } from "./Programme";
+
 type Room = {
+  programme: Plan;
   open: boolean; connected: number; waiting: number; state: string; revision: number;
   loading: boolean; anonymous: boolean; error: string; cards: {text: string; count: number}[];
 };
@@ -56,6 +59,7 @@ export function StageBoard({desk, operator, manage}: Props) {
     <header>
       <h1 className="brand"><i aria-hidden="true" />EDITH</h1>
       <span className="room-title">Audience Q&amp;A</span>
+      {room && <Programme desk={desk} operator={operator} plan={room.programme} locked={room.open} />}
       <button className="control" id="manage" onClick={manage}>Badges <b>{room?.connected ?? 0} ready</b></button>
       {room?.open && <>
         <button className="control silence" onClick={() => command("mute")}>Mute</button>
@@ -68,8 +72,9 @@ export function StageBoard({desk, operator, manage}: Props) {
       <section className="spotlight">
         {cards.length ? <>
           <div className="round-cue" role="status">{status}</div>
-          <QuestionPile groups={cards} remaining={0} connected={!error} />
+          <QuestionPile groups={cards} remaining={null} connected={!error} />
         </> : <div className="stage-center">
+          {room && <Running plan={room.programme} />}
           <div aria-hidden="true" className="stage-wave">
             {[12,26,42,23,55,78,36,60,25,40,18,10].map((height, i) =>
               <i key={i} style={{height}} />)}

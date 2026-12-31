@@ -45,6 +45,16 @@ item raises a visible conflict for the organiser. The estimate can move past
 a protected time, but the application cannot cancel a talk or force a hard
 venue cutoff. No continuous microphone monitoring is involved.
 
+## Badge rehearsal on 0.57.0
+
+Browse the schedule with the badge buttons. Check the current item and the
+next item after an edit and after a reconnect. The assigned speaker gets a
+private on-screen countdown, with cues at five, two and one minute and at
+time. Press + when prompted to start, + during the talk to open Q&A, +
+after an answer for the next question and minus to finish. A missed cue
+never starts the next speaker's microphone. Keep the venue viewer open.
+The speaker needs an active signed assignment and a live stage connection.
+
 ## Checks
 
 pilot/tests/test_programme.py covers extraction, speaker matching, late starts,

@@ -132,15 +132,23 @@ static bool session_started;
 static name_card_t name_card;
 static unsigned plus_count, minus_count;
 
+static bool timer_visible;
+static int timer_seconds;
+static bool agenda_connected;
 static unsigned stage_value;
 static stage_mode_t drawn_stage;
 static bool display_required(void) {
+    if (timer_visible) return true;
     if (stage.mode != ST_IDLE && stage.mode != ST_READY && stage.mode != ST_WAIT) return true;
     bool live_wait = view.live && view.state == EDITH_QUESTION_ARMED;
     return meeting.state != MEET_IDLE || (view.state != EDITH_QUESTION_IDLE && !live_wait);
 }
 
 static void draw_rows(int y) {
+    if (timer_visible) {
+        card_timer(strip, y, STRIP_H, podium.mode, timer_seconds, stage.mode != ST_IDLE);
+        return;
+    }
     if (stage.mode != ST_IDLE) {
         card_stage(strip, y, STRIP_H, stage.mode, stage_value);
         return;
@@ -486,12 +494,16 @@ void app_main(void) {
         }
         int minus_action = button_feed(&minus_button, now, minus);
         if (minus_action == BUTTON_PRESS) ++minus_count;
-        if (stage.mode != ST_IDLE) {
+        if (timer_visible && !stage.event[0]) {
+            const char *cmd = podium_button(&podium, !plus && !minus && !button.down && !minus_button.down,
+                action == BUTTON_PRESS && !minus, minus_action == BUTTON_PRESS && !plus, stage.mode != ST_IDLE);
+            if (cmd) snprintf(stage.event, sizeof stage.event, "%s %u", cmd, (unsigned)podium.version);
+        } else if (stage.mode != ST_IDLE && !timer_visible) {
             stage_step(&stage, (uint64_t)esp_timer_get_time()/1000,
                 !plus && !minus && !button.down && !minus_button.down,
                 action == BUTTON_PRESS && !minus, minus_action == BUTTON_PRESS && !plus);
         }
-        bool identity = view.state == EDITH_QUESTION_IDLE && stage.mode == ST_IDLE;
+        bool identity = !timer_visible && view.state == EDITH_QUESTION_IDLE && stage.mode == ST_IDLE;
         bool prompt_ready = view.wireless &&
             (view.state == EDITH_QUESTION_ARMED || view.state == EDITH_QUESTION_WEAK ||
              view.state == EDITH_QUESTION_CANCELLED || view.state == EDITH_QUESTION_ERROR);
@@ -500,7 +512,7 @@ void app_main(void) {
             !discovering && !introduction && meeting.state == MEET_IDLE && !edith_question_checking();
         int tap = button_taps(&taps, &button, action, now, available, view.generation, name_card.started_ms);
         if (tap == TAP_SINGLE && prompt_ready) edith_question_single_tap(view.generation);
-        if (action == BUTTON_LONG && stage.mode == ST_IDLE && !update_locked() && view.state == EDITH_QUESTION_IDLE &&
+        if (action == BUTTON_LONG && !timer_visible && stage.mode == ST_IDLE && !update_locked() && view.state == EDITH_QUESTION_IDLE &&
             !edith_question_checking()) radio_find(now);
         uint32_t previous_power_wakes = wake.count[WAKE_POWER];
         if (wake_power_key(&wake, &power, now, gpio_get_level(PIN_POWER) == 0,
@@ -528,15 +540,20 @@ void app_main(void) {
         }
         wake_update(&wake, now);
         edith_question_view_t next = edith_question_view();
-        bool show_intro = stage.mode == ST_IDLE && next.state == EDITH_QUESTION_IDLE && !edith_question_checking() &&
+        bool show_intro = !timer_visible && stage.mode == ST_IDLE && next.state == EDITH_QUESTION_IDLE && !edith_question_checking() &&
                           !radio_active() && !update_locked();
-        bool browse_intro = show_intro && minus_action == BUTTON_PRESS && !plus;
+        bool browsing = show_intro && session_card != NULL && name_card.visible && lit;
+        bool browse_intro = !browsing && show_intro && minus_action == BUTTON_PRESS && !plus;
         const intro_t *new_intro = assignment_introduction(&name_card, now, browse_intro,
                                                             !show_intro || (!browse_intro && !wake.on));
         if (browse_intro && new_intro) wake_request(&wake, now, WAKE_BUTTON);
         bool alert;
         const session_t *next_card = agenda_view(now, show_intro && name_card.visible && !new_intro,
-                                                 tap == TAP_SINGLE, &alert);
+                                                 !browsing && tap == TAP_SINGLE, &alert);
+        if (browsing && next_card && (tap == TAP_SINGLE || minus_action == BUTTON_PRESS)) {
+            next_card = agenda_scroll(now, tap == TAP_SINGLE ? 1 : -1);
+            alert = true;
+        }
         if (alert) wake_request(&wake, now, WAKE_ALERT);
         uint32_t elapsed = now - name_card.started_ms;
         uint32_t remaining = lcd_ok && name_card.visible && elapsed < name_card.lifetime_ms ?
@@ -556,6 +573,15 @@ void app_main(void) {
             ESP_LOGI(TAG, "meeting state %d", (int)prompt.state);
         }
         bool started = next_card && agenda_started(next_card, now);
+        bool notice = podium_alert(&podium, now);
+        bool on_stage = podium_active(&podium, now, stage.mode != ST_IDLE) && !stage_mic(&stage);
+        int seconds = on_stage ? podium_seconds(&podium, now) : 0;
+        bool redraw_timer = timer_visible != on_stage || timer_seconds != seconds ||
+                            notice || agenda_connected != agenda_online();
+        if (on_stage && (notice || !timer_visible)) wake_request(&wake, now, WAKE_ALERT);
+        timer_visible = on_stage;
+        timer_seconds = seconds;
+        agenda_connected = agenda_online();
         uint64_t stamp = (uint64_t)esp_timer_get_time()/1000;
         unsigned value = stage.mode == ST_WAIT ? stage.place :
             stage.until > stamp ? (unsigned)((stage.until - stamp + 999) / 1000) : 0;
@@ -565,7 +591,7 @@ void app_main(void) {
             if (stage.mode == ST_READY && drawn_stage == ST_IDLE && audio_ok)
                 edith_audio_cue(i2c, CUE_QUESTION, NULL);
         }
-        bool changed = stage_changed || value != stage_value || previous_angle != rotation.angle ||
+        bool changed = redraw_timer || stage_changed || value != stage_value || previous_angle != rotation.angle ||
             next_card != session_card || started != session_started || alert ||
             next.generation != view.generation || next.backed != view.backed ||
             discovering != radio_active() ||
@@ -601,6 +627,8 @@ void app_main(void) {
             if (!meeting_shown) released = false;
             else if (transition) ESP_LOGI(TAG, "meeting prompt drawn %d", (int)meeting.state);
         }
+        podium.shown = timer_visible && lcd_ok && backlight && lit && (!changed || drew);
+        if (!podium.shown) podium.released = false;
         if (stage.mode != ST_IDLE)
             stage_drawn(i2c, audio_ok && lcd_ok && backlight && lit && (!changed || drew));
         if (view.wireless)

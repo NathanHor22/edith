@@ -1,4 +1,5 @@
 #include "stage_policy.h"
+#include "podium.h"
 #include <assert.h>
 #include <string.h>
 #include <stdio.h>
@@ -50,5 +51,29 @@ int main(void) {
     stage_command(&p, 24080, "CLOSE");
     stage_command(&p, 24090, "GRANT 4");
     assert(p.mode == ST_IDLE && !stage_mic(&p));
+    podium_t speaker = {0};
+    uint32_t base = UINT32_MAX - 100;
+    podium_message(&speaker, "SOON 1 900", base);
+    assert(podium_alert(&speaker, base) && podium_active(&speaker, base, false));
+    assert(!podium_active(&speaker, base + 6001, false));
+    podium_message(&speaker, "UP 2 0", base);
+    assert(!podium_button(&speaker, false, true, false, false));
+    speaker.shown = true;
+    assert(!podium_button(&speaker, true, false, false, false));
+    assert(!strcmp(podium_button(&speaker, false, true, false, false), "BEGIN"));
+    podium_message(&speaker, "TIMER 3 310", base);
+    assert(podium_alert(&speaker, base));
+    assert(podium_seconds(&speaker, base + 10000) == 300);
+    assert(podium_alert(&speaker, base + 10000));
+    assert(!podium_alert(&speaker, base + 11000));
+    assert(podium_alert(&speaker, base + 190000));
+    assert(podium_alert(&speaker, base + 250000));
+    assert(podium_alert(&speaker, base + 310000));
+    assert(podium_seconds(&speaker, base + 345000) == -35);
+    podium_message(&speaker, "UP 2 0", base);
+    assert(speaker.mode == POD_TIMER);
+    podium_message(&speaker, "CLEAR", base);
+    assert(!podium_active(&speaker, base, false));
+    puts("Speaker timer, alert thresholds, clock rollover and stale cues passed");
     puts("Stage consent, waiting, deadline, anonymous isolation and close passed");
 }

@@ -7,12 +7,33 @@ static unsigned count, expected, received;
 static uint32_t loading_at, visible_until, next_alert_check;
 static char batch[13];
 static const session_t *current;
+static bool managed, confirmed, offline;
+
+void agenda_managed(bool running) {
+    managed = true;
+    confirmed = running;
+    offline = false;
+}
+void agenda_disconnect(void) {
+    if (managed) { confirmed = false; offline = true; }
+}
+bool agenda_online(void) { return !offline; }
+
+const session_t *agenda_scroll(uint32_t now, int direction) {
+    if (!current || !count) return NULL;
+    int idx = (int)(current - schedule);
+    idx = (idx + direction + (int)count) % (int)count;
+    current = &schedule[idx];
+    visible_until = now + 6000;
+    return current;
+}
 
 void agenda_clear(void) {
     memset(schedule, 0, sizeof schedule);
     memset(draft, 0, sizeof draft);
     current = NULL;
     count = received = expected = 0;
+    managed = confirmed = offline = false;
     batch[0] = 0;
 }
 
@@ -60,6 +81,7 @@ bool agenda_receive(const char *row, uint32_t now) {
     if (received == expected) {
         memcpy(schedule, draft, sizeof schedule);
         count = received;
+        managed = confirmed = offline = false;
         next_alert_check = now;
         current = NULL;
         received = expected = 0;
@@ -68,11 +90,12 @@ bool agenda_receive(const char *row, uint32_t now) {
 }
 
 bool agenda_started(const session_t *item, uint32_t now) {
+    if (managed) return confirmed && item == schedule;
     return (int32_t)(now - item->start) >= 0;
 }
 
 bool agenda_available(uint32_t now) {
-    return count && (int32_t)(schedule[count - 1].end - now) > 0;
+    return count && (managed || (int32_t)(schedule[count - 1].end - now) > 0);
 }
 
 const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake) {
@@ -81,7 +104,7 @@ const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake) {
         current = NULL;
         return NULL;
     }
-    if (current && ((int32_t)(now - visible_until) >= 0 || (int32_t)(now - current->end) >= 0))
+    if (current && ((int32_t)(now - visible_until) >= 0 || (!managed && (int32_t)(now - current->end) >= 0)))
         current = NULL;
     // Still expire the visible card on time. An explicit tap bypasses the cache.
     if (!agenda_available(now) || (!tap && (int32_t)(now - next_alert_check) < 0))
@@ -90,11 +113,11 @@ const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake) {
     session_t *choice = NULL;
     for (unsigned i = 0; i < count; ++i) {
         session_t *item = &schedule[i];
-        if ((int32_t)(now - item->end) >= 0) continue;
+        if (!managed && (int32_t)(now - item->end) >= 0) continue;
         bool started = agenda_started(item, now);
-        bool due = started ? !item->started && now - item->start < 60000u :
+        bool due = started ? !item->started && (managed || now - item->start < 60000u) :
                    !item->warned && item->start - now <= 300000u;
-        if (due) {
+        if (due && !offline) {
             next_alert_check = now; // another reminder may also be due
             item->warned = true;
             item->started = started;
@@ -102,6 +125,7 @@ const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake) {
             choice = item;
             break;
         }
+        if (managed && i == 0 && tap) { choice = item; break; }
         // Prefer what's next on a deliberate tap, even during the current talk.
         choice = item;
         if (!started) {

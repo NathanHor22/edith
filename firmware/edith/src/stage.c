@@ -1,4 +1,5 @@
 #include "stage.h"
+#include "agenda.h"
 #include "edith_audio.h"
 #include "venue_protocol.h"
 #include "esp_timer.h"
@@ -15,6 +16,7 @@
 // Only the main loop touches sockets or UI state. The I2S worker has a
 // bounded queue and a generation fence across stops, grants and reconnects.
 stage_policy_t stage;
+podium_t podium;
 typedef struct { uint32_t epoch; int16_t samples[EDITH_AUDIO_FRAME]; } pcm_t;
 static QueueHandle_t audio;
 static atomic_uint epoch;
@@ -59,6 +61,8 @@ void stage_close(void) {
     stop();
     venue_erase(&wire, sizeof wire);
     stage = (stage_policy_t){0};
+    podium = (podium_t){0};
+    agenda_disconnect();
 }
 
 void stage_drawn(i2c_master_bus_handle_t bus, bool visible) {
@@ -122,7 +126,16 @@ static bool receive(int peer, uint64_t now) {
             uint8_t msg[193];
             if (!packet(false, wire.in, goal - 18, msg)) return false;
             msg[goal - 18] = 0;
-            stage_command(&stage, now, (char *)msg);
+            const char *cmd = (char *)msg;
+            if (!strncmp(cmd, "PLAN ", 5)) {
+                if (!agenda_receive(cmd + 5, (uint32_t)now)) return false;
+                agenda_managed(false);
+            } else if (!strcmp(cmd, "BEGAN")) agenda_managed(true);
+            else if (!strcmp(cmd, "EMPTY")) agenda_clear();
+            else {
+                podium_message(&podium, cmd, (uint32_t)now);
+                stage_command(&stage, now, cmd);
+            }
             wire.got = 0;
             wire.last = now;
         }
