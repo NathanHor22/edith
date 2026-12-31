@@ -17,6 +17,7 @@
 // bounded queue and a generation fence across stops, grants and reconnects.
 stage_policy_t stage;
 podium_t podium;
+memory_t memory;
 typedef struct { uint32_t epoch; int16_t samples[EDITH_AUDIO_FRAME]; } pcm_t;
 static QueueHandle_t audio;
 static atomic_uint epoch;
@@ -61,13 +62,14 @@ void stage_close(void) {
     stop();
     venue_erase(&wire, sizeof wire);
     stage = (stage_policy_t){0};
+    memory = (memory_t){0};
     podium = (podium_t){0};
     agenda_disconnect();
 }
 
 void stage_drawn(i2c_master_bus_handle_t bus, bool visible) {
     stage.visible = visible;
-    if (!stage_mic(&stage)) { if (playing) stop(); return; }
+    if (!stage_mic(&stage) && !memory.listen) { if (playing) stop(); return; }
     if (!visible) { stop(); atomic_store(&failed, true); return; }
     if (playing || atomic_load(&failed)) return;
     if (!audio) audio = xQueueCreate(4, sizeof(pcm_t));
@@ -133,6 +135,7 @@ static bool receive(int peer, uint64_t now) {
             } else if (!strcmp(cmd, "BEGAN")) agenda_managed(true);
             else if (!strcmp(cmd, "EMPTY")) agenda_clear();
             else {
+                memory_command(&memory, now, cmd);
                 podium_message(&podium, cmd, (uint32_t)now);
                 stage_command(&stage, now, cmd);
             }
@@ -145,14 +148,16 @@ static bool receive(int peer, uint64_t now) {
 
 bool stage_io(int peer, uint64_t now) {
     if (now - wire.last > 1800 || !receive(peer, now)) return false;
-    if (atomic_exchange(&failed, false) && stage_mic(&stage)) {
+    bool error = atomic_exchange(&failed, false);
+    if (error && memory.key) memory_drop(&memory);
+    if (error && stage_mic(&stage)) {
         snprintf(stage.event, sizeof stage.event, "%s %u",
             stage.mode == ST_LIVE ? "LEAVE" : "CANCEL", stage.request);
         stage.mode = ST_FAILED;
         stage.until = now + 3000;
         stage.visible = false;
     }
-    if (!stage_mic(&stage) && playing) stop();
+    if (!stage_mic(&stage) && !memory.listen && playing) stop();
     if (wire.sent == wire.size) {
         uint8_t plain[645];
         unsigned n;
@@ -161,10 +166,14 @@ bool stage_io(int peer, uint64_t now) {
             n = strlen(stage.event);
             memcpy(plain, stage.event, n);
             stage.event[0] = 0;
-        } else if (playing && stage_mic(&stage) && xQueueReceive(audio, &p, 0)) {
+        } else if (memory.event[0]) {
+            n = strlen(memory.event);
+            memcpy(plain, memory.event, n);
+            memory.event[0] = 0;
+        } else if (playing && (stage_mic(&stage) || memory.listen) && xQueueReceive(audio, &p, 0)) {
             if (p.epoch != playing) return true;
-            uint32_t id = htonl(stage.request);
-            plain[0] = stage.mode == ST_LIVE ? 'L' : 'A';
+            uint32_t id = htonl(memory.listen ? memory.key : stage.request);
+            plain[0] = memory.listen ? 'M' : stage.mode == ST_LIVE ? 'L' : 'A';
             memcpy(plain + 1, &id, 4);
             memcpy(plain + 5, p.samples, sizeof p.samples);
             n = 5 + sizeof p.samples;

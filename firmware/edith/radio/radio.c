@@ -44,7 +44,9 @@ static uint16_t proof_handle;
 // Only the badge loop owns the meeting. The BLE host exchanges one monotonic
 // decision in each direction on the verified connection. No USB approval path.
 static meet_flow_t flow;
-static bool meeting;
+static bool meeting, coexist, nearby, holding;
+static uint32_t next_sample;
+static atomic_uint last_vote;
 static bool (*persist)(void);
 static uint16_t match_code;
 static uint32_t next_poll;
@@ -95,6 +97,7 @@ static bool receive_vote(struct os_mbuf *om) {
         os_mbuf_copydata(om, 0, sizeof vote, vote) || vote[0] != VOTE_FRAME ||
         !meet_vote_valid(atomic_load(&peer_vote), vote[1], atomic_load(&local_vote))) return false;
     atomic_store(&peer_vote, vote[1]);
+    atomic_store(&last_vote, (uint32_t)(esp_timer_get_time() / 1000));
     return true;
 }
 
@@ -291,9 +294,34 @@ bool radio_clear_idle(void) {
     return true;
 }
 
-void radio_find(uint32_t now) {
+bool radio_coexist(void) { return coexist && radio_active(); }
+
+bool radio_near(uint32_t now) {
+    int conn = atomic_load(&connection);
+    if (!radio_coexist() || !radio_verified() || atomic_load(&failed) || stopping ||
+        conn == BLE_HS_CONN_HANDLE_NONE || (int32_t)(now - atomic_load(&last_vote)) > 1000) return false;
+    if ((int32_t)(now - next_sample) >= 0) {
+        int8_t rssi;
+        nearby = !ble_gap_conn_rssi((uint16_t)conn, &rssi) && rssi >= -75 && rssi < 0;
+        next_sample = now + 500;
+    }
+    return nearby;
+}
+
+void radio_hold(uint32_t now, bool active) {
+    if (!radio_coexist() || flow.view.state != MEET_SAVED || stopping) return;
+    if (active) deadline = now + 2500;
+    else if (holding) deadline = now + 300;
+    holding = active;
+}
+
+void radio_find(uint32_t now, bool memory) {
     if (radio_active()) return;
-    fleet_pause();
+    coexist = memory && meeting && persist;
+    nearby = holding = false;
+    next_sample = now;
+    atomic_store(&last_vote, now - 2000);
+    if (!coexist) fleet_pause();
     memset(peers, 0, sizeof peers);
     stopping=false;
     atomic_store(&ready, false);

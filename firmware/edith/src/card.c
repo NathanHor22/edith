@@ -145,7 +145,14 @@ void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting) {
         }
         return;
     }
-    label(s, mark, "MEETING", 120, 63, 2, INK);
+    label(s, mark, meeting.memory ? "MEMORY ON" : "MEETING", 120, 63, 2,
+          meeting.memory ? RGB(180, 28, 22) : INK);
+    if (meeting.memory && meeting.state == MEET_SAVED) {
+        label(s, title, "Listening", 120, 116, -1, INK);
+        label(s, body, "Contact saved", 120, 153, 0, MUTED);
+        action(s, 120, '-', "Stop");
+        return;
+    }
     if (meeting.state == MEET_LINKED) {
         label(s, title, "Connected", 120, 116, -1, INK);
         char remaining[] = "00 s left";
@@ -239,7 +246,7 @@ static void message(strip_t s, const char *section, message_t m) {
     action(s, 120, m.button, m.hint);
 }
 
-void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value) {
+void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value, bool live_only) {
     strip_t s = {buf, y0, y0 + rows};
     rect(s, 0, y0, CARD_W, rows, PAPER);
     rect(s, 0, 194, CARD_W, 46, INK);
@@ -252,13 +259,15 @@ void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned val
         "Record", "Send", "", "", ""};
     static const char *const minus[] = {"", "Anon", "Anon", "Anon", "Skip", "Stop",
         "Back", "Discard", "", "", ""};
+    if (live_only && mode == ST_READY) snprintf(detail, sizeof detail, "Tap + to ask");
     if (mode == ST_WAIT) snprintf(detail, sizeof detail, "Position %u", value);
     if (mode == ST_LIVE || mode == ST_ANON) snprintf(detail, sizeof detail, "%u sec left", value);
     label(s, mark, mode >= ST_CHOICE && mode <= ST_OK ? "ANONYMOUS" : "Q&A", 120, 60, 2, INK);
     label(s, title, names[mode], 120, 115, -1, mode == ST_LIVE ? RGB(180, 28, 22) : INK);
     label(s, body, detail[0] ? detail : tips[mode], 120, 155, 0, MUTED);
     if (*plus[mode]) action(s, 58, '+', plus[mode]);
-    if (*minus[mode]) action(s, 179, '-', minus[mode]);
+    if (*minus[mode] && !(live_only && (mode == ST_READY || mode == ST_WAIT || mode == ST_JOIN)))
+        action(s, 179, '-', minus[mode]);
 }
 
 void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, card_discovery_t discovery,

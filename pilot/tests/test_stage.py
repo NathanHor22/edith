@@ -166,7 +166,7 @@ def test_encrypted_loopback(monkeypatch):
                 h = len(body).to_bytes(2, "big")
                 writer.write(h + AESGCM(bytes.fromhex(up)).encrypt(i.to_bytes(12, "big"), body, h))
 
-            assert await read() == b"OPEN"
+            assert await read() == b"LIVEONLY"
             send(0, b"JOIN 1")
             while (response := await read()) == b"PING":
                 pass

@@ -1,5 +1,6 @@
 #include "stage_policy.h"
 #include "podium.h"
+#include "conversation.h"
 #include <assert.h>
 #include <string.h>
 #include <stdio.h>
@@ -51,6 +52,38 @@ int main(void) {
     stage_command(&p, 24080, "CLOSE");
     stage_command(&p, 24090, "GRANT 4");
     assert(p.mode == ST_IDLE && !stage_mic(&p));
+    stage_command(&p, 25000, "LIVEONLY");
+    press(&p, 25100, false);
+    assert(p.live_only && p.mode == ST_READY);
+    memory_t m = {0};
+    const char *peer = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    memory_step(&m, 0, true, false, false, peer, peer);
+    assert(!m.paired);
+    memory_command(&m, 100, "MEMREADY");
+    memory_step(&m, 110, true, false, false, peer, peer);
+    assert(!strncmp(m.event, "PAIRED ", 7));
+    m.event[0] = 0;
+    memory_command(&m, 120, "LIGHT 42");
+    memory_command(&m, 130, "LISTEN 42");
+    assert(!m.listen);
+    memory_drawn(&m, 140, true);
+    assert(!strcmp(m.event, "LIT 42"));
+    memory_command(&m, 150, "LISTEN 43");
+    assert(!m.listen);
+    memory_command(&m, 160, "LISTEN 42");
+    assert(m.listen);
+    memory_step(&m, 1500, true, false, false, peer, peer);
+    assert(!m.key && !m.listen && !strcmp(m.event, "DROP 42"));
+    memory_command(&m, 1600, "LIGHT 43");
+    assert(!m.key);
+    m = (memory_t){.ready=true,.paired=true,.shown=true,.key=7,.until=60000};
+    memory_step(&m, 31000, false, true, false, NULL, NULL);
+    assert(!strcmp(m.event, "SAVED 7"));
+    memory_step(&m, 31500, false, true, true, NULL, NULL);
+    assert(!strcmp(m.event, "END 7") && !m.key);
+    memory_command(&m, 32000, "OPEN");
+    assert(!m.ready && !m.listen);
+    puts("Meeting indicator, lease, stop and stale commands passed");
     podium_t speaker = {0};
     uint32_t base = UINT32_MAX - 100;
     podium_message(&speaker, "SOON 1 900", base);

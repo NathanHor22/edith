@@ -4,7 +4,10 @@
 #include "meet_flow.h"
 
 // Called from the badge loop. Discovery is deliberately short and user initiated.
-void radio_find(uint32_t now);
+void radio_find(uint32_t now, bool memory);
+bool radio_coexist(void);
+bool radio_near(uint32_t now);
+void radio_hold(uint32_t now, bool active);
 void radio_tick(uint32_t now, bool plus, bool minus);
 meet_view_t radio_meeting(void);
 bool radio_active(void);

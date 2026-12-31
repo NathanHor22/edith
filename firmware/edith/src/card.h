@@ -5,7 +5,7 @@
 #include "stage_policy.h"
 #include "podium.h"
 void card_timer(uint16_t *buf, int y0, int rows, podium_mode_t role, int seconds, bool qa);
-void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value);
+void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value, bool live_only);
 #include "shortlist.h"
 #include "../radio/meet_flow.h"
 #include "../question/question_policy.h"

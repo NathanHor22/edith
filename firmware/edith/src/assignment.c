@@ -27,6 +27,8 @@
 
 #ifndef EDITH_ENROLLED
 const char *assignment_voice(void) { return NULL; }
+const char *assignment_partner(void) { return NULL; }
+const char *assignment_encounter(void) { return NULL; }
 void assignment_init(void) {}
 void assignment_health(const char *challenge, uint32_t now) {
     (void)challenge; (void)now;
@@ -54,6 +56,8 @@ const char *assignment_voice(void) {
     return ready && owner[0] && outbox_healthy() && recovery_healthy() ? owner : NULL;
 }
 static approval_t candidate;
+const char *assignment_partner(void) { return candidate.peer; }
+const char *assignment_encounter(void) { return candidate.encounter; }
 static shortlist_t shortlist;
 static intro_t *selected_intro;
 static struct {

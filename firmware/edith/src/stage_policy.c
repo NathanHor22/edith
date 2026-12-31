@@ -18,7 +18,8 @@ void stage_command(stage_policy_t *p, uint64_t now, const char *cmd) {
     if (!strcmp(cmd, "CLOSE")) {
         unsigned seq = p->request;
         *p = (stage_policy_t){.request = seq};
-    } else if (!strcmp(cmd, "OPEN") && p->mode == ST_IDLE) {
+    } else if ((!strcmp(cmd, "OPEN") || !strcmp(cmd, "LIVEONLY")) && p->mode == ST_IDLE) {
+        p->live_only = !strcmp(cmd, "LIVEONLY");
         enter(p, ST_READY, 0, NULL);
     } else if (!strcmp(cmd, "STOP") && p->mode != ST_IDLE) {
         p->event[0] = 0;
@@ -54,7 +55,7 @@ void stage_step(stage_policy_t *p, uint64_t now, bool released, bool plus, bool 
     p->released = false;
     switch (p->mode) {
     case ST_READY:
-        if (minus) enter(p, ST_CHOICE, 0, NULL);
+        if (minus) { if (!p->live_only) enter(p, ST_CHOICE, 0, NULL); }
         else { ++p->request; enter(p, ST_JOIN, now + 1200, "JOIN"); }
         break;
     case ST_CALL:
@@ -63,7 +64,7 @@ void stage_step(stage_policy_t *p, uint64_t now, bool released, bool plus, bool 
         break;
     case ST_WAIT:
     case ST_JOIN:
-        enter(p, minus ? ST_CHOICE : ST_READY, 0, "LEAVE");
+        enter(p, minus && !p->live_only ? ST_CHOICE : ST_READY, 0, "LEAVE");
         break;
     case ST_LIVE:
         enter(p, ST_READY, 0, "LEAVE");

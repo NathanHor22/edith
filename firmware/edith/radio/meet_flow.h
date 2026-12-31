@@ -12,7 +12,7 @@ typedef struct {
     meet_state_t state;
     uint16_t code;
     uint8_t seconds;
-    bool durable;
+    bool durable, memory;
 } meet_view_t;
 
 typedef struct {

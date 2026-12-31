@@ -836,7 +836,7 @@ static void test_meeting(void) {
         }
     }
     for (int i = MEET_COMPARE; i <= MEET_PENDING; i++) {
-        meet_view_t m = {(meet_state_t)i, 7, 30, true};
+        meet_view_t m = {(meet_state_t)i, 7, 30, true, false};
         card_meeting(full, 0, CARD_H, m);
         for (int y = 0; y < CARD_H; y += STRIP_H)
             card_meeting(part + y * CARD_W, y, STRIP_H, m);

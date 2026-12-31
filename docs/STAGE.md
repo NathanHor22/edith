@@ -40,9 +40,8 @@ uv run --project pilot --locked --extra trial python -m pilot.launcher --data-di
 
 Use the appropriate local output name or numeric PortAudio device index.
 If omitted, the PC default is used. The model is a local Faster-Whisper
-directory. Omitting it disables board transcription. The initial badge
-firmware may still offer Anon in live-only mode. The service rejects the
-attempt before collecting any frames. Use a model for mixed rehearsals.
+directory. Omitting it disables board transcription. Firmware 0.58.0 hides Anon
+in live-only mode. Reopen Q&A after the model loads for a mixed rehearsal.
 Do not run the old question relay alongside the new stage.
 
 Open the [venue viewer](../desktop/venue.py) with the release executable

@@ -128,7 +128,7 @@ class Room:
         self.revision = 0
         self.clips, self.jobs, self.cards = {}, {}, {}
         self.worker = asyncio.Lock()
-        self.speaker_action = None
+        self.speaker_action = self.conversations = None
         self.positions_dirty = False
 
     def attach(self, user, send):
@@ -136,10 +136,14 @@ class Room:
             raise ValueError("Already connected")
         self.peers[user] = send
         if self.open:
-            send("OPEN")
+            send("OPEN" if self.reader else "LIVEONLY")
+        elif self.conversations:
+            self.conversations.attach(user)
 
     def detach(self, user):
         self.peers.pop(user, None)
+        if self.conversations:
+            self.conversations.disconnect(user)
         self.leave(user)
         self.discard(user)
 
@@ -152,10 +156,12 @@ class Room:
         if action not in ("mute", "close") and self.revision != revision:
             return False
         if action == "open" and not self.open:
+            if self.conversations:
+                self.conversations.interrupt()
             self.output.start()
             self.open = True
             for send in self.peers.values():
-                send("OPEN")
+                send("OPEN" if self.reader else "LIVEONLY")
         elif action == "close":
             self.open = self.answering = False
             self.live = self.called = None
@@ -164,6 +170,8 @@ class Room:
             for user in list(self.peers):
                 self.discard(user)
                 self.tell(user, "CLOSE")
+                if self.conversations:
+                    self.conversations.attach(user)
             self.cards.clear()
         elif action == "mute" and self.open:
             self.stop()
@@ -214,6 +222,8 @@ class Room:
             self.advance()
 
     def tick(self):
+        if self.conversations:
+            self.conversations.tick()
         now = self.clock()
         if self.live and now >= min(self.deadline, self.watchdog):
             self.stop()
@@ -268,6 +278,8 @@ class Room:
 
     def receive(self, user, msg):
         if user not in self.peers or msg == b"PING":
+            return
+        if self.conversations and self.conversations.receive(user, msg):
             return
         if self.speaker_action and (m := re.fullmatch(rb"(BEGIN|FINISH|QA|NEXT) ([0-9]{1,10})", msg)):
             self.speaker_action(user, m[1].decode().lower(), int(m[2]))

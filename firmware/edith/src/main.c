@@ -150,7 +150,7 @@ static void draw_rows(int y) {
         return;
     }
     if (stage.mode != ST_IDLE) {
-        card_stage(strip, y, STRIP_H, stage.mode, stage_value);
+        card_stage(strip, y, STRIP_H, stage.mode, stage_value, stage.live_only);
         return;
     }
     if (meeting.state != MEET_IDLE && view.state == EDITH_QUESTION_IDLE) {
@@ -330,7 +330,7 @@ static void usb_input(int c, uint32_t now) {
     if (c == 'i') power_interval();
     if (c == 'w') wake_request(&wake, now, WAKE_SERIAL);
     if (update_locked()) return;
-    if (c == 'b' && edith_question_view().state == EDITH_QUESTION_IDLE && !edith_question_checking()) radio_find(now);
+    if (c == 'b' && edith_question_view().state == EDITH_QUESTION_IDLE && !edith_question_checking()) radio_find(now, false);
     if ((c == 'j' || c == 't') && !store_request(c)) ESP_LOGW(TAG, "storage busy");
 }
 
@@ -513,7 +513,7 @@ void app_main(void) {
         int tap = button_taps(&taps, &button, action, now, available, view.generation, name_card.started_ms);
         if (tap == TAP_SINGLE && prompt_ready) edith_question_single_tap(view.generation);
         if (action == BUTTON_LONG && !timer_visible && stage.mode == ST_IDLE && !update_locked() && view.state == EDITH_QUESTION_IDLE &&
-            !edith_question_checking()) radio_find(now);
+            !edith_question_checking()) radio_find(now, memory.ready);
         uint32_t previous_power_wakes = wake.count[WAKE_POWER];
         if (wake_power_key(&wake, &power, now, gpio_get_level(PIN_POWER) == 0,
                            backlight, display_required())) power_off();
@@ -524,8 +524,8 @@ void app_main(void) {
         }
         // A held discovery key or a press before the prompt was drawn cannot consent.
         if (meeting_shown && !plus && !minus && !button.down && !minus_button.down) released = true;
-        bool accept = released && action == BUTTON_PRESS && !minus;
-        bool decline = released && minus_action == BUTTON_PRESS;
+        bool accept = stage.mode == ST_IDLE && !timer_visible && released && action == BUTTON_PRESS && !minus;
+        bool decline = stage.mode == ST_IDLE && !timer_visible && released && minus_action == BUTTON_PRESS;
         radio_tick(now, accept, decline);
         power_tick(now, lit);
         turn_t previous_angle = rotation.angle;
@@ -558,7 +558,17 @@ void app_main(void) {
         uint32_t elapsed = now - name_card.started_ms;
         uint32_t remaining = lcd_ok && name_card.visible && elapsed < name_card.lifetime_ms ?
                              name_card.lifetime_ms - elapsed : 0;
-        fleet_tick(now, radio_active() || (next.state != EDITH_QUESTION_IDLE && !next.wireless) ||
+        meet_view_t current_meeting = radio_meeting();
+        bool linked = current_meeting.state == MEET_LINKED;
+        bool saved = current_meeting.state == MEET_SAVED;
+        bool near = (linked || saved) && current_meeting.durable && memory.ready &&
+                    stage.mode == ST_IDLE && !timer_visible && remaining && radio_near(now);
+        if (!radio_active()) memory.paired = false;
+        else if (!memory.ready) memory.paired = true; // never resume on reconnect
+        memory_step(&memory, (uint64_t)esp_timer_get_time()/1000, near && linked, near && saved,
+                    decline, assignment_partner(), assignment_encounter());
+        radio_hold(now, memory.key != 0);
+        fleet_tick(now, (radio_active() && !radio_coexist()) || (next.state != EDITH_QUESTION_IDLE && !next.wireless) ||
                    edith_question_checking(), remaining);
         // A wireless offer can change the view. Draw it before accepting a press.
         next = edith_question_view();
@@ -567,14 +577,15 @@ void app_main(void) {
                                          next.state == EDITH_QUESTION_IDLE);
         bool verified = radio_verified();
         meet_view_t prompt = radio_meeting();
-        bool transition = meeting.state != prompt.state;
+        prompt.memory = memory.key != 0;
+        bool transition = meeting.state != prompt.state || meeting.memory != prompt.memory;
         if (transition) {
             meeting_shown = released = false;
             ESP_LOGI(TAG, "meeting state %d", (int)prompt.state);
         }
         bool started = next_card && agenda_started(next_card, now);
         bool notice = podium_alert(&podium, now);
-        bool on_stage = podium_active(&podium, now, stage.mode != ST_IDLE) && !stage_mic(&stage);
+        bool on_stage = podium_active(&podium, now, stage.mode != ST_IDLE) && !stage_mic(&stage) && !memory.key;
         int seconds = on_stage ? podium_seconds(&podium, now) : 0;
         bool redraw_timer = timer_visible != on_stage || timer_seconds != seconds ||
                             notice || agenda_connected != agenda_online();
@@ -623,14 +634,16 @@ void app_main(void) {
             drew = lcd_draw() && set_backlight(true);
         }
         if (meeting.state != MEET_IDLE && (changed || !meeting_shown)) {
-            meeting_shown = drew && view.state == EDITH_QUESTION_IDLE;
+            meeting_shown = drew && view.state == EDITH_QUESTION_IDLE && !timer_visible && stage.mode == ST_IDLE;
             if (!meeting_shown) released = false;
             else if (transition) ESP_LOGI(TAG, "meeting prompt drawn %d", (int)meeting.state);
         }
         podium.shown = timer_visible && lcd_ok && backlight && lit && (!changed || drew);
         if (!podium.shown) podium.released = false;
-        if (stage.mode != ST_IDLE)
-            stage_drawn(i2c, audio_ok && lcd_ok && backlight && lit && (!changed || drew));
+        bool visible = audio_ok && lcd_ok && backlight && lit && (!changed || drew);
+        if (memory.key)
+            memory_drawn(&memory, stamp, visible && meeting_shown && !timer_visible && stage.mode == ST_IDLE);
+        stage_drawn(i2c, visible);
         if (view.wireless)
             edith_question_prompt(view.generation, lit && backlight && lcd_ok && (!changed || drew));
         if (view.state == EDITH_QUESTION_SHOW_RECORDING && drew)
