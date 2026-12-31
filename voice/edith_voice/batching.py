@@ -35,6 +35,11 @@ class BatchDecoder:
             self.queue.put((features, future))
         return future.result()
 
+    def submit_whisper(self, features):
+        from faster_whisper.audio import pad_or_trim
+
+        return self(pad_or_trim(features))
+
     def _run(self):
         last = 0.0
         while True:
@@ -69,7 +74,7 @@ class BatchDecoder:
 
 
 class BatchedWhisper:
-    def __init__(self, local, size):
+    def __init__(self, local, size, *, decoder_factory=BatchDecoder):
         import numpy as np
         from faster_whisper import BatchedInferencePipeline
         from faster_whisper.tokenizer import Tokenizer
@@ -85,7 +90,7 @@ class BatchedWhisper:
                                            task="transcribe", multilingual=multilingual,
                                            vad_filter=False, without_timestamps=True)
         self.options = info.transcription_options
-        self.decoder = BatchDecoder(self._decode, size)
+        self.decoder = decoder_factory(self._decode, size)
 
     def close(self):
         self.decoder.close()
@@ -98,7 +103,6 @@ class BatchedWhisper:
                 for row in rows]
 
     def __call__(self, audio):
-        from faster_whisper.audio import pad_or_trim
         from faster_whisper.vad import collect_chunks
 
         clip = for_reader(audio)
@@ -109,7 +113,7 @@ class BatchedWhisper:
             return self.local(clip.audio)
         features = self.local.model.feature_extractor(chunks[0])[..., :-1]
         try:
-            text = self.decoder(pad_or_trim(features))
+            text = self.decoder.submit_whisper(features)
         except Exception:
             # A collective decode failure must not trigger a batch of cloud uploads.
             text = None

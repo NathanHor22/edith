@@ -8,7 +8,8 @@ from collections import Counter
 from pathlib import Path
 from threading import Lock
 
-from edith_voice.batching import BatchedWhisper
+from adaptive import AdaptiveDecoder
+from edith_voice.batching import BatchDecoder, BatchedWhisper
 from edith_voice.worker import LocalWhisper
 from short_gate import HAN, LATIN, MIXED_CUTOFF, STRICT_CUTOFF
 
@@ -61,7 +62,9 @@ def serialize_batches(*decoders):
         return run
 
     for decoder in decoders:
-        if decoder is not None:
+        if isinstance(decoder, AdaptiveDecoder):
+            decoder.device = lock
+        elif decoder is not None:
             decoder.decode = guarded(decoder.decode)
 
 
@@ -194,7 +197,7 @@ class FusedEncoder:
 class TrialLarge(BatchedWhisper):
     """Only the local batched pass uses the new encoder. Count even small batches."""
 
-    def __init__(self, path, size, engine):
+    def __init__(self, path, size, engine, *, adaptive=False):
         if engine not in ("fp16", "int8", "fused", "checked", "stable"):
             raise ValueError("unknown Large engine")
         precision = "int8_float16" if engine == "int8" else "float16"
@@ -206,7 +209,7 @@ class TrialLarge(BatchedWhisper):
         self.batches = Counter()
         self.failures = 0
         self.reference = None
-        super().__init__(local, size)
+        super().__init__(local, size, decoder_factory=AdaptiveDecoder if adaptive else BatchDecoder)
         try:
             if encoder:
                 # Never replace the original encoder on the shared model.

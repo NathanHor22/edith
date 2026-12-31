@@ -366,6 +366,9 @@ def main():
                         help="after a private burst, score the completed drafts against ordered references")
     parser.add_argument("--score-joined-from", type=Path,
                         help="verify each long synthetic clip against its cyclic source WAVs")
+    wording = parser.add_mutually_exclusive_group()
+    wording.add_argument("--save-wording", type=Path, help="write per-fixture synthetic scores to a new file")
+    wording.add_argument("--compare-wording", type=Path, help="check scores against a synthetic control file")
     parser.add_argument("--online", type=int, help="total connected badges, including silent listeners")
     parser.add_argument("--closing-rush", type=int, default=0, help="finish the last N private questions together")
     parser.add_argument("--measure-gpu", type=int, metavar="INDEX",
@@ -401,6 +404,12 @@ def main():
         parser.error("use 1 to 500 clips with assertions enabled")
     if args.score_joined_from and not args.score_references:
         parser.error("--score-joined-from needs --score-references")
+    if (args.save_wording or args.compare_wording) and not args.score_references:
+        parser.error("wording checks require --score-references")
+    if args.save_wording and args.save_wording.exists():
+        parser.error("choose a new control file")
+    if args.compare_wording and not args.compare_wording.is_file():
+        parser.error("missing control file")
     if args.score_references:
         if not args.private or args.spread is not None:
             parser.error("scoring requires a simultaneous private burst without spread labels")
@@ -447,6 +456,14 @@ def main():
                         with store.transaction() as db:
                             rows = db.execute("SELECT device,transcript FROM questions").fetchall()
                         print("Completed draft scores", score_burst(refs, rows), flush=True)
+                        if args.save_wording or args.compare_wording:
+                            from score import compare_wording
+
+                            changes = compare_wording(refs, rows, save=args.save_wording, compare=args.compare_wording)
+                            if changes is not None:
+                                print("Changed fixture indices", changes, flush=True)
+                                if changes["worse_edits"] or changes["lost_phrases"]:
+                                    raise RuntimeError("wording regression on a synthetic fixture")
                     return
                 asyncio.run(upload(url, staff, badges, clips, store.lease_limit))
         # Deliberately restart the service before draining the persisted backlog.

@@ -1,5 +1,6 @@
 """Compare local ASR drafts with reference text. Never print speech or call a provider."""
 import argparse
+import hashlib
 import json
 import re
 import unicodedata
@@ -137,6 +138,36 @@ def score_burst(references, rows):
         result.pop("missed_clips")
         result.pop("alternative_only")
     return result
+
+
+def compare_wording(references, rows, *, save=None, compare=None):
+    """Only for synthetic fixtures, after score_burst verified the device IDs."""
+    def digest(value):
+        return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
+
+    by_device = dict(rows)
+    scores = []
+    for i, line in enumerate(references):
+        draft = by_device[f"badge-{i}"]
+        result = evaluate([line], [draft])
+        scores.append([result["edits"], result.get("phrase_hits", 0), digest(units(draft))])
+    control = {"references": digest(references), "scores": scores}
+    if save is not None:
+        with save.open("x", encoding="utf-8") as output:
+            json.dump(control, output)
+        return
+    baseline = json.loads(compare.read_text(encoding="utf-8"))
+    if baseline["references"] != control["references"]:
+        raise ValueError("different synthetic references or badge order")
+    changes = {"worse_edits": [], "lost_phrases": [], "changed_words": []}
+    for i, (old, new) in enumerate(zip(baseline["scores"], scores, strict=True)):
+        if new[0] > old[0]:
+            changes["worse_edits"].append(i)
+        if new[1] < old[1]:
+            changes["lost_phrases"].append(i)
+        if new[2] != old[2]:
+            changes["changed_words"].append(i)
+    return changes
 
 
 def main():
