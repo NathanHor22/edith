@@ -23,6 +23,35 @@ or transcript is written by this path. People can identify themselves in
 their own words. Close clears the cards. Do not promise operator anonymity.
 The pilot groups matching wording and has no abuse classifier.
 
+## Start the venue service
+
+Use the existing venue pilot setup, event ID and enrolled Wi-Fi profiles.
+Install the locked pilot dependencies with the trial extra. In the shell
+running the venue service set the following before launching the pilot.
+
+```powershell
+$env:EDITH_STAGE_EVENT = "your-event"
+$env:EDITH_STAGE_PROFILES = "D:\EDITH\profiles"
+$env:EDITH_STAGE_MODEL = "D:\EDITH\models\turbo-1"
+$env:EDITH_STAGE_DEVICE = "cpu"
+$env:EDITH_STAGE_OUTPUT = "Headphones"
+uv run --project pilot --locked --extra trial python -m pilot.launcher --data-dir D:\EDITH\pilot
+```
+
+Use the appropriate local output name or numeric PortAudio device index.
+If omitted, the PC default is used. The model is a local Faster-Whisper
+directory. Omitting it disables board transcription. The initial badge
+firmware may still offer Anon in live-only mode. The service rejects the
+attempt before collecting any frames. Use a model for mixed rehearsals.
+Do not run the old question relay alongside the new stage.
+
+Open the [venue viewer](../desktop/venue.py) with the release executable
+and matching event. The viewer sends only authenticated control commands.
+The PC plays PCM through PortAudio in the Python venue service. A separate
+watchdog closes the room after six seconds without an authenticated viewer.
+A profile refresh removes excluded or expired devices. A restart requires
+a fresh Open. The existing USB shortcut uses the earlier recorded trial.
+
 ## Verification
 
 Run the firmware host tests and pilot/tests/test_stage.py. The 500-client

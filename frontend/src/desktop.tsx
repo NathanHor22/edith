@@ -14,6 +14,7 @@ async function call(command: string, signal: AbortSignal, args: Record<string, u
 }
 
 const desk: Desk = {
+  stage: (_, signal, body) => call("stage", signal, { body }),
   fleet: (_, signal) => call("fleet", signal),
   start: (_, signal, room, operation) => call("start", signal, { room, operation }),
   change: (_, signal, edit) => call("change", signal, { edit }),

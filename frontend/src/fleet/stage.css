@@ -1,0 +1,12 @@
+.host.stage header {flex-wrap:wrap;padding-block:.7rem}
+.host.stage .stage-center {text-align:center;padding:2rem 1rem}
+.stage-center h2 {font:650 clamp(2rem,5vw,5rem)/1.06 "Segoe UI",sans-serif;letter-spacing:-.05em;margin:0}
+.stage-center p {color:var(--pale);font-size:clamp(1rem,1.6vw,1.6rem);margin:1.25rem auto 2rem}
+.stage-wave {display:flex;align-items:center;justify-content:center;gap:.46rem;margin-bottom:2rem}
+.stage-wave i {background:var(--ice);border-radius:99px;width:.35rem}
+.stage[data-live=true] .stage-wave i {background:#ff9a83}
+.host.stage .control.proceed {background:var(--ice);color:#102d37;border:none;padding-inline:2em}
+.host.stage .control.proceed:enabled:hover {background:white}
+.host.stage .control.silence {border-color:#ff9a83;color:#ffc9bb}
+.host.stage .control:disabled {opacity:.5}
+@media(max-width:680px) {.host.stage .room-title {display:none}.host.stage header{gap:.5rem}}

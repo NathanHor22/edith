@@ -155,6 +155,18 @@ struct Edit {
 }
 
 #[tauri::command]
+async fn stage(desk: State<'_, Desk>, body: serde_json::Value) -> Result<Reply> {
+    let c = desk.connection()?;
+    send(
+        desk.client
+            .post(format!("{}/venue/v1/events/{}/stage", c.url, c.event))
+            .json(&body),
+        c,
+    )
+    .await
+}
+
+#[tauri::command]
 async fn change(desk: State<'_, Desk>, edit: Edit) -> Result<Reply> {
     let c = desk.connection()?;
     if !valid(&edit.control) {
@@ -323,6 +335,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             connect,
             fleet,
+            stage,
             change,
             start,
             subscribe,

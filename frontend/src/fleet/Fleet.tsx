@@ -183,6 +183,8 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
   </section>;
 }
 
+import { StageBoard } from "./StageBoard";
+
 export function Fleet({ desk = httpDesk, initial }: { desk?: Desk; initial?: Operator }) {
   const { status, error, connect, leave, busy, session, refresh } = useFleet(desk, initial);
   const [board, setBoard] = useState<Connection>();
@@ -261,10 +263,11 @@ export function Fleet({ desk = httpDesk, initial }: { desk?: Desk; initial?: Ope
       !/^[a-zA-Z0-9_-]{1,90}$/.test(room) ? "Choose a room in Badges." :
       !readyCount ? "No badges ready. Open Badges to connect one." : "";
     return <>
+      {frame?.stage ? <StageBoard desk={desk} operator={session} manage={() => panel.current?.showModal()} /> :
       <HostBoard session={board} leave={leave} start={() => change()} task={task} ready={readyCount}
         wired={!!frame?.wired} reader={frame?.reader} available={frame?.available.length ?? 0} assigned={frame?.badges.length ?? 0}
         manage={() => panel.current?.showModal()} message={message} unavailable={unavailable}
-        reserved={current && (current.id ? "active" : "busy")} />
+        reserved={current && (current.id ? "active" : "busy")} />}
       <dialog ref={panel} id="fleet-panel" aria-label="Badge fleet">
         <div className="panel-tools">
           {frame?.wired ? <h2 id="panel-heading">Badges</h2> : <span id="signal" role="status" data-state={stale || !frame ? "stale" : "live"}>

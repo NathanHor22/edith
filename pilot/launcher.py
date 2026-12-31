@@ -167,7 +167,14 @@ def create_app(settings: Settings, voice_path: Path, *, clock=time.time, screen_
         store = PilotVoiceStore(voice_path, venue_path, clock=clock)
         app.state.voice_store = store
         start = len(app.routes)
+        stage = None
         try:
+            from pilot.stage_service import StageService
+            stage = StageService.configured(settings, store)
+            if stage:
+                store.stage_event = stage.event
+                venue.include_router(stage.router())
+                stage.start()
             venue.include_router(voice_credentials(settings, store))
             venue.include_router(fleet.router(settings, store))
             app.include_router(fleet.pages())
@@ -188,6 +195,8 @@ def create_app(settings: Settings, voice_path: Path, *, clock=time.time, screen_
             app.mount("/voice", voice)
             yield
         finally:
+            if stage:
+                await stage.shutdown()
             del app.routes[start:]
             del app.state.voice_store
             store.close()
