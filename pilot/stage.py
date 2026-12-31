@@ -128,6 +128,7 @@ class Room:
         self.revision = 0
         self.clips, self.jobs, self.cards = {}, {}, {}
         self.worker = asyncio.Lock()
+        self.speaker_action = None
         self.positions_dirty = False
 
     def attach(self, user, send):
@@ -266,7 +267,12 @@ class Room:
             self.tell(user, "POSTED")
 
     def receive(self, user, msg):
-        if not self.open or user not in self.peers or msg == b"PING":
+        if user not in self.peers or msg == b"PING":
+            return
+        if self.speaker_action and (m := re.fullmatch(rb"(BEGIN|FINISH|QA|NEXT) ([0-9]{1,10})", msg)):
+            self.speaker_action(user, m[1].decode().lower(), int(m[2]))
+            return
+        if not self.open:
             return
         now = self.clock()
         if len(msg) == FRAME + 5:

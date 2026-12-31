@@ -1,6 +1,8 @@
 """One optional, local venue stage. The USB trial never enables this service."""
 import asyncio
 import os
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 import time
 from typing import Literal
@@ -10,13 +12,19 @@ from pydantic import BaseModel, ConfigDict
 
 from edith_venue.deps import Principal, require_operator
 from edith_venue.errors import ApiError
-from pilot import questions, wireless
+from pilot import questions, wireless, programme_import
+from pilot.programme import Programme
 from pilot.stage import Playback, Room, serve_badge
 
 
 class Command(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["status", "open", "next", "mute", "close"]
+    action: Literal["status", "open", "next", "mute", "close", "preview", "programme", "begin", "extend", "finish"]
+    text: str = ""
+    name: str = ""
+    day: str = ""
+    offset: int = 0
+    version: int = 0
     revision: int = 0
 
 
@@ -31,6 +39,10 @@ class StageService:
         self.error = ""
         self.loading = bool(model)
         self.eligible = False
+        self.programme = Programme(Path(settings.database_path).with_name("programme.sqlite3"), event) if settings else None
+        self.room.speaker_action = self.speaker
+        self.delivered = {}
+        self.last_sync = 0
 
     @classmethod
     def configured(cls, settings, store):
@@ -84,11 +96,68 @@ class StageService:
                     self.tasks[user] = radio, asyncio.create_task(serve_badge(self.room, radio))
             await asyncio.sleep(1)
 
+    def directory(self):
+        names, owners = {}, {}
+        with closing(sqlite3.connect(self.settings.database_path)) as conn:
+            rows = conn.execute("""SELECT a.assignment_id,r.name FROM assignments a JOIN registrants r
+                ON a.event_id=r.event_id AND a.registrant_id=r.registrant_id
+                WHERE a.event_id=? AND a.status='active' AND a.return_operation IS NULL
+                AND a.credential_expires_at>? AND r.status='active'""", (self.event, self.store.clock()))
+            for owner, name in rows:
+                code = owner[:8].upper()
+                if code in names:
+                    raise ValueError("Ambiguous badge code")
+                names[code] = name
+                owners[code] = owner
+        return names, owners
+
+    def distribute(self, now):
+        if not self.programme or not self.programme.state["version"]:
+            return
+        plan = self.programme
+        version = plan.state["version"]
+        rows = plan.packets(now)
+        for user in set(self.delivered) - self.room.peers.keys():
+            del self.delivered[user]
+        for user, send in self.room.peers.items():
+            cue = plan.cue(now, user)
+            role = cue.split()[0]
+            old = self.delivered.get(user)
+            if not old or old[:2] != (send, version):
+                for row in rows:
+                    send(row)
+                send("BEGAN" if plan.running else "PENDING")
+            if not old or old != (send, version, role) or now % 20 == 0:
+                send(cue)
+            self.delivered[user] = (send, version, role)
+
+    def speaker(self, user, action, version):
+        plan = self.programme
+        if not plan or not plan.current or plan.current["owner"] != user or version != plan.state["version"]:
+            return
+        try:
+            if action in ("begin", "finish"):
+                plan.act(action, version, int(self.store.clock()), user)
+                if action == "finish" and self.room.open:
+                    self.room.control("close", 0)
+            elif plan.running and self.eligible and time.monotonic() - self.seen < 5:
+                if action == "qa" and not self.room.open:
+                    self.room.control("open", self.room.revision)
+                elif action == "next" and self.room.answering:
+                    self.room.control("next", self.room.revision)
+        except (RuntimeError, ValueError, sqlite3.Error):
+            self.room.tell(user, "RETRY")
+
     async def monitor(self):
         while True:
             if self.room.open and time.monotonic() - self.seen > 6:
                 self.room.control("close", 0)
             self.room.tick()
+            if self.programme:
+                now = int(self.store.clock())
+                if now != self.last_sync:
+                    self.last_sync = now
+                    self.distribute(now)
             await asyncio.sleep(.05)
 
     async def load(self):
@@ -127,7 +196,37 @@ class StageService:
             self.seen = time.monotonic()
             if body.action == "open" and not (self.eligible and self.room.peers):
                 raise ApiError(409, "not_ready", "Connect a badge first")
-            if body.action != "status":
+            now = int(self.store.clock())
+            plan = self.programme
+            if body.action in ("preview", "programme"):
+                if len(body.text) > 5600000 or len(body.name) > 255:
+                    raise ApiError(413, "too_large", "Use a smaller document")
+                try:
+                    text = body.text.strip()
+                    if body.action == "preview":
+                        if body.name:
+                            text = await asyncio.to_thread(programme_import.extract, body.name, text)
+                        elif text.startswith(("https://", "evt-")) and "\n" not in text:
+                            text = await asyncio.to_thread(programme_import.luma, text)
+                    names, owners = await asyncio.to_thread(self.directory)
+                    preview = programme_import.preview(text, names)
+                    if body.action == "preview":
+                        return dict(preview, version=plan.state["version"])
+                    if body.version != plan.state["version"] or self.room.open:
+                        raise ApiError(409, "schedule_changed", "Refresh the agenda")
+                    plan.replace(body.day, body.offset, preview["rows"], owners)
+                except ApiError:
+                    raise
+                except Exception:
+                    raise ApiError(422, "invalid_agenda", "Check the timed sessions or paste text") from None
+            elif body.action in ("begin", "finish", "extend"):
+                try:
+                    plan.act(body.action, body.version, now)
+                    if body.action == "finish" and self.room.open:
+                        self.room.control("close", 0)
+                except ValueError:
+                    raise ApiError(409, "schedule_changed", "Refresh the agenda") from None
+            elif body.action != "status":
                 try:
                     accepted = self.room.control(body.action, body.revision)
                 except Exception:
@@ -135,5 +234,5 @@ class StageService:
                     raise ApiError(503, "output_failed", "Check audio output") from None
                 if not accepted:
                     raise ApiError(409, "old_action", "Room state changed")
-            return dict(self.room.snapshot(), error=self.error, loading=self.loading)
+            return dict(self.room.snapshot(), error=self.error, loading=self.loading, programme=plan.snapshot(now))
         return routes
