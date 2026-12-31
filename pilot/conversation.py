@@ -235,6 +235,9 @@ class Conversations:
             async with self.room.worker:
                 if s.key not in self.sessions:
                     return
+                if not await self.room.can_decode() or s.key not in self.sessions:
+                    self.drop(s)
+                    return
                 text = await asyncio.to_thread(transcribe, self.room.reader, audio)
                 audio.clear()
                 if s.key not in self.sessions:

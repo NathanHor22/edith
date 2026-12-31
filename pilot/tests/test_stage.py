@@ -68,6 +68,11 @@ def test_500_first_press_and_handover():
     assert not r.output.frames and r.live is None
     r.control("close", 0)
     assert not r.open and not r.waiting and all(row[-1] == "CLOSE" for row in log)
+    r.control("open", r.revision)
+    r.receive(0, b"JOIN 1")
+    assert not r.live and not r.waiting  # repeated request from closed turn
+    r.receive(0, b"JOIN 2")
+    assert r.live == (0, 2)
 
 
 def test_loss_reconnect_and_timeout():
@@ -131,8 +136,32 @@ def test_closed_room_rejects_late_text():
         pending = r.jobs[1][0]
         r.control("close", 0)
         r.control("open", r.revision)
+        assert not r.buffered
         await pending
         assert not (r.cards or r.clips or r.jobs or r.output.frames)
+    asyncio.run(run())
+
+
+def test_slow_reader_progress_cancel_and_expiry():
+    async def run():
+        r, log, now = setup(3, lambda _: "Can we join?")
+        async with r.worker:
+            for i in range(3):
+                r.receive(i, b"ANON 1")
+                for _ in range(10):
+                    r.receive(i, packet(b"A"))
+                r.receive(i, b"POST 1")
+            assert log[2][-1] == "QUEUED 1 3"
+            tasks = [j[0] for j in r.jobs.values()]
+            r.receive(1, b"CANCEL 1")
+            now[0] += 70
+            r.tick()
+            assert set(r.buffered) == {0, 2} and log[2][-1] == "QUEUED 1 2"
+            now[0] += 226
+            r.tick()
+            assert not r.buffered and not r.jobs and log[0][-1] == "FAILED"
+        await asyncio.gather(*tasks)
+        assert not r.cards
     asyncio.run(run())
 
 

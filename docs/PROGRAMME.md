@@ -45,7 +45,15 @@ item raises a visible conflict for the organiser. The estimate can move past
 a protected time, but the application cannot cancel a talk or force a hard
 venue cutoff. No continuous microphone monitoring is involved.
 
-## Badge rehearsal on 0.57.0
+Opening Q&A during a talk also starts its immediately adjacent Q&A slot
+if that slot has no other speaker. The current speaker keeps control and
+any unused talk time. With fewer than 20 seconds remaining in the running
+slot the controller stops taking requests. The audience board stays visible.
+An existing live turn or accepted upload can finish. Extending the session
+by five minutes lets people join again. A finish or explicit close clears
+the board and cancels unfinished submissions. Handle those before ending.
+
+## Badge rehearsal on 0.58.0
 
 Browse the schedule with the badge buttons. Check the current item and the
 next item after an edit and after a reconnect. The assigned speaker gets a

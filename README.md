@@ -5,9 +5,11 @@
 Edith is a wearable for a single event. Two attendees can choose each other, even without a
 recommendation. They should leave with a private email containing only the contact details
 each person agreed to share. A separate, deliberate action lets them ask the speaker a
-question. Networking never records a conversation.
+question. Ordinary networking keeps the microphone off. An optional
+[meeting rehearsal](docs/MEETING-PILOT.md) tests private follow-ups for pairs
+who both opted in at check-in.
 
-**Current stage — compact firmware 0.55.1 source and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.58.0 source and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 supports [verified check-in and return](pilot/README.md#enrolled-badges), lift and button wake,
 six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. Two physical badges authenticated in both directions.
@@ -22,7 +24,7 @@ shows assigned badges, voltage, firmware, storage and Q&A control status.
 Staff can [update returned badges](pilot/UPDATES.md)
 one at a time over Wi-Fi, with USB supervision and automatic rollback during the trial boot. The separate
 [fleet tools](fleet/README.md) analyse saved observations. The pilot uses synthetic attendees.
-After check-in and Wi-Fi setup, the host can open [wireless Q&A](pilot/README.md#wireless-qa)
+In the completed-file trial, the host can open [wireless Q&A](pilot/README.md#wireless-qa)
 from the dashboard. Only the wearer can start the microphone. The laptop retrieves
 each question with a permit. As soon as local transcription finishes, the
 question appears on the board. Repeated wording gets one row and a count.
@@ -35,13 +37,13 @@ compresses audio on the badge while the wearer speaks. Only a completed
 question can be saved or uploaded. A 20-second test clip takes 51,714 bytes
 in Opus. Speech quality and latency in a crowded room still need measurement.
 
-**Next up — [live Q&A and conversation memory](docs/LIVE-QA.md).** The
-first valid request will open one live microphone through the venue PC.
-Only an anonymous text question will use a temporary recording. The current
-pilot above still uploads completed questions and can identify the wearer.
-Guests will be able to opt in to conversation memory once at check-in.
-When two participating guests connect their badges, memory will start
-without another prompt.
+**Wireless stage pilot.** The Tauri venue window has a separate
+[live microphone and anonymous board](docs/STAGE.md). One current grant
+routes to the PC output. Anonymous questions appear as text and counts.
+[Agenda import and speaker controls](docs/PROGRAMME.md) use the same
+connection. Start with synthetic accounts. No physical PA, 500-radio or
+all-day battery qualification has been completed for this build. The USB
+shortcut still launches the completed-file trial.
 
 Manual voice notes have been retired. Tap **+** for the
 [agenda](pilot/README.md#personal-agenda) when loaded. Existing encrypted

@@ -178,7 +178,7 @@ def preview(text, known):
         raise ValueError("Supply one day with 1 to 24 timed sessions")
     estimated = rows[-1]["end"] is None
     for i, row in enumerate(rows):
-        limit = rows[i+1]["start"] if i+1 < len(rows) else 1440
+        limit = rows[i+1]["start"] if i+1 < len(rows) else 1439
         if row["end"] is None:
             row["end"] = min(limit, row["start"] + 30) if i+1 == len(rows) else limit
         if not row["start"] < row["end"] <= limit or row["kind"] not in ("talk", "break", "fixed", "qa"):

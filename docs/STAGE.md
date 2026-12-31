@@ -1,6 +1,6 @@
 # EDITH wireless stage pilot
 
-Firmware 0.56.0 and pilot/stage.py add a separate rehearsal path. The
+Firmware 0.58.0 and pilot/stage.py provide a separate rehearsal path. The
 original USB and completed-file paths continue to work. No production
 unit was flashed. Use an enrolled, continuously connected badge with a
 current assignment. The radio upgrades the existing authenticated Q&A
@@ -23,6 +23,15 @@ or transcript is written by this path. People can identify themselves in
 their own words. Close clears the cards. Do not promise operator anonymity.
 The pilot groups matching wording and has no abuse classifier.
 
+After a confirmed recording the badge shows its position among pending
+submissions. Minus cancels. After the initial receipt it may sleep while the
+PC works. The screen wakes for success or failure. Live traffic and anonymous
+traffic are separate. A confirmed upload has up to 295 seconds in RAM
+for local inference. The badge's acknowledgement timeout is five minutes.
+Neither limit changes the one-minute performance target. A loss of the
+connection, a closed room or a badge cancellation discards pending work.
+Running native inference can finish but its result will be ignored.
+
 ## Start the venue service
 
 Use the existing venue pilot setup, event ID and enrolled Wi-Fi profiles.
@@ -43,6 +52,8 @@ and cublasLt64_12.dll on the process PATH before launching on Windows. Set
 EDITH_STAGE_DEVICE to cuda. EDITH_STAGE_BATCH defaults to eight on CUDA
 and one on CPU. Independent questions enter the existing batched reader
 without concatenating recordings. Choose 1 to run the single reader.
+Set EDITH_STAGE_COOLING to 1 to check GPU 0 using nvidia-smi and pause
+new work at 78 °C until 68 °C. Set this before running a burst test.
 Test with EDITH_TEST_STAGE_MODEL pointing at the local model directory
 and run pilot/tests/test_stage_speech.py on Windows. It synthesises two
 English phrases in memory with the David system voice. It does not sample
@@ -60,6 +71,46 @@ The PC plays PCM through PortAudio in the Python venue service. A separate
 watchdog closes the room after six seconds without an authenticated viewer.
 A profile refresh removes excluded or expired devices. A restart requires
 a fresh Open. The existing USB shortcut uses the earlier recorded trial.
+
+## Mixed-load rehearsal on 31 December 2026
+
+One RTX 3060 12 GB, local turbo-1 pack, one synthetic live sender and 499
+anonymous submissions. The test paced generated PCM in memory at 20 ms per
+frame, with a false second live sender on every tick. The board input used
+four repeated English phrases, 3.78 to 4.12 seconds including silence.
+Every submission was decoded independently. The timer began when all
+completed clips were submitted. The output was a test sink.
+
+* The initial eight-slot run expired 310 submissions at the old 58-second
+  cutoff. 189 had posted. That result prompted the bounded queue change.
+* In the revised 16-slot run, 175 posted within 60 seconds and all 499
+  posted by 203.72 seconds. First result at 1.02 seconds. The four card
+  counts were 125, 124, 125 and 125. Cooling paused new work for 83 seconds.
+  All 900 live frames reaching the test sink came from the authorised sender.
+  The 99th percentile input scheduling delay was 39 ms. This is not a
+  microphone-to-PA latency measurement.
+* In a separate warm eight-slot smoke test, the local reader took 0.44 s
+  for a synthetic promise and 0.42 s for a battery question. Eight more
+  copies of the question took 2.52 s. These samples do not establish
+  noisy-room accuracy, multilingual accuracy or real speech throughput.
+
+The burst checks eventual completion and source isolation. It misses the
+one-minute target. Other software checks ran on the PC during the second
+burst. The different cutoff and cooling settings prevent a direct speed
+comparison. The default remains eight slots. Before deployment repeat
+with 500 distinct recordings, realistic lengths and physical radios.
+
+With the pilot environment, Windows David voice and local CUDA libraries
+on PATH, rerun from the repository root. Use a dedicated test machine.
+
+```powershell
+$env:EDITH_TEST_STAGE_MODEL = "D:\EDITH\models\turbo-1"
+$env:EDITH_STAGE_DEVICE = "cuda"
+$env:EDITH_STAGE_COOLING = "1"
+$env:EDITH_STAGE_BATCH = "16"
+$env:EDITH_STAGE_BURST_TEST = "1"
+uv run --project pilot --locked --extra trial python -m pytest -q -s pilot/tests/test_stage_burst.py
+```
 
 ## Verification
 

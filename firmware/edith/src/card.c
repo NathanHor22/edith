@@ -252,15 +252,15 @@ void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned val
     rect(s, 0, 194, CARD_W, 46, INK);
     char detail[24] = {0};
     static const char *const names[] = {"", "Questions", "Joining", "In line", "Your turn",
-        "LIVE", "Text only", "Recording", "Sending", "On board", "Try again"};
+        "LIVE", "Text only", "Recording", "Processing", "On board", "Try again"};
     static const char *const tips[] = {"", "Choose how to ask", "Mic off", "", "Mic off",
         "", "No PA playback", "", "Mic off", "Anonymous", "Mic off"};
     static const char *const plus[] = {"", "Live", "Cancel", "Leave", "Talk", "Done",
         "Record", "Send", "", "", ""};
     static const char *const minus[] = {"", "Anon", "Anon", "Anon", "Skip", "Stop",
-        "Back", "Discard", "", "", ""};
+        "Back", "Discard", "Cancel", "", ""};
     if (live_only && mode == ST_READY) snprintf(detail, sizeof detail, "Tap + to ask");
-    if (mode == ST_WAIT) snprintf(detail, sizeof detail, "Position %u", value);
+    if (mode == ST_WAIT || (mode == ST_POST && value)) snprintf(detail, sizeof detail, "Position %u", value);
     if (mode == ST_LIVE || mode == ST_ANON) snprintf(detail, sizeof detail, "%u sec left", value);
     label(s, mark, mode >= ST_CHOICE && mode <= ST_OK ? "ANONYMOUS" : "Q&A", 120, 60, 2, INK);
     label(s, title, names[mode], 120, 115, -1, mode == ST_LIVE ? RGB(180, 28, 22) : INK);

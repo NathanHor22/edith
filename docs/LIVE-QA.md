@@ -4,11 +4,12 @@
 is still speaking. The desktop controls the room. Only one lanyard can reach
 the PA. Require playback to work even with transcription stopped.
 
-**Current status** — 0.55.1 removes manual private voice notes. The existing
-USB and wireless Q&A pilots still collect completed recordings and can show a
-name. Neither is a live microphone or an anonymous submission service. The
-following flow is the design to build. It supersedes earlier recording and
-retention proposals for these modes.
+**Pilot status** — 0.58.0 adds an opt-in [wireless stage](STAGE.md),
+[speaker controls](PROGRAMME.md) and [two-badge memory](MEETING-PILOT.md).
+USB and legacy wireless trials still use completed recordings. The rest of
+this page describes the intended release experience. In particular the
+pilot hides attribution on the board but still authenticates the sender.
+Manual private voice notes remain retired.
 
 ## Question time
 

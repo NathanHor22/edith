@@ -6,7 +6,7 @@ import { Programme, Running, type Plan } from "./Programme";
 
 type Room = {
   programme: Plan;
-  open: boolean; connected: number; waiting: number; state: string; revision: number;
+  open: boolean; held: boolean; processing: number; connected: number; waiting: number; state: string; revision: number;
   loading: boolean; anonymous: boolean; error: string; cards: {text: string; count: number}[];
 };
 
@@ -52,8 +52,8 @@ export function StageBoard({desk, operator, manage}: Props) {
   const live = room?.state === "Live";
   const cards = room?.cards.map(card => ({...card, names: ["Anonymous"]})) ?? [];
   const status = error || room?.error || (!room ? "Connecting…" : !room.connected ?
-    "Waiting for a wireless badge" : room.open ?
-    room.state + " · " + room.waiting + " waiting" :
+    "Waiting for a wireless badge" : room.held ? "No more requests · Extend the session to reopen" : room.open ?
+    room.state + " · " + room.waiting + " waiting" + (room.processing ? " · " + room.processing + " processing" : "") :
     room.loading ? "Loading local transcription…" : room.anonymous ? "Live mic and anonymous questions" : "Live mic only");
   return <div className="host stage" data-live={live} data-filled={!!cards.length}>
     <header>
@@ -63,7 +63,7 @@ export function StageBoard({desk, operator, manage}: Props) {
       <button className="control" id="manage" onClick={manage}>Badges <b>{room?.connected ?? 0} ready</b></button>
       {room?.open && <>
         <button className="control silence" onClick={() => command("mute")}>Mute</button>
-        {room.state === "Answering" && <button className="control proceed" disabled={busy}
+        {!room.held && room.state === "Answering" && <button className="control proceed" disabled={busy}
           onClick={() => command("next")}>Next</button>}
         <button className="control" onClick={() => command("close")}>End Q&amp;A</button>
       </>}
@@ -79,7 +79,7 @@ export function StageBoard({desk, operator, manage}: Props) {
             {[12,26,42,23,55,78,36,60,25,40,18,10].map((height, i) =>
               <i key={i} style={{height}} />)}
           </div>
-          <h2>{!room?.open ? "Ready for questions?" : live ? "Mic is live" :
+          <h2>{!room?.open ? "Ready for questions?" : live ? "Mic is live" : room.held ? "Wrapping up" :
             room.state === "Answering" ? "Answering" : room.state === "Your turn" ? "Calling next speaker" : "Ask away"}</h2>
           <p role="status">{status}</p>
           {!room?.open && <button className="control proceed" disabled={!room?.connected || busy || room.loading}

@@ -2,7 +2,10 @@
 
 One FastAPI process mounts the venue API at `/venue` and the voice API at
 `/voice`. The launcher runs on `127.0.0.1` with venue test delivery.
-It uses one venue SQLite file and one voice SQLite file.
+It uses one venue SQLite file and one voice SQLite file. The optional
+[wireless stage](../docs/STAGE.md) adds a local [programme](../docs/PROGRAMME.md)
+database. The separately enabled [two-badge memory rehearsal](../docs/MEETING-PILOT.md)
+adds an encrypted follow-up store. Both paths use the same local service.
 
 From the repo root, with Python 3.11+, uv and Node.js 22 for the
 [React Q&A dashboard](../voice/README.md#build-and-deploy). FastAPI

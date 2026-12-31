@@ -142,6 +142,23 @@ class StageService:
                 send(cue)
             self.delivered[user] = (send, version, role)
 
+    def sync_intake(self, now):
+        left = self.programme.seconds_left(now) if self.programme else None
+        self.room.intake(left is not None and left < 20)
+
+    def control(self, action, revision):
+        if not self.room.control(action, revision):
+            return False
+        if action == "open" and self.programme:
+            now = int(self.store.clock())
+            try:
+                self.programme.qa_handoff(now)
+                self.sync_intake(now)
+            except Exception:
+                self.room.control("close", 0)
+                raise
+        return True
+
     def speaker(self, user, action, version):
         plan = self.programme
         if not plan or not plan.current or plan.current["owner"] != user or version != plan.state["version"]:
@@ -153,7 +170,7 @@ class StageService:
                     self.room.control("close", 0)
             elif plan.running and self.eligible and time.monotonic() - self.seen < 5:
                 if action == "qa" and not self.room.open:
-                    self.room.control("open", self.room.revision)
+                    self.control("open", self.room.revision)
                 elif action == "next" and self.room.answering:
                     self.room.control("next", self.room.revision)
         except (RuntimeError, ValueError, sqlite3.Error):
@@ -168,6 +185,7 @@ class StageService:
                 now = int(self.store.clock())
                 if now != self.last_sync:
                     self.last_sync = now
+                    self.sync_intake(now)
                     self.distribute(now)
             await asyncio.sleep(.05)
 
@@ -178,6 +196,10 @@ class StageService:
             slots = int(os.getenv("EDITH_STAGE_BATCH", "8" if device == "cuda" else "1"))
             if slots not in range(1, 17):
                 raise ValueError("Choose one to sixteen slots")
+            if device == "cuda" and os.getenv("EDITH_STAGE_COOLING") == "1":
+                from threading import Event
+                from edith_voice.cooling import Cooling
+                self.room.cooling = (Cooling(0, 78, 68), Event())
             self.room.reader = await asyncio.to_thread(
                 local_model, self.model, device=device, workers=slots, batch_size=slots)
             self.room.worker = asyncio.Semaphore(slots)
@@ -195,6 +217,8 @@ class StageService:
             self.background.append(asyncio.create_task(self.load()))
 
     async def shutdown(self):
+        if self.room.cooling:
+            self.room.cooling[1].set()
         if self.memory:
             self.memory.live.interrupt()
             self.memory.live.drafts.clear()
@@ -254,7 +278,7 @@ class StageService:
                     raise ApiError(409, "schedule_changed", "Refresh the agenda") from None
             elif body.action != "status":
                 try:
-                    accepted = self.room.control(body.action, body.revision)
+                    accepted = self.control(body.action, body.revision)
                 except Exception:
                     self.room.control("close", 0)
                     raise ApiError(503, "output_failed", "Check audio output") from None

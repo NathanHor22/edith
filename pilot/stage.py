@@ -123,25 +123,31 @@ class Room:
         self.peers = {}
         self.waiting = OrderedDict()
         self.live = self.called = None
-        self.open = self.answering = False
+        self.open = self.answering = self.held = False
         self.deadline = self.watchdog = 0
         self.revision = 0
         self.clips, self.jobs, self.cards = {}, {}, {}
+        self.buffered, self.last_request, self.hide_at = {}, {}, {}
         self.worker = asyncio.Lock()
         self.speaker_action = self.conversations = None
         self.positions_dirty = False
+        self.next_progress = 0
+        self.cooling = None
+        self.temperature_check = asyncio.Lock()
 
     def attach(self, user, send):
         if user in self.peers:
             raise ValueError("Already connected")
         self.peers[user] = send
-        if self.open:
+        if self.open and not self.held:
             send("OPEN" if self.reader else "LIVEONLY")
         elif self.conversations:
             self.conversations.attach(user)
 
     def detach(self, user):
         self.peers.pop(user, None)
+        self.last_request.pop(user, None)
+        self.hide_at.pop(user, None)
         if self.conversations:
             self.conversations.disconnect(user)
         self.leave(user)
@@ -150,6 +156,20 @@ class Room:
     def tell(self, user, message):
         if user in self.peers:
             self.peers[user](message)
+
+    def intake(self, hold):
+        """Leave the projection visible while the last speaker finishes."""
+        if self.held == hold or not self.open:
+            return
+        self.held = hold
+        self.hide_at.clear()
+        self.revision += 1
+        self.called = None
+        self.waiting.clear()
+        for user in self.peers:
+            if user in self.clips or user in self.jobs or (self.live and self.live[0] == user):
+                continue
+            self.tell(user, "CLOSE" if hold else "OPEN" if self.reader else "LIVEONLY")
 
     def control(self, action, revision):
         # Always accept an emergency stop. Never replay an old Next or Open.
@@ -163,10 +183,11 @@ class Room:
             for send in self.peers.values():
                 send("OPEN" if self.reader else "LIVEONLY")
         elif action == "close":
-            self.open = self.answering = False
+            self.open = self.answering = self.held = False
             self.live = self.called = None
             self.waiting.clear()
             self.output.close()
+            self.hide_at.clear()
             for user in list(self.peers):
                 self.discard(user)
                 self.tell(user, "CLOSE")
@@ -176,7 +197,7 @@ class Room:
         elif action == "mute" and self.open:
             self.stop()
             self.answering = True
-        elif action == "next" and self.open and self.answering:
+        elif action == "next" and self.open and self.answering and not self.held:
             self.answering = False
             self.advance()
         else:
@@ -188,7 +209,7 @@ class Room:
         self.output.flush()
         target = self.live or self.called
         if target:
-            self.tell(target[0], "STOP")
+            self.tell(target[0], "CLOSE" if self.held else "STOP")
         self.live = self.called = None
         self.revision += 1
 
@@ -215,6 +236,8 @@ class Room:
         if self.live and user == self.live[0]:
             self.output.flush()
             self.live = None
+            if self.held:
+                self.tell(user, "CLOSE")
             self.answering = True
             self.revision += 1
         if self.called and user == self.called[0]:
@@ -225,6 +248,10 @@ class Room:
         if self.conversations:
             self.conversations.tick()
         now = self.clock()
+        for user, at in list(self.hide_at.items()):
+            if now >= at:
+                self.hide_at.pop(user)
+                self.tell(user, "CLOSE")
         if self.live and now >= min(self.deadline, self.watchdog):
             self.stop()
             self.answering = True
@@ -238,17 +265,39 @@ class Room:
         for user, (_, started, _) in list(self.clips.items()):
             if now - started > 22:
                 self.discard(user)
-                self.tell(user, "STOP")
+                self.tell(user, "CLOSE" if self.held else "STOP")
+        if self.jobs and now >= self.next_progress:
+            self.next_progress = now + 5
+            for position, user in enumerate(self.jobs, 1):
+                self.tell(user, f"QUEUED {self.last_request[user]} {position}")
         for user, (task, limit) in list(self.jobs.items()):
             if now >= limit:
                 self.discard(user)
-                self.tell(user, "FAILED")
+                self.result(user, "FAILED")
+
+    def result(self, user, message):
+        self.tell(user, message)
+        if self.held:
+            self.hide_at[user] = self.clock() + 2
 
     def discard(self, user):
+        self.buffered.pop(user, None)
         self.clips.pop(user, None)
         self.jobs.pop(user, None)  # Late model results cannot publish.
 
-    async def publish(self, user, samples):
+    async def can_decode(self):
+        if self.cooling is None:
+            return True
+        async with self.temperature_check:
+            check, stop = self.cooling
+            if time.monotonic() < check.next_check:
+                return not stop.is_set()
+            try:
+                return await asyncio.to_thread(check.ready, stop)
+            except RuntimeError:
+                return False
+
+    async def publish(self, user):
         task = asyncio.current_task()
         def active():
             job = self.jobs.get(user)
@@ -256,25 +305,35 @@ class Room:
         async with self.worker:
             if not active():
                 return
+            allowed = await self.can_decode()
+            if not active():
+                return
+            if not allowed:
+                self.discard(user)
+                self.result(user, "FAILED")
+                return
+            samples = self.buffered.pop(user)
             try:
                 text = await asyncio.to_thread(transcribe, self.reader, samples)
                 text = " ".join(text.split()).strip()
             except Exception:
                 text = ""
+            finally:
+                samples.clear()
             if not active():
                 return
             self.jobs.pop(user)
             if not text:
-                self.tell(user, "FAILED")
+                self.result(user, "FAILED")
                 return
             # Deliberately conservative: do not merge different amounts or negatives.
             key = unicodedata.normalize("NFC", text).casefold().rstrip("?! .")
             if not key:
-                self.tell(user, "FAILED")
+                self.result(user, "FAILED")
                 return
             card = self.cards.setdefault(key, {"text": text, "count": 0})
             card["count"] += 1
-            self.tell(user, "POSTED")
+            self.result(user, "POSTED")
 
     def receive(self, user, msg):
         if user not in self.peers or msg == b"PING":
@@ -303,6 +362,13 @@ class Room:
         kind, seq = match[1], int(match[2])
         pair = user, seq
         busy = user in self.waiting or any(p and p[0] == user for p in (self.live, self.called))
+        if kind in (b"JOIN", b"ANON"):
+            if seq <= self.last_request.get(user, 0) or seq >= 2**32:
+                return
+            self.last_request[user] = seq
+        if self.held and kind in (b"JOIN", b"TALK", b"ANON"):
+            self.tell(user, "CLOSE")
+            return
         if kind == b"JOIN" and not busy and user not in self.clips and user not in self.jobs:
             if not (self.live or self.called or self.answering or self.waiting):
                 self.grant(user, seq)
@@ -320,15 +386,19 @@ class Room:
                 self.tell(user, "STOP")
         elif kind == b"CANCEL":
             self.discard(user)
+            if self.held:
+                self.tell(user, "CLOSE")
         elif kind == b"POST" and user in self.clips and self.clips[user][0] == seq:
             buf = self.clips.pop(user)[2]
             if len(buf) < 10 * FRAME:
-                self.tell(user, "FAILED")
+                self.result(user, "FAILED")
             else:
-                self.jobs[user] = (asyncio.create_task(self.publish(user, buf)), now + 58)
+                self.buffered[user] = buf
+                self.jobs[user] = (asyncio.create_task(self.publish(user)), now + 295)
+                self.tell(user, f"QUEUED {seq} {len(self.jobs)}")
 
     def snapshot(self):
-        return dict(open=self.open, connected=len(self.peers), waiting=len(self.waiting),
+        return dict(open=self.open, held=self.held, processing=len(self.jobs), connected=len(self.peers), waiting=len(self.waiting),
                     state="Live" if self.live else "Your turn" if self.called else
                     "Answering" if self.answering else "Ready" if self.open else "Closed",
                     revision=self.revision, cards=list(self.cards.values()), anonymous=bool(self.reader))

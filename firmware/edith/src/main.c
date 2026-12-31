@@ -139,7 +139,7 @@ static unsigned stage_value;
 static stage_mode_t drawn_stage;
 static bool display_required(void) {
     if (timer_visible) return true;
-    if (stage.mode != ST_IDLE && stage.mode != ST_READY && stage.mode != ST_WAIT) return true;
+    if (stage.mode != ST_IDLE && stage.mode != ST_READY && stage.mode != ST_WAIT && stage.mode != ST_POST) return true;
     bool live_wait = view.live && view.state == EDITH_QUESTION_ARMED;
     return meeting.state != MEET_IDLE || (view.state != EDITH_QUESTION_IDLE && !live_wait);
 }
@@ -594,7 +594,7 @@ void app_main(void) {
         timer_seconds = seconds;
         agenda_connected = agenda_online();
         uint64_t stamp = (uint64_t)esp_timer_get_time()/1000;
-        unsigned value = stage.mode == ST_WAIT ? stage.place :
+        unsigned value = (stage.mode == ST_WAIT || stage.mode == ST_POST) ? stage.place :
             stage.until > stamp ? (unsigned)((stage.until - stamp + 999) / 1000) : 0;
         bool stage_changed = drawn_stage != stage.mode;
         if (stage_changed && stage.mode != ST_IDLE) {

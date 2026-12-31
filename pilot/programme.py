@@ -84,6 +84,30 @@ class Programme:
             raise ValueError("Invalid session transition")
         self.commit(s)
 
+    def qa_handoff(self, now):
+        """Combine the speaker's unused talk time with their following Q&A."""
+        i = self.state["index"]
+        rows = self.state["items"]
+        if (not self.running or rows[i]["kind"] != "talk" or i+1 >= len(rows)
+                or rows[i+1]["kind"] != "qa" or rows[i+1]["start"] != rows[i]["end"]
+                or rows[i+1]["owner"] not in (None, rows[i]["owner"])):
+            return False
+        data = {**self.state, "items": [dict(x) for x in rows], "index": i+1}
+        talk, qa = data["items"][i:i+2]
+        switch = max(now, talk["began"]+1)
+        talk["finished"] = qa["began"] = switch
+        qa["extra"] += max(0, qa["start"] - switch)
+        if not qa["owner"]:
+            for k in ("owner", "speaker", "code"):
+                qa[k] = talk[k]
+        self.commit(data)
+        return True
+
+    def seconds_left(self, now):
+        if self.running:
+            return list(self.projection(now))[self.state["index"]]["endLive"] - now
+        return None
+
     def snapshot(self, now):
         rows = [{k: v for k, v in row.items() if k != "owner"} for row in self.projection(now)]
         return dict(version=self.state["version"], date=self.state.get("date"),

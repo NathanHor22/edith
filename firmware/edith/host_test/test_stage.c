@@ -55,6 +55,16 @@ int main(void) {
     stage_command(&p, 25000, "LIVEONLY");
     press(&p, 25100, false);
     assert(p.live_only && p.mode == ST_READY);
+    stage_policy_t q = {.mode=ST_POST, .until=60000, .request=1};
+    stage_command(&q, 200, "QUEUED 2 300");
+    assert(!q.place && q.until == 60000);
+    stage_command(&q, 210, "QUEUED 1 300");
+    stage_command(&q, 3000, "QUEUED 1 50");
+    assert(q.place == 50 && q.until == 300210);
+    press(&q, 61000, false);
+    assert(!strcmp(q.event, "CANCEL 1") && q.mode == ST_READY);
+    stage_command(&q, 62000, "POSTED");
+    assert(q.mode == ST_READY);
     memory_t m = {0};
     const char *peer = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     memory_step(&m, 0, true, false, false, peer, peer);
