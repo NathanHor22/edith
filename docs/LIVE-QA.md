@@ -82,13 +82,27 @@ negation and amounts, and publish automatically without host approval.
 
 ### 14 · Hands-free conversation memory
 
-Run only during networking, separately from Q&A. After a verified introduction,
-both people must explicitly agree to remember this conversation. Proximity and
-a contact exchange alone never start listening. Show a continuous indicator on
-both badges. Either wearer can stop or discard. Stop on separation, lost consent,
-loss of processing link, timeout or Q&A opening. Never resume automatically.
+**One choice at check-in.** Offer **Remember my conversations** for this
+event, off by default and separate from contact sharing. Explain that when
+two participants connect their badges, EDITH will listen during the meeting
+and suggest follow-ups. Either person can turn this off at any time. Clear
+the choice at return, reassignment or event end.
 
-Try a single agreed microphone with a pair speaking away from bystanders.
+**No extra prompts during introductions.** Use the existing
+[Connected state](../pilot/README.md#meeting-confirmation-and-undo) during
+networking. When both event choices are active, show **Memory on** on both
+badges before starting one microphone automatically. Keep that indicator
+visible throughout. If either choice is off or cannot be verified, the
+introduction proceeds normally with both mics off. Walking past another
+badge never starts listening.
+
+Keep the existing 30-second **Undo** action. Undo stops listening and discards
+all pending work for that meeting. After the undo window, **− Stop** ends
+memory without removing the contact. Also stop on separation, withdrawal,
+loss of the processing link, timeout or Q&A opening. A reconnect cannot
+restart a stopped meeting. Require a new introduction.
+
+Try this with a pair speaking away from bystanders.
 Process speech transiently on the local computer and discard the audio and
 working transcript. No SD clips, background listening, saved raw conversation
 or route to the PA. If the service is offline, keep ordinary contact exchange
@@ -96,7 +110,9 @@ available. At the end, offer each wearer a short summary and suggested actions
 with an owner and any stated deadline. Keep only confirmed items, encrypted,
 with deletion and expiry controls. No automatic follow-up messages.
 
-Test refusal, withdrawal, a third voice, uncertain ownership, mixed languages
-and network loss. Require zero unintended starts and no audio retained. Check
+Test all four combinations of event choices, a missing choice, passing badges,
+Undo, withdrawal, reassignment, a third voice, uncertain ownership, mixed
+languages and network loss. Verify that eligible pairs see no extra prompt.
+Require zero unintended starts and no audio retained. Check
 action accuracy with consenting pairs and measure battery cost on the 1,000 mAh
 badge before extending the trial.

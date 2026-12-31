@@ -39,7 +39,9 @@ in Opus. Speech quality and latency in a crowded room still need measurement.
 first valid request will open one live microphone through the venue PC.
 Only an anonymous text question will use a temporary recording. The current
 pilot above still uploads completed questions and can identify the wearer.
-Hands-free follow-ups will require mutual opt-in during networking.
+Guests will be able to opt in to conversation memory once at check-in.
+When two participating guests connect their badges, memory will start
+without another prompt.
 
 Manual voice notes have been retired. Tap **+** for the
 [agenda](pilot/README.md#personal-agenda) when loaded. Existing encrypted
