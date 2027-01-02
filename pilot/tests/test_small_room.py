@@ -57,3 +57,24 @@ def test_benchmark_checks_assignments_and_clears_room():
     assert stats["posted"] == stats["exact"] == stats["both_cues"] == 2
     assert not stats["differences"]
     assert not room.open and not room.jobs and not room.cards and not room.peers
+
+
+def test_overlap_pair_changes_only_the_five_soft_foreground_voices(monkeypatch):
+    np = pytest.importorskip("numpy")
+    from pilot.bench import small_room
+
+    def bank(keys):
+        t = np.arange(16000, dtype=float)
+        return {key: np.sin(t * (.11 if key[2] == small_room.crowd.NEIGHBOUR else .04))
+                for key in keys}
+
+    monkeypatch.setattr(small_room.crowd, "synthesise", bank)
+    original = small_room.generate(overlap=True)
+    closer = small_room.generate(overlap=True, closer=True)
+    assert len(closer) == len(original) == 50
+    changed = []
+    for first, second in zip(original, closer):
+        assert first[:3] == second[:3]
+        if first[3] != second[3]:
+            changed.append(first[2])
+    assert changed == ["soft_overlap"] * 5

@@ -12,22 +12,30 @@ from pilot.stage import FRAME
 from pilot.stage_service import StageService
 
 
-def cases():
-    # No overlapping voices in this timing fixture. Use crowd for interference.
-    profiles = crowd.PROFILES[:8]
+def cases(overlap=False):
+    profiles = crowd.PROFILES if overlap else crowd.PROFILES[:8]
     return [(crowd.VOICES[(i + i//12) % 3], *crowd.PROMPTS[i % len(crowd.PROMPTS)],
-             profiles[(i + i//12) % len(profiles)]) for i in range(50)]
+             profiles[(i if overlap else i + i//12) % len(profiles)]) for i in range(50)]
 
 
-def generate():
-    plan = cases()
-    bank = crowd.synthesise(sorted({(voice, profile.speed, text) for voice, text, _, profile in plan}))
+def generate(overlap=False, closer=False):
+    plan = cases(overlap)
+    keys = {(voice, profile.speed, text) for voice, text, _, profile in plan}
+    if overlap:
+        keys.update((voice, 0, crowd.NEIGHBOUR) for voice in crowd.VOICES)
+    bank = crowd.synthesise(sorted(keys))
     rng = np.random.default_rng(7301)
-    return [(text, cues, profile.name, crowd.render(voice, text, profile, bank, rng)[0])
-            for voice, text, cues, profile in plan]
+    clips = []
+    for voice, text, cues, profile in plan:
+        # Repeat the same mix with only the soft foreground voice 15 dB
+        # stronger. The interfering source, noise and arrival times stay fixed.
+        boost = 15 if closer and profile.name == "soft_overlap" else 0
+        data, _, _ = crowd.render(voice, text, profile, bank, rng, boost=boost)
+        clips.append((text, cues, profile.name, data))
+    return clips
 
 
-async def trial(room, fixtures, group, spacing):
+async def trial(room, fixtures, group, spacing, *, arrivals=None):
     rows = []
     for i, (reference, cues, profile, _) in enumerate(fixtures):
         name = f"Guest {i+1}"
@@ -45,7 +53,7 @@ async def trial(room, fixtures, group, spacing):
     try:
         start = time.monotonic()
         for i, (*_, data) in enumerate(fixtures):
-            due = start + (i//group)*spacing
+            due = start + (arrivals[i] if arrivals is not None else (i//group)*spacing)
             if due > time.monotonic():
                 await asyncio.sleep(due-time.monotonic())
             name = rows[i]["name"]
@@ -70,7 +78,13 @@ async def trial(room, fixtures, group, spacing):
                                   set(crowd.terms(r["cues"])) <= set(crowd.terms(r["transcript"]))]
         result["differences"] = [(r["name"], r["reference"], r["transcript"])
                                  for r in rows if crowd.terms(r["reference"]) != crowd.terms(r["transcript"])]
-        if room.output.frames or result["posted"] != len(rows) or len(authors) != len(rows):
+        result["neighbour_profiles"] = [r["profile"] for r in rows if
+                                        crowd.TRACERS.intersection(crowd.terms(r["transcript"]))]
+        result["max_audio_s"] = round(max(len(data) for *_, data in fixtures) / 32000, 2)
+        if (room.output.frames or len(authors) != result["posted"]
+                or (arrivals is None and len(authors) != len(rows))):
+            raise AssertionError(result)
+        if any(r.get("result") not in ("FAILED", "POSTED") for r in rows):
             raise AssertionError(result)
         return result
     finally:
@@ -79,14 +93,21 @@ async def trial(room, fixtures, group, spacing):
             room.detach(row["name"])
 
 
-async def main(model):
-    fixtures = generate()
+async def main(model, overlap, closer):
+    fixtures = generate(overlap or closer, closer)
     stage = StageService(None, None, "synthetic", ".", crowd.SilentOutput(), str(model))
     await stage.load()
     room = stage.room
     if not room.reader:
         raise RuntimeError("Check the installed local model and decoder settings")
     try:
+        if overlap or closer:
+            # Ten of fifty wearers have a second synthetic talker on the same mic.
+            arrivals = np.random.default_rng(7301).uniform(0, 30, size=50)
+            arrivals.sort()
+            stats = await trial(room, fixtures, 1, 0, arrivals=arrivals - arrivals[0])
+            print("closer" if closer else "overlap", json.dumps(stats), flush=True)
+            return
         for label, count, group, gap in (("first", 1, 1, 0), ("single", 1, 1, 0),
                                          ("waves", 30, 5, 2), ("burst", 50, 50, 0)):
             wait = room.cooling[0].wait_seconds if room.cooling else 0
@@ -101,4 +122,7 @@ async def main(model):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, type=Path)
-    asyncio.run(main(parser.parse_args().model))
+    parser.add_argument("--overlap", action="store_true", help="50 staggered finishes including 10 competing voices")
+    parser.add_argument("--closer", action="store_true", help="Repeat overlap with soft foreground voices 15 dB louder")
+    args = parser.parse_args()
+    asyncio.run(main(args.model, args.overlap, args.closer))

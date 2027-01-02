@@ -1,5 +1,7 @@
 # EDITH wireless stage pilot
 
+For the 30–50 person pilot, start with the [organiser workflow and private rehearsal results](SMALL-ROOM.md).
+
 Firmware 0.60.0 and pilot/stage.py provide a separate rehearsal path. The
 original USB and completed-file paths continue to work. No production
 unit was flashed. Use an enrolled, continuously connected badge with a
