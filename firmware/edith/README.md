@@ -2,21 +2,33 @@
 
 *Even in denial I'm the hero.*
 
-ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch. The badge starts at
-**Ready**. After check-in, a lift shows the active session or what comes next
-when an agenda is loaded. Otherwise it shows the name. **Next** and **Back**
-browse the remaining talks. Back from the first session returns to the name.
-A glance lasts six seconds. Deliberate agenda navigation lasts 15 seconds.
-The upper-right gauge estimates charge from voltage. A green underline
-indicates charging and a question mark indicates an unavailable reading.
+ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch.
 
-## 0.62.0 charging on the home screen
+## 0.63.0 on the badge
 
-Tap Power to wake the badge. The name or Ready screen shows **Charging**
-with a bolt, **Checking** while it verifies completion, then **Fully charged**
-with a checkmark and 100%. Charging and Checking cap the estimate at 99%.
-On a computer USB data port, an idle badge wakes briefly and plays a short
-chime once per connection. It stays quiet during a session or exchange.
+- Before check-in, the badge gives one instruction, **Check in at desk**.
+  A charging desk badge shows its battery and a single status instead.
+- After check-in, lift the badge to see the current or upcoming talk.
+  **Back** returns through earlier talks to your name. **Next** appears
+  only when another talk is available. You can also open **Agenda** from
+  your name. A glance lasts six seconds and browsing lasts 15 seconds.
+- For live Q&A, press **Ask** or **Dismiss**. If you have to wait, the
+  badge shows your position. Press **Speak** when called. While **LIVE**,
+  either button ends the turn. The one-minute limit still applies.
+- For a named board question, the badge says your name will show before
+  you start. Press **Post** to submit. The badge displays **Posted on the
+  board** only after the venue confirms it. If you reach the time limit
+  without posting, the badge offers ten seconds to post or discard.
+- The left and right labels match the physical keys. Passive confirmations
+  have no button bar. During a session the battery stays in the corner.
+
+## Charge indication
+
+Tap Power to wake the badge. During charging, the desk screen shows a bolt
+and **Charging**. It shows **Checking** during the final observation minute,
+then a checkmark and **Fully charged**. Charging and Checking cap the estimate
+at 99%. A question mark indicates an unavailable reading. An idle badge on a
+computer USB data port wakes briefly and chimes once per connection.
 See [how the badge confirms completion](power/README.md#charge-indicator)
 for the timing and limits on wall adapters and after a restart.
 

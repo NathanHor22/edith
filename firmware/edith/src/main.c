@@ -157,7 +157,7 @@ static bool display_required(void) {
     return meeting.state != MEET_IDLE || (view.state != EDITH_QUESTION_IDLE && !live_wait);
 }
 
-// Only the home screen has space for the full charging label.
+// Let an empty desk badge show charging without covering a name or an action.
 static bool draw_rows(int y) {
     if (timer_visible) {
         card_timer(strip, y, STRIP_H, podium.mode, timer_seconds, stage.mode != ST_IDLE);
@@ -181,7 +181,8 @@ static bool draw_rows(int y) {
         return false;
     }
     card_compact(strip, y, STRIP_H, view, state, &name_card);
-    return state == CARD_IDLE && view.state == EDITH_QUESTION_IDLE;
+    return state == CARD_IDLE && view.state == EDITH_QUESTION_IDLE &&
+           !name_card.visible && !view.backed;
 }
 
 static bool lcd_draw(void) {
@@ -190,8 +191,8 @@ static bool lcd_draw(void) {
     view.agenda = agenda_available(now_ms());
     uint16_t *wire = strip + CARD_W * STRIP_H;
     for (int y = 0; y < CARD_H; y += STRIP_H) {
-        bool home = draw_rows(y);
-        card_battery(strip, y, STRIP_H, battery, charging, home);
+        bool dock = draw_rows(y);
+        card_battery(strip, y, STRIP_H, battery, charging, dock);
         panel_rect_t a = rotation_pack(rotation.angle, y, strip, wire);
         if (esp_lcd_panel_draw_bitmap(panel, a.x, a.y, a.x + a.width, a.y + a.height, wire) != ESP_OK) {
             ESP_LOGE(TAG, "display transfer failed");

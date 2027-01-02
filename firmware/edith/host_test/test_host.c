@@ -499,10 +499,16 @@ static void test_agenda(void) {
     CHECK(agenda_receive("123456abcdef 0102090000012001300|Robotics|Hall B", t+30));
     item = agenda_view(t+40,true,true,&wake);
     CHECK(wake && item && !strcmp(item->title,"Lunch") && !agenda_next(item));
+    CHECK(agenda_has_next(item));
+    card_agenda(full, 0, CARD_H, item, true);
+    CHECK(full[CARD_W * CARD_H - 1] == 0x18e3);
     CHECK(!agenda_scroll(t+41, -1));
     CHECK(agenda_view(t+42,true,true,&wake) == item);
     item = agenda_scroll(t+43, 1);
     CHECK(item && !strcmp(item->title,"Robotics") && !strcmp(item->time,"13:00") && agenda_next(item));
+    CHECK(!agenda_has_next(item));
+    card_agenda(full, 0, CARD_H, item, false);
+    CHECK(count(120, 194, 120, 46, 0xf79c) == 120 * 46);
     CHECK(agenda_scroll(t+44, 1) == item);
     CHECK(!strcmp(agenda_scroll(t+45, -1)->title, "Lunch"));
     CHECK(agenda_scroll(t+46, 1) == item);
@@ -527,7 +533,12 @@ static void test_agenda(void) {
             card_battery(part + y * CARD_W, y, STRIP_H, 99, icon, true);
         CHECK(!memcmp(full, part, sizeof part));
         CHECK((full[0] != 0) == (mode != CHARGE_NONE));
-        CHECK(!full[36 * CARD_W + 5]);
+        if (mode != CHARGE_NONE) {
+            // A charging desk badge replaces the entire check-in screen.
+            CHECK(count(0, 0, 240, 70, 0xf79c) == 240 * 70);
+            CHECK(count(0, 134, 240, 50, 0x18e3) > 130);
+            CHECK(count(0, 194, 240, 46, 0xf79c) == 240 * 46);
+        }
         memset(part, 0, sizeof part);
         card_battery(part, 0, CARD_H, 99, icon, false);
         for (int y = 0; y < 36; ++y)
@@ -586,6 +597,25 @@ static void test_card(void) {
     card_stage(part, 0, CARD_H, ST_WAIT, 2, true, false);
     CHECK(memcmp(full + 74*CARD_W, part + 74*CARD_W, 55*CARD_W*sizeof *full));
 
+    card_stage(full, 0, CARD_H, ST_POST, 5, false, true);
+    card_stage(part, 0, CARD_H, ST_POST, 1, false, true);
+    CHECK(memcmp(full + 120*CARD_W, part + 120*CARD_W, 40*CARD_W*sizeof *full));
+    CHECK(count(120,194,120,46,paper) == 120*46);
+    card_stage(full, 0, CARD_H, ST_OK, 0, false, true);
+    CHECK(count(0,194,240,46,paper) == 240*46);
+    card_stage(full, 0, CARD_H, ST_LIVE, 60, true, false);
+    CHECK(count(0,40,240,40,red) > 30);
+    CHECK(full[194*CARD_W] == ink && full[194*CARD_W + 239] == ink);
+    card_stage(part, 0, CARD_H, ST_ANON, 60, false, true);
+    CHECK(memcmp(full + 194*CARD_W, part + 194*CARD_W, 46*CARD_W*sizeof *full));
+    edith_question_view_t home = {.agenda = true};
+    card_compact(full, 0, CARD_H, home, CARD_IDLE, NULL);
+    CHECK(count(0,194,240,46,paper) == 240*46);
+    name_card_t assigned = {.visible = true};
+    card_compact(full, 0, CARD_H, home, CARD_IDLE, &assigned);
+    CHECK(count(0,194,120,46,paper) == 120*46);
+    CHECK(full[194*CARD_W+239] == ink);
+
     // The taller comparison panel can request strips across either end of the card.
     card_render(full, 0, CARD_H);
     CHECK(count(30, 85, 180, 44, ink) > 900);
@@ -605,10 +635,12 @@ static void test_card(void) {
             v.ready = mode >= 8;
             v.agenda = mode >= 10;
             card_compact(full, 0, CARD_H, v, discovery != 0, NULL);
-            CHECK(full[0] == paper && full[CARD_W * CARD_H - 1] == ink);
-            CHECK(count(30, 40, 180, 28, ink) > 25);
-            CHECK(count(30, 72, 180, 62, ink) > 150);
-            CHECK(count(0, 194, CARD_W, 46, paper) > 55);
+            CHECK(full[0] == paper);
+            CHECK(count(20, 70, 200, 88, ink) > 150);
+            if (state == EDITH_QUESTION_SAVED || state == EDITH_QUESTION_SENDING ||
+                state == EDITH_QUESTION_EXPIRED || state == EDITH_QUESTION_IDLE)
+                CHECK(count(0, 194, CARD_W, 46, paper) == CARD_W * 46);
+            else CHECK(count(0, 194, CARD_W, 46, paper) < CARD_W * 46);
             if (state != EDITH_QUESTION_IDLE) {
                 card_compact(part, 0, CARD_H, v, false, NULL);
                 CHECK(memcmp(full, part, sizeof part) == 0);

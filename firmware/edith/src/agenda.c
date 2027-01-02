@@ -121,6 +121,9 @@ bool agenda_available(uint32_t now) {
 }
 
 bool agenda_next(const session_t *item) { return item == upcoming; }
+bool agenda_has_next(const session_t *item) {
+    return count && item == current && item != &schedule[count-1];
+}
 
 const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake) {
     *wake = false;

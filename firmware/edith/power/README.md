@@ -15,7 +15,9 @@ One mixed window at the transition is allowed. The confirmation minute
 starts with the first clean inactive window. Unplugging, a reboot or a
 sampling gap of 2.5 seconds or longer breaks the observation.
 
-The home screen shows a bolt during charging and a checkmark at completion.
+An unassigned badge shows the battery and its status on the desk screen.
+Other views preserve the attendee's content and keep the gauge in the corner.
+The bolt indicates active charging and the checkmark indicates completion.
 An idle badge wakes and plays a single chime. If the badge is busy it skips
 the cue. Brief top-ups on the same USB connection do not replay it.
 A wall adapter can still show **Charging**, but without a USB host the badge
