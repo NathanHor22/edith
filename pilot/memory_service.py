@@ -98,8 +98,12 @@ class MemoryService:
                     peer = next(p for p in pair if p != user)
                     drafts.extend(dict(item, meeting=key, position=i, contact=names[peer])
                                   for i, item in enumerate(items) if (user, key, i) not in self.reviewed)
-            book = handbook(self.book.read(user), names)
+            plan = self.stage.programme
+            book = handbook(self.book.read(user), names, plan.state["offset"] if plan else 0)
             if body.action == "export":
                 return dict(handbook=book, csv=spreadsheet(book))
-            return dict(enabled=user in live.enabled, suggestions=drafts, handbook=book)
+            # Proximity never goes into a contact export or a message draft.
+            scout = self.stage.room.discovery
+            nearby = scout.history.read(user, names) if scout and user not in scout.excluded else []
+            return dict(enabled=user in live.enabled, suggestions=drafts, handbook=book, nearby=nearby)
         return router

@@ -6,7 +6,11 @@ type Action = { id:string; action:string; owner:"me"|"them"|"unknown"; deadline?
 type Review = {
   enabled:boolean;
   suggestions:Draft[];
-  handbook:{ people:{ name:string; actions:Action[]; draft:string }[] };
+  nearby?:{name:string; last:number}[];
+  handbook:{
+    people:{ name:string; actions:Action[]; draft:string; next:string }[];
+    days?:{day:string; contacts:number; actions:number; promises:number; opportunities:number}[];
+  };
 };
 
 type Props = {
@@ -98,10 +102,19 @@ export function Personal({request, close}: Props) {
         </article>;
       })}
     </section>}
+    {!!state?.nearby?.length && <section>
+      <h2>Nearby during breaks</h2>
+      <p>These badges stayed close. Only confirmed follow-ups appear in your export.</p>
+      <p>{state.nearby.map(person => person.name).join(", ")}</p>
+    </section>}
     {state && state.handbook.people.length > 0 && <section>
       <h2>My follow-ups</h2>
+      {state.handbook.days?.map(day => <p key={day.day}>
+        {day.day} &middot; {day.contacts} contacts &middot; {day.promises} promises &middot; {day.opportunities} opportunities
+      </p>)}
       {state.handbook.people.map(group => <article key={group.actions[0].id}>
         <strong>{group.name}</strong>
+        <p>{group.next}</p>
         {group.actions.map(a => <div key={a.id} className="personal-line">
           <p><strong>{{me:"Me", them:"Them", unknown:"Unassigned"}[a.owner]}</strong> · {a.action}</p>
           <button disabled={busy} onClick={() => act("delete", {item:a.id})}>Delete</button>

@@ -2,6 +2,7 @@
 """Venue-local, event-scoped confirmed items. No recording or transcript column."""
 from contextlib import closing
 import csv
+from datetime import datetime, timedelta, timezone
 import hmac
 import io
 import json
@@ -72,17 +73,33 @@ class FollowUps:
             db.execute("DELETE FROM items WHERE expires<=?", (self.clock(),))
 
 
-def handbook(rows, names):
-    people = {}
+def handbook(rows, names, offset=0):
+    zone = timezone(timedelta(minutes=offset))
+    people, days = {}, {}
+    seen = set()
     for item in rows:
         contact = item["contact"]
-        if contact not in names:
+        if contact not in names or item["id"] in seen:
             continue
+        seen.add(item["id"])
+        day = datetime.fromtimestamp(item["confirmed"], zone).date().isoformat()
+        bucket = days.setdefault(day, dict(contacts=set(), promises=0, opportunities=0, actions=0))
+        bucket["contacts"].add(contact)
+        bucket["promises"] += item["kind"] == "promise"
+        bucket["opportunities"] += item["kind"] in ("opportunity", "offer")
+        bucket["actions"] += 1
         group = people.setdefault(contact, dict(name=names[contact], actions=[]))
-        group["actions"].append({k: v for k, v in item.items() if k != "contact"})
+        group["actions"].append(dict({k: v for k, v in item.items() if k != "contact"}, day=day))
     for group in people.values():
+        actions = group["actions"]
+        mine = [x for x in actions if x["owner"] == "me" and x["kind"] in ("promise", "follow_up")]
+        group["next"] = (mine[0]["action"] if mine else
+                         "Check who owns the next step." if any(x["owner"] == "unknown" for x in actions)
+                         else "Follow up on your discussion.")
         group["draft"] = f"Hi {group['name']}, it was good meeting you. Could we follow up on our conversation?"
-    return {"schema": "edith.followups.v1", "people": list(people.values())}
+    daily = [dict(summary, day=day, contacts=len(summary["contacts"]))
+             for day, summary in sorted(days.items())]
+    return {"schema": "edith.followups.v1", "people": list(people.values()), "days": daily}
 
 
 def spreadsheet(book):
@@ -94,9 +111,9 @@ def spreadsheet(book):
 
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(["Contact", "Type", "Owner", "Follow-up", "Deadline as stated"])
+    writer.writerow(["Contact", "Type", "Owner", "Follow-up", "Deadline as stated", "Confirmed on"])
     for group in book["people"]:
         for item in group["actions"]:
             writer.writerow(list(map(field, (group["name"], item["kind"], item["owner"],
-                                            item["action"], item["deadline"]))))
+                                            item["action"], item["deadline"], item["day"]))))
     return output.getvalue()

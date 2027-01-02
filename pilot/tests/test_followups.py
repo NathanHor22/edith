@@ -44,6 +44,21 @@ def test_confirmed_items_sealed_scoped_and_revocable(tmp_path):
         db.read("one")
 
 
+def test_report_groups_by_local_confirmation_day_and_excludes_inactive_peers():
+    def row(key, when, owner, kind, contact="one"):
+        return dict(id=key, confirmed=when, owner=owner, kind=kind, contact=contact,
+                    action="Send the demo.", deadline=None)
+    first = row("1", 57599, "me", "promise")
+    second = row("2", 57600, "unknown", "opportunity")
+    book = handbook([first, first, second, row("3", 57600, "them", "offer", "gone")],
+                    {"one": "Test"}, 480)
+    assert book["days"] == [
+        dict(day="1970-01-01", contacts=1, promises=1, opportunities=0, actions=1),
+        dict(day="1970-01-02", contacts=1, promises=0, opportunities=1, actions=1)]
+    assert book["people"][0]["next"] == first["action"]
+    assert spreadsheet(book).count("Send the demo.") == 2
+
+
 def test_optional_model_cannot_invent_or_assign():
     from types import SimpleNamespace
     from pilot.evidence import EvidenceFilter
