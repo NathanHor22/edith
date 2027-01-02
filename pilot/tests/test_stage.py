@@ -92,11 +92,130 @@ def test_loss_reconnect_and_timeout():
     r.receive(1, b"JOIN 2")
     r.receive(1, packet())
     assert not r.output.frames
-    for j in range(1, 102):
+    for j in range(1, 302):
         now[0] += .2
         r.receive(1, packet(seq=2))
         r.tick()
     assert not r.live and not r.output.frames
+
+
+def test_five_tied_askers_retries_and_lag():
+    r, log, now = setup(5)
+    # No clock movement. Packet arrival order, not badge number or client time, breaks ties.
+    order = [3, 1, 4, 0, 2]
+    for user in order:
+        r.receive(user, b"JOIN 1")
+    for _ in range(100):
+        for user in reversed(order):
+            r.receive(user, b"JOIN 1")
+    now[0] += .9
+    r.tick()
+    assert r.live == (3, 1) and list(r.waiting) == order[1:]
+    assert log[3].count("GRANT 1") == 1
+    for rank, i in enumerate(order[1:], 1):
+        assert log[i][-1] == f"WAIT 1 {rank}"
+        assert len(log[i]) == 3  # OPEN, WAIT, one coalesced reply
+    for index, user in enumerate(order):
+        if index:
+            assert r.called == (user, 1)
+            for _ in range(5):
+                r.receive(user, b"TALK 1")
+        assert r.live == (user, 1)
+        assert log[user].count("GRANT 1") == 1
+        deadline = r.deadline
+        r.receive(user, packet())
+        now[0] += .1
+        r.receive(user, b"JOIN 1")
+        r.receive(user, b"JOIN 2")  # even a second ID while busy cannot reserve another place
+        assert r.deadline == deadline and user not in r.waiting
+        for _ in range(5):
+            r.receive(user, b"LEAVE 1")
+        r.receive(user, b"JOIN 2")  # late replay
+        assert user not in r.waiting and r.live is None
+        assert r.control("next", r.revision)
+        r.tick()
+        assert list(r.waiting) == order[index+2:]
+        for rank, other in enumerate(order[index+2:], 1):
+            assert log[other][-1] == f"WAIT 1 {rank}"
+    assert not (r.live or r.waiting or r.called)
+
+
+def test_one_minute_live_cap_despite_repeated_requests():
+    r, log, now = setup()
+    r.receive(0, b"JOIN 1")
+    r.receive(1, b"JOIN 1")
+    for i in range(3000):
+        now[0] = i/50
+        r.receive(0, packet())
+        if i % 10 == 0:
+            r.receive(0, b"JOIN 1")
+            r.receive(1, packet())
+            r.tick()
+    assert len(r.output.frames) == 3000 and r.live == (0, 1)
+    r.receive(0, packet())
+    assert len(r.output.frames) == 3000
+    now[0] = 60
+    r.tick()
+    assert not r.live and r.answering and log[0][-1] == "STOP"
+    assert r.control("next", r.revision) and r.called == (1, 1)
+    now[0] = 68
+    r.receive(1, b"TALK 1")
+    assert r.deadline == 128  # neither the wait nor the call costs speaking time
+
+
+def test_delayed_grant_without_audio_does_not_block_next_badge():
+    r, log, now = setup(3)
+    for user in range(3):
+        r.receive(user, b"JOIN 1")
+    now[0] = 1.21
+    r.tick()
+    assert not r.live and not r.answering and r.called == (1, 1)
+    assert log[2][-1] == "WAIT 1 1"
+    r.receive(0, packet())
+    r.receive(0, b"LEAVE 1")
+    assert not r.output.frames and r.called == (1, 1)
+    r.receive(1, b"TALK 1")
+    r.receive(1, b"LEAVE 1")
+    assert r.called == (2, 1) and not r.live
+
+
+def test_board_minute_requires_send_and_stale_cancel_cannot_drop_new_question():
+    seen = []
+
+    def reader(data):
+        seen.append(len(data))
+        return "Can you hear the last word?"
+
+    async def run():
+        r, log, now = setup(2, reader)
+        for user in (0, 1):
+            r.receive(user, b"ANON 2")
+            r.receive(user, b"CANCEL 1")
+        for i in range(3000):
+            now[0] = i/50
+            r.receive(0, packet(b"A", 2))
+        now[0] = 60
+        r.receive(0, packet(b"A", 2))
+        r.receive(1, packet(b"A", 2))
+        r.tick()
+        assert not r.jobs and not r.cards
+        assert len(r.clips[0][2]) == 3000*FRAME and not r.clips[1][2]
+        now[0] = 69
+        for _ in range(50):
+            r.receive(0, b"POST 2")
+            r.receive(0, b"JOIN 3")
+            r.receive(0, b"CANCEL 1")
+        job = r.jobs[0][0]
+        r.tick()
+        assert log[0][-1] == "QUEUED 2 1"
+        await job
+        assert seen == [3000*FRAME+44] and log[0].count("POSTED") == 1
+        now[0] = 72
+        r.tick()
+        r.receive(1, b"POST 2")
+        assert not r.clips and not r.jobs and not r.post_sequence
+        assert len(seen) == 1 and not r.output.frames
+    asyncio.run(run())
 
 
 def test_anonymous_499_concurrent_with_pa():

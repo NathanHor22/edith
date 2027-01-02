@@ -1,5 +1,9 @@
 # Live Q&A and conversation memory
 
+**Earlier design.** Use the [wireless stage guide](STAGE.md) for the current
+button actions, queue and one-minute audio limit. The milestones below
+describe the original plan.
+
 **Next milestone** — hear one real badge through the venue PC while the wearer
 is still speaking. The desktop controls the room. Only one lanyard can reach
 the PA. Require playback to work even with transcription stopped.

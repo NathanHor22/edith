@@ -13,6 +13,9 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pilot import questions, wireless
 
 FRAME = 640  # 320 signed samples at 16 kHz
+TURN_SECONDS = 60
+TURN_FRAMES = TURN_SECONDS * 50
+REVIEW_SECONDS = 10  # Mic off. A timed-out board clip still needs explicit Send.
 
 
 class Playback:
@@ -110,6 +113,12 @@ class StageLink:
 
 def transcribe(reader, pcm):
     """No temporary audio files. Reader must be the local model."""
+    if len(pcm) > TURN_FRAMES * FRAME:
+        raise ValueError("Stage audio exceeds one minute")
+    # The fast batch path accepts short clips only. Use the same local model's
+    # full-length decoder for a longer turn, keeping context across windows.
+    if len(pcm) > 20 * 50 * FRAME:
+        reader = getattr(reader, "transcribe_long", reader)
     with BytesIO() as data:
         with wave.open(data, "wb") as w:
             w.setparams((1, 2, 16000, 0, "NONE", ""))
@@ -123,11 +132,14 @@ class Room:
         self.peers = {}
         self.waiting = OrderedDict()
         self.live = self.called = None
+        self.live_frames = 0
         self.open = self.answering = self.held = False
         self.deadline = self.watchdog = 0
         self.revision = 0
         self.clips, self.jobs, self.cards = {}, {}, {}
         self.buffered, self.last_request, self.hide_at = {}, {}, {}
+        self.post_sequence = {}
+        self.retry_wait = set()
         self.worker = asyncio.Lock()
         self.speaker_action = self.conversations = None
         self.positions_dirty = False
@@ -147,6 +159,7 @@ class Room:
     def detach(self, user):
         self.peers.pop(user, None)
         self.last_request.pop(user, None)
+        self.retry_wait.discard(user)
         self.hide_at.pop(user, None)
         if self.conversations:
             self.conversations.disconnect(user)
@@ -166,6 +179,7 @@ class Room:
         self.revision += 1
         self.called = None
         self.waiting.clear()
+        self.retry_wait.clear()
         for user in self.peers:
             if user in self.clips or user in self.jobs or (self.live and self.live[0] == user):
                 continue
@@ -186,6 +200,7 @@ class Room:
             self.open = self.answering = self.held = False
             self.live = self.called = None
             self.waiting.clear()
+            self.retry_wait.clear()
             self.output.close()
             self.hide_at.clear()
             for user in list(self.peers):
@@ -216,8 +231,9 @@ class Room:
     def grant(self, user, seq):
         self.called = None
         self.live = (user, seq)
+        self.live_frames = 0
         now = self.clock()
-        self.deadline, self.watchdog = now + 20, now + 1.2
+        self.deadline, self.watchdog = now + TURN_SECONDS, now + 1.2
         self.tell(user, f"GRANT {seq}")
         self.revision += 1
 
@@ -238,8 +254,9 @@ class Room:
             self.live = None
             if self.held:
                 self.tell(user, "CLOSE")
-            self.answering = True
+            self.answering = bool(self.live_frames)
             self.revision += 1
+            self.advance()
         if self.called and user == self.called[0]:
             self.called = None
             self.advance()
@@ -254,22 +271,26 @@ class Room:
                 self.tell(user, "CLOSE")
         if self.live and now >= min(self.deadline, self.watchdog):
             self.stop()
-            self.answering = True
+            # A grant that never reached a badge is not an answered question.
+            self.answering = bool(self.live_frames)
+            self.advance()
         if self.called and now >= self.deadline:
             self.stop()
             self.advance()
-        if self.positions_dirty:
+        if self.positions_dirty or self.retry_wait:
             for i, (user, seq) in enumerate(self.waiting.items(), 1):
-                self.tell(user, f"WAIT {seq} {i}")
+                if self.positions_dirty or user in self.retry_wait:
+                    self.tell(user, f"WAIT {seq} {i}")
             self.positions_dirty = False
+            self.retry_wait.clear()
         for user, (_, started, _) in list(self.clips.items()):
-            if now - started > 22:
+            if now - started >= TURN_SECONDS + REVIEW_SECONDS + 2:
                 self.discard(user)
                 self.tell(user, "CLOSE" if self.held else "STOP")
         if self.jobs and now >= self.next_progress:
             self.next_progress = now + 5
             for position, user in enumerate(self.jobs, 1):
-                self.tell(user, f"QUEUED {self.last_request[user]} {position}")
+                self.tell(user, f"QUEUED {self.post_sequence[user]} {position}")
         for user, (task, limit) in list(self.jobs.items()):
             if now >= limit:
                 self.discard(user)
@@ -283,6 +304,7 @@ class Room:
     def discard(self, user):
         self.buffered.pop(user, None)
         self.clips.pop(user, None)
+        self.post_sequence.pop(user, None)
         self.jobs.pop(user, None)  # Late model results cannot publish.
 
     async def can_decode(self):
@@ -323,6 +345,7 @@ class Room:
             if not active():
                 return
             self.jobs.pop(user)
+            self.post_sequence.pop(user, None)
             if not text:
                 self.result(user, "FAILED")
                 return
@@ -348,12 +371,14 @@ class Room:
         now = self.clock()
         if len(msg) == FRAME + 5:
             seq = int.from_bytes(msg[1:5], "big")
-            if msg[:1] == b"L" and self.live == (user, seq) and now < min(self.deadline, self.watchdog):
+            if (msg[:1] == b"L" and self.live == (user, seq)
+                    and now < min(self.deadline, self.watchdog) and self.live_frames < TURN_FRAMES):
                 self.output.play(msg[5:])
+                self.live_frames += 1
                 self.watchdog = now + .35
             elif msg[:1] == b"A" and user in self.clips:
                 expected, started, buf = self.clips[user]
-                if seq == expected and now - started <= 22 and len(buf) < 1000 * FRAME:
+                if seq == expected and now - started < TURN_SECONDS and len(buf) < TURN_FRAMES * FRAME:
                     buf.extend(msg[5:])
             return
         match = re.fullmatch(rb"(JOIN|TALK|LEAVE|ANON|POST|CANCEL) ([0-9]{1,10})", msg)
@@ -363,13 +388,21 @@ class Room:
         pair = user, seq
         busy = user in self.waiting or any(p and p[0] == user for p in (self.live, self.called))
         if kind in (b"JOIN", b"ANON"):
+            # Single event-loop owner, no await between checking and reserving.
+            # The authenticated assignment owns one slot. The request number
+            # identifies a retry, never a new place. Coalesce retries per tick.
+            if kind == b"JOIN" and self.waiting.get(user) == seq:
+                self.retry_wait.add(user)
+                return
             if seq <= self.last_request.get(user, 0) or seq >= 2**32:
                 return
             self.last_request[user] = seq
+            if busy or user in self.clips or user in self.jobs:
+                return
         if self.held and kind in (b"JOIN", b"TALK", b"ANON"):
             self.tell(user, "CLOSE")
             return
-        if kind == b"JOIN" and not busy and user not in self.clips and user not in self.jobs:
+        if kind == b"JOIN":
             if not (self.live or self.called or self.answering or self.waiting):
                 self.grant(user, seq)
             else:
@@ -379,21 +412,25 @@ class Room:
             self.grant(user, seq)
         elif kind == b"LEAVE" and (pair in (self.live, self.called) or self.waiting.get(user) == seq):
             self.leave(user)
-        elif kind == b"ANON" and not busy and user not in self.jobs and user not in self.clips:
+        elif kind == b"ANON":
             if self.reader and len(self.clips) + len(self.jobs) < 500:
                 self.clips[user] = (seq, now, bytearray())
             else:
                 self.tell(user, "STOP")
         elif kind == b"CANCEL":
+            clip = self.clips.get(user)
+            if (clip[0] if clip else self.post_sequence.get(user)) != seq:
+                return
             self.discard(user)
             if self.held:
                 self.tell(user, "CLOSE")
         elif kind == b"POST" and user in self.clips and self.clips[user][0] == seq:
-            buf = self.clips.pop(user)[2]
-            if len(buf) < 10 * FRAME:
+            _, started, buf = self.clips.pop(user)
+            if len(buf) < 10 * FRAME or now-started >= TURN_SECONDS + REVIEW_SECONDS + 2:
                 self.result(user, "FAILED")
             else:
                 self.buffered[user] = buf
+                self.post_sequence[user] = seq
                 self.jobs[user] = (asyncio.create_task(self.publish(user)), now + 295)
                 self.tell(user, f"QUEUED {seq} {len(self.jobs)}")
 

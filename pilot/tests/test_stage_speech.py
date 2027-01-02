@@ -88,6 +88,18 @@ def test_local_model_on_private_and_board_paths():
             await asyncio.gather(*(job for job, _ in r.jobs.values()))
             print("Eight more board questions", r.snapshot()["cards"], "seconds", round(time.monotonic()-start, 2))
             assert r.snapshot()["cards"][0]["count"] == 9
+        # Use a full minute of PCM, with independent speech at the beginning
+        # and near the hard cutoff. A single short decoder window loses the end.
+        tail = speech("Where can we find the purple umbrella?")
+        minute = pcm + bytes(60*16000*2-len(pcm)-len(tail)) + tail
+        r.receive(b, b"ANON 6")
+        for i in range(0, len(minute), FRAME):
+            r.receive(b, b"A" + (6).to_bytes(4, "big") + minute[i:i+FRAME])
+        r.receive(b, b"POST 6")
+        await r.jobs[b][0]
+        last = r.snapshot()["cards"][-1]["text"].lower()
+        print("Minute bookends", last)
+        assert "battery" in last and "umbrella" in last
         await service.shutdown()
 
     asyncio.run(go())

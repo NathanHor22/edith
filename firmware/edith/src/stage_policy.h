@@ -3,9 +3,12 @@
 #include <stdint.h>
 
 typedef enum {
-    ST_IDLE, ST_READY, ST_JOIN, ST_WAIT, ST_CALL, ST_LIVE, ST_CHOICE,
-    ST_ANON, ST_POST, ST_OK, ST_FAILED
+    ST_IDLE, ST_READY, ST_JOIN, ST_WAIT, ST_CALL, ST_LIVE,
+    ST_ANON, ST_LIMIT, ST_POST, ST_OK, ST_FAILED, ST_DONE
 } stage_mode_t;
+
+#define STAGE_TURN_MS 60000u
+#define STAGE_REVIEW_MS 10000u
 
 typedef struct {
     stage_mode_t mode;

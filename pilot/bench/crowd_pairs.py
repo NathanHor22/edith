@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pilot.bench.crowd import (ATTENDEES, FRAME, NEIGHBOUR, TAG, VOICES, Profile, SilentOutput,
+from pilot.bench.crowd import (ATTENDEES, FRAME, NEIGHBOUR, RATE, TAG, TURN_SECONDS, VOICES, Profile, SilentOutput,
                                prepare, render, score, synthesise, terms)
 from pilot.stage_service import StageService
 
@@ -36,10 +36,14 @@ def pairs(seed):
     bank = synthesise([(v, rate, q) for v in VOICES for q in LONG for rate in (0, -9)])
     for v in VOICES:
         for q in LONG:
-            for profile in [Profile("hesitant", pause=1.2), Profile("over_limit", speed=-9, pause=4)]:
+            for profile in [Profile("hesitant", pause=1.2), Profile("slow_minute", speed=-9, pause=4)]:
                 clip, sec, _ = render(v, q, profile, bank, noise)
-                cases.append(dict(profile=profile.name, voice=v, reference=q, seconds=sec,
-                                  cues=" ".join(terms(q)[-2:]), truncated=sec > 20))
+                row = dict(profile=profile.name, voice=v, reference=q, seconds=sec,
+                           cues=" ".join(terms(q)[-2:]), truncated=sec > TURN_SECONDS)
+                if profile.name == "slow_minute":
+                    cases.append(dict(row, profile="old_cutoff", truncated=sec > 20))
+                    audio.append(clip[:20*RATE*2])
+                cases.append(row)
                 audio.append(clip)
     # The attendee taps but stays silent. There is real speech in the input,
     # just none from the wearer. VAD alone cannot identify this situation.
@@ -61,8 +65,8 @@ async def compare(model, cases, audio):
     if decoder is None:
         raise RuntimeError("Could not load the configured model")
 
-    def tracked(data):
-        text = decoder(data)
+    def tracked(data, read=decoder):
+        text = read(data)
         cases[TAG.get()]["transcript"] = text
         return text
 
@@ -70,6 +74,7 @@ async def compare(model, cases, audio):
         if msg in ("POSTED", "FAILED"):
             cases[i]["result"] = msg
 
+    tracked.transcribe_long = lambda data: tracked(data, getattr(decoder, "transcribe_long", decoder))
     room.reader = tracked
     try:
         room.control("open", 0)

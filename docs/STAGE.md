@@ -1,27 +1,41 @@
 # EDITH wireless stage pilot
 
-Firmware 0.58.0 and pilot/stage.py provide a separate rehearsal path. The
+Firmware 0.59.0 and pilot/stage.py provide a separate rehearsal path. The
 original USB and completed-file paths continue to work. No production
 unit was flashed. Use an enrolled, continuously connected badge with a
 current assignment. The radio upgrades the existing authenticated Q&A
 connection, with separate traffic keys per direction and connection.
 A badge cannot use the legacy question relay on that socket at the same time.
 
-A deliberate + after a visible prompt joins the line. The first valid request
-received by the PC in a free room wins. The badge must receive a grant within
-1.2 s. A called waiter has 10 s to tap again. Only a matching grant and a
-successful screen draw permit the live microphone. End on either key or at
-20 s. Mute clears queued playback. Next advances after the answer.
+Opening Q&A alerts the room. Ignoring the prompt leaves the microphone off.
+A fresh **+** joins the live line. The venue PC orders valid requests as
+received. Wi-Fi delay can change the order compared with physical taps.
+Each authenticated badge can have one outstanding request. Repeated presses
+while joining or waiting do nothing. A retried request keeps its original
+place. First in line sees **You're next**, others see their position.
+Press **−** to leave. The room never opens a waiting microphone automatically.
+
+When the room is free the first request can go straight to live. After a wait,
+**Your turn** gives the wearer 10 s to tap **+** or skip with **−**. Both paths
+require a matching grant within 1.2 s of the qualifying tap and a successful
+screen draw. Press **+** to finish. Minus also stops. Both the badge and PC
+limit live audio to **60 seconds**, excluding the wait. Mute clears playback.
+After answering, the speaker or desk taps **Next**. A missed call or a grant
+with no audio advances automatically. No per-question approval is needed.
 Loss of audio for 350 ms after startup revokes the grant. Loss of control
 for 1.8 s shuts down the badge stream. Restart closed.
 
-Minus offers a separate, short, board-only recording. Plus confirms and
-sends, minus discards. This prototype provides audience anonymity only.
+At the opening prompt **−** starts a board-only recording. It streams into
+RAM on the venue PC while the wearer speaks. **+** submits it for local
+transcription and **−** discards it. At 60 s the mic stops. The wearer has
+10 s to submit or discard, then the clip expires. No automatic submission.
+This prototype provides audience anonymity only.
 The local transport authenticates the device and temporarily associates it
 with the job. The cards contain text and counts only. No recording, name,
 or transcript is written by this path. People can identify themselves in
 their own words. Close clears the cards. Do not promise operator anonymity.
-The pilot groups matching wording and has no abuse classifier.
+The pilot groups matching wording and has no abuse classifier. Keep this
+mode in private tests until it can prevent [bystander posts](REHEARSAL-2027-01-02.md).
 
 After a confirmed recording the badge shows its position among pending
 submissions. Minus cancels. After the initial receipt it may sleep while the
@@ -51,7 +65,8 @@ For a local CUDA installation, put the directory containing cublas64_12.dll
 and cublasLt64_12.dll on the process PATH before launching on Windows. Set
 EDITH_STAGE_DEVICE to cuda. EDITH_STAGE_BATCH defaults to eight on CUDA
 and one on CPU. Independent questions enter the existing batched reader
-without concatenating recordings. Choose 1 to run the single reader.
+without concatenating recordings. Clips longer than 20 s use the same
+model's full decoder instead of the short-clip batch. Choose 1 to run the single reader.
 Set EDITH_STAGE_COOLING to 1 to check GPU 0 using nvidia-smi and pause
 new work at 78 °C until 68 °C. Set this before running a burst test.
 Test with EDITH_TEST_STAGE_MODEL pointing at the local model directory
@@ -61,7 +76,7 @@ the room or require a speaker.
 
 Use the appropriate local output name or numeric PortAudio device index.
 If omitted, the PC default is used. The model is a local Faster-Whisper
-directory. Omitting it disables board transcription. Firmware 0.58.0 hides Anon
+directory. Omitting it disables board transcription. Firmware 0.59.0 hides Anon
 in live-only mode. Reopen Q&A after the model loads for a mixed rehearsal.
 Do not run the old question relay alongside the new stage.
 

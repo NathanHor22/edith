@@ -251,23 +251,49 @@ void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned val
     rect(s, 0, y0, CARD_W, rows, PAPER);
     rect(s, 0, 194, CARD_W, 46, INK);
     char detail[24] = {0};
-    static const char *const names[] = {"", "Questions", "Joining", "In line", "Your turn",
-        "LIVE", "Text only", "Recording", "Processing", "On board", "Try again"};
-    static const char *const tips[] = {"", "Choose how to ask", "Mic off", "", "Mic off",
-        "", "No PA playback", "", "Mic off", "Anonymous", "Mic off"};
-    static const char *const plus[] = {"", "Live", "Cancel", "Leave", "Talk", "Done",
-        "Record", "Send", "", "", ""};
-    static const char *const minus[] = {"", "Anon", "Anon", "Anon", "Skip", "Stop",
-        "Back", "Discard", "Cancel", "", ""};
-    if (live_only && mode == ST_READY) snprintf(detail, sizeof detail, "Tap + to ask");
-    if (mode == ST_WAIT || (mode == ST_POST && value)) snprintf(detail, sizeof detail, "Position %u", value);
-    if (mode == ST_LIVE || mode == ST_ANON) snprintf(detail, sizeof detail, "%u sec left", value);
-    label(s, mark, mode >= ST_CHOICE && mode <= ST_OK ? "ANONYMOUS" : "Q&A", 120, 60, 2, INK);
-    label(s, title, names[mode], 120, 115, -1, mode == ST_LIVE ? RGB(180, 28, 22) : INK);
-    label(s, body, detail[0] ? detail : tips[mode], 120, 155, 0, MUTED);
-    if (*plus[mode]) action(s, 58, '+', plus[mode]);
-    if (*minus[mode] && !(live_only && (mode == ST_READY || mode == ST_WAIT || mode == ST_JOIN)))
-        action(s, 179, '-', minus[mode]);
+    const char *heading = "", *tip = "Mic off", *plus = NULL, *minus = NULL;
+    switch (mode) {
+    case ST_READY:
+        heading = "Q&A open"; tip = "Mic off until you ask";
+        plus = "Ask live"; if (!live_only) minus = "Anon";
+        break;
+    case ST_JOIN: heading = "Joining"; minus = "Cancel"; break;
+    case ST_WAIT:
+        heading = value == 1 ? "You're next" : "In line";
+        if (value > 1) snprintf(detail, sizeof detail, "Position %u", value);
+        minus = "Leave";
+        break;
+    case ST_CALL:
+        heading = "Your turn"; plus = "Speak"; minus = "Skip";
+        snprintf(detail, sizeof detail, "Tap to start in %u sec", value);
+        break;
+    case ST_LIVE:
+    case ST_ANON:
+        heading = mode == ST_LIVE ? "LIVE" : "Recording";
+        plus = mode == ST_LIVE ? "Finish" : "Send";
+        if (mode == ST_ANON) minus = "Discard";
+        snprintf(detail, sizeof detail, "%u sec left", value);
+        break;
+    case ST_LIMIT:
+        heading = "Time is up"; plus = "Send"; minus = "Discard";
+        snprintf(detail, sizeof detail, "Mic off - send in %u sec", value);
+        break;
+    case ST_POST:
+        heading = "Processing"; minus = "Cancel";
+        if (value) snprintf(detail, sizeof detail, "Position %u", value);
+        break;
+    case ST_OK: heading = "On board"; tip = "Anonymous"; break;
+    case ST_FAILED: heading = "Try again"; break;
+    case ST_DONE: heading = "Mic off"; tip = ""; break;
+    case ST_IDLE: return;
+    }
+    bool recording = mode == ST_LIVE || mode == ST_ANON;
+    const char *section = mode >= ST_ANON && mode <= ST_OK ? "ANONYMOUS" : "Q&A";
+    label(s, mark, section, 120, 60, 2, INK);
+    label(s, title, heading, 120, 115, -1, recording ? RGB(180, 28, 22) : INK);
+    label(s, body, detail[0] ? detail : tip, 120, 155, 0, recording && value <= 10 ? RED : MUTED);
+    if (plus) action(s, minus ? 58 : 120, '+', plus);
+    if (minus) action(s, plus ? 179 : 120, '-', minus);
 }
 
 void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, card_discovery_t discovery,

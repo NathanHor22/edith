@@ -31,7 +31,8 @@ fonts = [
                       "Pricing experiments ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz&/"),
     ("title", 32, 570, "Ask now Too quiet Ready Saved Discarded Try again Sending Nearby Open Offline Verified "
                        "Connected Skipped Undone Cancelling Confirmed Link lost Pending Note Saving Queued "
-                       "0123456789:"),
+                       "Q&A open Joining In line You're next Your turn LIVE Recording Time is up "
+                       "Processing On board Mic off 0123456789:"),
     ("name", 47, 565, "Nathan"),
     ("wheel", 56, 540, "0123456789"),
 ]
@@ -53,7 +54,8 @@ for tag, size, weight, alphabet in fonts:
                 count = min(n, 16)
                 encoded.append(f"\\x{color * 16 + count - 1:02x}")
                 n -= count
-        out.append(f"    {{'{char}', {advance}, {dx}, {dy}, {width}, {height},")
+        literal = r"\'" if char == "'" else char
+        out.append(f"    {{'{literal}', {advance}, {dx}, {dy}, {width}, {height},")
         if not encoded:
             out.append('        ""')
         for i in range(0, len(encoded), 24):

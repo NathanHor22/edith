@@ -541,6 +541,16 @@ static void test_agenda(void) {
 static void test_card(void) {
     const uint16_t paper = 0xf79c, ink = 0x18e3, red = 0xd9a2;
     for (int i = 0; i < CARD_W * CARD_H + 16; i++) full[i] = 0x1234;
+    for (int mode = ST_READY; mode <= ST_DONE; ++mode) {
+        card_stage(full, 0, CARD_H, (stage_mode_t)mode, 10, false);
+        for (int top = 0; top < CARD_H; top += STRIP_H)
+            card_stage(part + top * CARD_W, top, STRIP_H, (stage_mode_t)mode, 10, false);
+        CHECK(!memcmp(full, part, sizeof part));
+        for (int i = 0; i < 16; ++i) CHECK(full[CARD_W * CARD_H + i] == 0x1234);
+    }
+    card_stage(full, 0, CARD_H, ST_WAIT, 1, false);
+    card_stage(part, 0, CARD_H, ST_WAIT, 2, false);
+    CHECK(memcmp(full + 74*CARD_W, part + 74*CARD_W, 55*CARD_W*sizeof *full));
 
     // The taller comparison panel can request strips across either end of the card.
     card_render(full, 0, CARD_H);

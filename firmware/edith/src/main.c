@@ -493,7 +493,10 @@ void app_main(void) {
             wake_request(&wake, now, WAKE_BUTTON);
         }
         int minus_action = button_feed(&minus_button, now, minus);
-        if (minus_action == BUTTON_PRESS) ++minus_count;
+        if (minus_action == BUTTON_PRESS) {
+            ++minus_count;
+            if (stage.mode != ST_IDLE) wake_request(&wake, now, WAKE_BUTTON);
+        }
         if (timer_visible && !stage.event[0]) {
             const char *cmd = podium_button(&podium, !plus && !minus && !button.down && !minus_button.down,
                 action == BUTTON_PRESS && !minus, minus_action == BUTTON_PRESS && !plus, stage.mode != ST_IDLE);
@@ -597,7 +600,8 @@ void app_main(void) {
         unsigned value = (stage.mode == ST_WAIT || stage.mode == ST_POST) ? stage.place :
             stage.until > stamp ? (unsigned)((stage.until - stamp + 999) / 1000) : 0;
         bool stage_changed = drawn_stage != stage.mode;
-        if (stage_changed && stage.mode != ST_IDLE) {
+        bool next_in_line = stage.mode == ST_WAIT && value == 1 && stage_value != 1;
+        if ((stage_changed || next_in_line) && stage.mode != ST_IDLE) {
             wake_request(&wake, now, WAKE_ALERT);
             if (stage.mode == ST_READY && drawn_stage == ST_IDLE && audio_ok)
                 edith_audio_cue(i2c, CUE_QUESTION, NULL);

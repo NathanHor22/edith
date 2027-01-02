@@ -23,6 +23,12 @@ static QueueHandle_t audio;
 static atomic_uint epoch;
 static atomic_bool busy, failed;
 static unsigned playing;
+// Set before starting the only capture worker, unchanged until it releases busy.
+// A stalled display or socket must never let question audio run past the turn.
+static uint64_t mic_deadline;
+static bool mic_expired(void) {
+    return mic_deadline && (uint64_t)esp_timer_get_time() / 1000 >= mic_deadline;
+}
 static i2c_master_bus_handle_t microphone;
 static struct {
     uint8_t up[32], down[32], in[2+192+16], out[2+645+16];
@@ -33,7 +39,7 @@ static struct {
 
 static bool frame(void *context, const int16_t *samples) {
     unsigned generation = (unsigned)(uintptr_t)context;
-    if (atomic_load(&epoch) != generation) return false;
+    if (atomic_load(&epoch) != generation || mic_expired()) return false;
     pcm_t data = {.epoch = generation};
     memcpy(data.samples, samples, sizeof data.samples);
     bool ok = xQueueSend(audio, &data, 0) == pdTRUE;
@@ -43,7 +49,7 @@ static bool frame(void *context, const int16_t *samples) {
 
 static void stream(void *arg) {
     edith_audio_stream(microphone, frame, arg);
-    if (atomic_load(&epoch) == (unsigned)(uintptr_t)arg) atomic_store(&failed, true);
+    if (atomic_load(&epoch) == (unsigned)(uintptr_t)arg && !mic_expired()) atomic_store(&failed, true);
     atomic_store(&busy, false);
     vTaskDelete(NULL);
 }
@@ -75,6 +81,7 @@ void stage_drawn(i2c_master_bus_handle_t bus, bool visible) {
     if (!audio) audio = xQueueCreate(4, sizeof(pcm_t));
     if (!audio || atomic_exchange(&busy, true)) { atomic_store(&failed, true); return; }
     microphone = bus;
+    mic_deadline = stage_mic(&stage) ? stage.until : 0;
     playing = atomic_fetch_add(&epoch, 1) + 1;
     if (xTaskCreate(stream, "stage-pcm", 6144, (void *)(uintptr_t)playing, 6, NULL) != pdPASS) {
         atomic_store(&busy, false);
@@ -170,7 +177,8 @@ bool stage_io(int peer, uint64_t now) {
             n = strlen(memory.event);
             memcpy(plain, memory.event, n);
             memory.event[0] = 0;
-        } else if (playing && (stage_mic(&stage) || memory.listen) && xQueueReceive(audio, &p, 0)) {
+        } else if (playing && !mic_expired() && (stage_mic(&stage) || memory.listen) &&
+                   xQueueReceive(audio, &p, 0)) {
             if (p.epoch != playing) return true;
             uint32_t id = htonl(memory.listen ? memory.key : stage.request);
             plain[0] = memory.listen ? 'M' : stage.mode == ST_LIVE ? 'L' : 'A';

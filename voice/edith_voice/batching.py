@@ -95,6 +95,10 @@ class BatchedWhisper:
     def close(self):
         self.decoder.close()
 
+    def transcribe_long(self, audio):
+        """Decode a longer stage question without truncating it to one feature window."""
+        return self.local(audio)
+
     def _decode(self, features):
         import numpy as np
         _, rows = self.pipeline.generate_segment_batched(np.stack(features), self.tokenizer, self.options)

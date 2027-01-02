@@ -5,6 +5,15 @@
 ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch. The badge starts at
 **Ready**. After check-in a lift or wake key displays the guest's name.
 
+## 0.59.0 · Wireless stage
+
+With the matching [venue service](../../docs/STAGE.md), press **+** to ask
+live and **+** to finish. Repeated taps while waiting keep one place. Use
+**−** to leave the queue. A delayed turn needs a fresh **+** to go live.
+From the opening prompt, **−** starts a board question when enabled.
+**+** sends and **−** discards. The microphone cuts off at one minute in
+both modes. The older USB and completed-file trials keep their own limits.
+
 ## 0.55.1 · Retired private voice notes
 
 The name card and wireless Q&A no longer offer a double-tap action. The

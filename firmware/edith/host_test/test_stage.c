@@ -12,7 +12,75 @@ static void press(stage_policy_t *p, unsigned now, bool plus) {
     stage_step(p, now + 1, false, plus, !plus);
 }
 
+static void test_repeated_taps(void) {
+    stage_policy_t q = {0};
+    stage_command(&q, 0, "OPEN");
+    // Ignoring an invitation must never request, record or transmit.
+    q.visible = true;
+    stage_step(&q, 80000, true, false, false);
+    assert(q.mode == ST_READY && !q.event[0] && !q.request && !stage_mic(&q));
+    press(&q, 80050, true);
+    assert(!strcmp(q.event, "JOIN 1"));
+    for (unsigned t = 80100; t < 81000; t += 100) {
+        press(&q, t, true);
+        assert(q.mode == ST_JOIN && q.request == 1 && !q.event[0] && !stage_mic(&q));
+    }
+    stage_command(&q, 81100, "WAIT 1 4");
+    for (unsigned t = 81200; t < 83000; t += 100) {
+        press(&q, t, true);
+        assert(q.mode == ST_WAIT && q.place == 4 && !q.event[0]);
+    }
+    stage_command(&q, 83000, "WAIT 1 1");
+    assert(q.place == 1 && !stage_mic(&q));
+    stage_command(&q, 84000, "CALL 1");
+    q.visible = true;
+    stage_step(&q, 84001, false, true, false); // still held
+    assert(q.mode == ST_CALL && !stage_mic(&q));
+    press(&q, 84200, true);
+    stage_command(&q, 84250, "GRANT 1");
+    assert(stage_mic(&q));
+    press(&q, 86000, true);
+    assert(!stage_mic(&q) && !strcmp(q.event, "LEAVE 1"));
+    for (unsigned t = 86100; t < 90100; t += 100) {
+        press(&q, t, true);
+        assert(q.mode == ST_DONE && !stage_mic(&q) && !q.event[0] && q.request == 1);
+    }
+    stage_step(&q, 92500, true, false, false);
+    assert(q.mode == ST_READY);
+    press(&q, 92600, true);
+    assert(!strcmp(q.event, "JOIN 2"));
+    stage_command(&q, 92650, "GRANT 1");
+    assert(!stage_mic(&q));
+}
+
+static void test_explicit_send(void) {
+    stage_policy_t q = {0};
+    stage_command(&q, 0, "OPEN");
+    press(&q, 10, false);
+    assert(stage_mic(&q) && !strcmp(q.event, "ANON 1"));
+    q.event[0] = 0;
+    stage_step(&q, 60010, true, false, false);
+    assert(stage_mic(&q));
+    stage_step(&q, 60011, true, false, false);
+    assert(q.mode == ST_LIMIT && !q.event[0] && !stage_mic(&q));
+    stage_policy_t ignored = q;
+    stage_step(&ignored, 70011, true, false, false);
+    assert(!stage_mic(&ignored) && !strcmp(ignored.event, "CANCEL 1"));
+    press(&q, 62000, true);
+    assert(q.mode == ST_POST && !strcmp(q.event, "POST 1"));
+    press(&q, 62200, true);
+    assert(q.mode == ST_POST && !q.event[0]);
+    stage_command(&q, 63000, "POSTED");
+    assert(q.mode == ST_OK && !stage_mic(&q));
+    stage_step(&q, 66000, true, false, false);
+    press(&q, 67000, false);
+    press(&q, 68000, true);
+    assert(q.mode == ST_POST && !strcmp(q.event, "POST 2") && !stage_mic(&q));
+}
+
 int main(void) {
+    test_repeated_taps();
+    test_explicit_send();
     stage_policy_t p = {0};
     stage_command(&p, 0, "OPEN");
     stage_command(&p, 0, "GRANT 0");
@@ -26,34 +94,37 @@ int main(void) {
     stage_command(&p, 10, "GRANT 3");
     assert(!stage_mic(&p));
     stage_command(&p, 1500, "GRANT 1");
-    assert(!stage_mic(&p) && p.mode == ST_READY);
-    press(&p, 1600, true);
-    stage_command(&p, 1650, "WAIT 2 1");
-    stage_command(&p, 1700, "CALL 2");
-    stage_command(&p, 1750, "GRANT 2");
+    assert(!stage_mic(&p) && p.mode == ST_FAILED);
+    stage_step(&p, 4500, true, false, false);
+    press(&p, 4600, true);
+    stage_command(&p, 4650, "WAIT 2 1");
+    stage_command(&p, 4700, "CALL 2");
+    stage_command(&p, 4750, "GRANT 2");
     assert(!stage_mic(&p) && p.mode == ST_CALL);
-    press(&p, 1800, true);
+    press(&p, 4800, true);
     assert(!strcmp(p.event, "TALK 2"));
-    stage_command(&p, 1810, "GRANT 2");
+    stage_command(&p, 4810, "GRANT 2");
     assert(stage_mic(&p) && !p.visible);
-    stage_step(&p, 21810, true, false, false);
+    stage_step(&p, 64809, true, false, false);
+    assert(stage_mic(&p));
+    stage_step(&p, 64810, true, false, false);
     assert(!stage_mic(&p) && !strcmp(p.event, "LEAVE 2"));
-    press(&p, 22000, false);
-    assert(p.mode == ST_CHOICE && !stage_mic(&p));
-    press(&p, 22100, true);
+    stage_step(&p, 67000, true, false, false);
+    press(&p, 68000, false);
     assert(p.mode == ST_ANON && !strcmp(p.event, "ANON 3"));
-    stage_command(&p, 22200, "GRANT 3");
+    stage_command(&p, 68200, "GRANT 3");
     assert(p.mode == ST_ANON);
-    press(&p, 23000, false);
+    press(&p, 69000, false);
     assert(!stage_mic(&p) && !strcmp(p.event, "CANCEL 3"));
-    press(&p, 24000, true);
-    stage_command(&p, 24050, "GRANT 4");
+    stage_step(&p, 71500, true, false, false);
+    press(&p, 72000, true);
+    stage_command(&p, 72050, "GRANT 4");
     assert(p.mode == ST_LIVE);
-    stage_command(&p, 24080, "CLOSE");
-    stage_command(&p, 24090, "GRANT 4");
+    stage_command(&p, 72080, "CLOSE");
+    stage_command(&p, 72090, "GRANT 4");
     assert(p.mode == ST_IDLE && !stage_mic(&p));
-    stage_command(&p, 25000, "LIVEONLY");
-    press(&p, 25100, false);
+    stage_command(&p, 73000, "LIVEONLY");
+    press(&p, 73100, false);
     assert(p.live_only && p.mode == ST_READY);
     stage_policy_t q = {.mode=ST_POST, .until=60000, .request=1};
     stage_command(&q, 200, "QUEUED 2 300");
@@ -62,9 +133,9 @@ int main(void) {
     stage_command(&q, 3000, "QUEUED 1 50");
     assert(q.place == 50 && q.until == 300210);
     press(&q, 61000, false);
-    assert(!strcmp(q.event, "CANCEL 1") && q.mode == ST_READY);
+    assert(!strcmp(q.event, "CANCEL 1") && q.mode == ST_DONE);
     stage_command(&q, 62000, "POSTED");
-    assert(q.mode == ST_READY);
+    assert(q.mode == ST_DONE);
     memory_t m = {0};
     const char *peer = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     memory_step(&m, 0, true, false, false, peer, peer);

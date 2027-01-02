@@ -29,9 +29,9 @@ def test_signal_limit_and_matched_levels():
     assert not delta[:2400].any()
     expected = crowd.level(samples, -25) - crowd.level(samples, -40)
     assert np.max(np.abs(delta[2400:18400]-expected)) < 2/32767
-    bank[v, 0, "test"] = np.tile(samples, 21)
+    bank[v, 0, "test"] = np.tile(samples, 61)
     audio, seconds, _ = crowd.render(v, "test", profile, bank, np.random.default_rng(4))
-    assert seconds > 20 and len(audio) == 1000 * crowd.FRAME
+    assert seconds > 60 and len(audio) == 3000 * crowd.FRAME
 
 
 def test_failed_or_wrong_person_does_not_score_as_success():

@@ -61,7 +61,8 @@ $python = ".\pilot\.venv\Scripts\python.exe"
 The first command paces 500 virtual users, includes duplicate button presses,
 one broken stream and a missed turn, and checks receipts and live routing.
 The second command holds competing speech and noise constant while varying
-the intended signal, tests the 20-second boundary and measures false posts
+the intended signal, compares the former 20-second cutoff with a one-minute
+turn and measures false posts
 from neighbouring voices. Use the same seed for both. Inspect the reported
 accuracy, timing and false posts even when both commands exit successfully.
 

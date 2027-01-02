@@ -1,6 +1,14 @@
 # EDITH private rehearsal, 2 January 2027
 
-**Hold public use.** The board accepted a nearby person's words as the wearer's question. It also displayed incomplete questions after the 20-second limit. The live controller passed the single-sender checks, but the room audio system and real radio links have not been qualified.
+**Hold public use.** The board accepted a nearby person's words as the wearer's question. The live controller passed the single-sender checks, but the room audio system and real radio links have not been qualified.
+
+## Follow-up with the 0.59.0 stage source
+
+The [one-minute stage](STAGE.md) supersedes the 20-second limit in the original runs below. The paired test used seed 7301 and 142 synthetic cases. For the same 12 slow questions lasting 22–30 seconds, 1 of 12 matched exactly when cut at 20 seconds and 12 of 12 matched when allowed to finish. A separate local GPU test decoded speech at both ends of a minute-long fixture with silence between. Continuous minute-long speech and 500 long questions have yet to be tested.
+
+The longer turn did **not** solve speaker selection. All 12 bystander-only clips still posted. Neighbour words appeared in 34 of 47 clips with a quieter wearer. The next test needs an effective way to withhold unintended speech.
+
+The controller took five requests in the same clock tick, followed by 100 retries from each badge in reverse order. Each got one grant in original receipt order. Additional tests covered stale cancellation, repeated sends, no audio after a grant, 3,000-frame and elapsed-time limits, and missed turns. These were software tests. The 0.59.0 firmware built successfully but was not flashed for this run.
 
 ## What ran
 

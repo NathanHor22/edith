@@ -20,7 +20,7 @@ import time
 
 import numpy as np
 
-from pilot.stage import FRAME
+from pilot.stage import FRAME, TURN_SECONDS
 from pilot.stage_service import StageService
 
 VOICES = ("David", "Hazel", "Zira")
@@ -42,7 +42,7 @@ PROMPTS = (
 NEIGHBOUR = "I left my purple umbrella inside the taxi by the railway station."
 TRACERS = {"purple", "umbrella", "taxi", "railway"}
 RATE = 16000
-LIMIT = 20 * RATE
+LIMIT = TURN_SECONDS * RATE
 TAG = ContextVar("synthetic_badge")
 
 
@@ -178,7 +178,7 @@ def prepare(seed, paired=False):
             clips[i], length, saturated = render(voice, q, profile, bank, noise)
             rows[i] = dict(mode="live" if i < LIVE else "board", profile=profile.name,
                            reference=q, cues=tokens, voice=voice, seconds=length,
-                           truncated=length > 20, clipped_samples=saturated)
+                           truncated=length > TURN_SECONDS, clipped_samples=saturated)
         rows[i].update(id=i, tap=round(times[i], 3))
     return rows, clips
 
@@ -253,11 +253,12 @@ async def run(model, rows, clips):
         raise RuntimeError("Local model did not load. Check model path and CUDA configuration.")
     # The room submits work via asyncio.to_thread, preserving the per-task ContextVar.
     # The actual reader and its batching remain unchanged.
-    def decode(audio):
-        result = reader(audio)
+    def decode(audio, decoder=reader):
+        result = decoder(audio)
         rows[TAG.get()]["transcript"] = result
         return result
 
+    decode.transcribe_long = lambda audio: decode(audio, getattr(reader, "transcribe_long", reader))
     room.reader = decode
     active = {}
     future = sorted(rows, key=lambda i: rows[i]["tap"], reverse=True)
