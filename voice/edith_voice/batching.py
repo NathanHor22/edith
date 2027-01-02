@@ -4,13 +4,13 @@ from concurrent.futures import Future
 from queue import Empty, Queue
 from threading import Lock, Thread
 
-from .speech import for_reader
+from .speech import badge_samples, for_reader
 
 
 class BatchDecoder:
     """Coalesce independent requests. Never join waveforms or reuse prompts."""
 
-    def __init__(self, decode, size, *, wait=0.06):
+    def __init__(self, decode, size, *, wait=None):
         if not 2 <= size <= 32:
             raise ValueError("choose a batch size from 2 to 32")
         self.decode, self.size, self.wait = decode, size, wait
@@ -49,8 +49,10 @@ class BatchDecoder:
             group = [first]
             # Let the first two attendees through promptly after an idle spell.
             # Once the queue is moving, fill batches to their configured size.
-            limit = 2 if time.monotonic() - last >= 0.5 else self.size
-            until = time.monotonic() + self.wait
+            idle = time.monotonic() - last >= 0.5
+            limit = 2 if idle else self.size
+            delay = self.wait if self.wait is not None else (.008 if idle else .024)
+            until = time.monotonic() + delay
             while len(group) < limit:
                 try:
                     item = self.queue.get(timeout=max(0, until - time.monotonic()))
@@ -106,19 +108,31 @@ class BatchedWhisper:
                 if row["avg_logprob"] >= -1 and row["no_speech_prob"] <= 0.6 else None
                 for row in rows]
 
+    def transcribe_pcm(self, pcm):
+        from faster_whisper.vad import get_speech_timestamps
+
+        samples = badge_samples(pcm)
+        if len(samples) > 20 * 16000:
+            return self.local.transcribe_samples(samples)
+        return self._short(samples, get_speech_timestamps(samples),
+                           lambda: self.local.transcribe_samples(samples))
+
     def __call__(self, audio):
+        clip = for_reader(audio)
+        return self._short(clip.samples, clip.regions, lambda: self.local(clip.audio))
+
+    def _short(self, samples, regions, fallback):
         from faster_whisper.vad import collect_chunks
 
-        clip = for_reader(audio)
-        if not clip.regions:
+        if not regions:
             return ""
-        chunks, _ = collect_chunks(clip.samples, clip.regions)
+        chunks, _ = collect_chunks(samples, regions)
         if len(chunks) != 1:
-            return self.local(clip.audio)
+            return fallback()
         features = self.local.model.feature_extractor(chunks[0])[..., :-1]
         try:
             text = self.decoder.submit_whisper(features)
         except Exception:
             # A collective decode failure must not trigger a batch of cloud uploads.
             text = None
-        return text or self.local(clip.audio)
+        return text or fallback()

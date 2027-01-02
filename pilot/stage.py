@@ -115,6 +115,8 @@ def transcribe(reader, pcm):
     """No temporary audio files. Reader must be the local model."""
     if len(pcm) > TURN_FRAMES * FRAME:
         raise ValueError("Stage audio exceeds one minute")
+    if hasattr(type(reader), "transcribe_pcm"):
+        return reader.transcribe_pcm(pcm)
     # The fast batch path accepts short clips only. Use the same local model's
     # full-length decoder for a longer turn, keeping context across windows.
     if len(pcm) > 20 * 50 * FRAME:

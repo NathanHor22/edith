@@ -259,7 +259,14 @@ async def run(model, rows, clips):
         return result
 
     decode.transcribe_long = lambda audio: decode(audio, getattr(reader, "transcribe_long", reader))
-    room.reader = decode
+    if hasattr(type(reader), "transcribe_pcm"):
+        class TrackedReader:
+            def transcribe_pcm(self, pcm):
+                return decode(pcm, reader.transcribe_pcm)
+
+        room.reader = TrackedReader()
+    else:
+        room.reader = decode
     active = {}
     future = sorted(rows, key=lambda i: rows[i]["tap"], reverse=True)
     lags, jobs, peak, calls = [], [], 0, []

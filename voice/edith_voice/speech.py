@@ -20,6 +20,17 @@ class Speech:
     regions: list[dict[str, int]]
 
 
+def badge_samples(pcm16):
+    """Raw stage frames are already mono 16 kHz signed little-endian PCM."""
+    import numpy as np
+
+    if not len(pcm16) or len(pcm16) % 2 or len(pcm16) > 60 * 16000 * 2:
+        raise ValueError("invalid stage sample count")
+    # Match Faster-Whisper's conversion without a WAV round-trip, PyAV or a
+    # process-wide garbage collection on each question. Own the float buffer.
+    return np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768.0
+
+
 def for_reader(audio):
     """Keep the original decoder for callers without shared preparation."""
     if isinstance(audio, Speech):

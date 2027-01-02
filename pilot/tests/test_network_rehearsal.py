@@ -14,7 +14,7 @@ from pilot.stage import Room, serve_badge
 from test_stage import Output, packet
 
 
-@pytest.mark.parametrize("size", [6, pytest.param(500, marks=pytest.mark.skipif(
+@pytest.mark.parametrize("size", [6, 30, 50, pytest.param(500, marks=pytest.mark.skipif(
     os.getenv("EDITH_LOOPBACK_500") != "1", reason="requires 1,000 local TCP sockets"))])
 def test_from_break_to_live_to_board(size, monkeypatch):
     async def exercise():

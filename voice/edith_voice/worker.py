@@ -35,7 +35,14 @@ class LocalWhisper:
         self(sample.getvalue())
 
     def __call__(self, audio):
-        segments, _ = self.model.transcribe(io.BytesIO(audio), vad_filter=True, hotwords=self.hotwords)
+        return self.transcribe_samples(io.BytesIO(audio))
+
+    def transcribe_pcm(self, pcm):
+        from .speech import badge_samples
+        return self.transcribe_samples(badge_samples(pcm))
+
+    def transcribe_samples(self, audio):
+        segments, _ = self.model.transcribe(audio, vad_filter=True, hotwords=self.hotwords)
         return " ".join(segment.text.strip() for segment in segments).strip()
 
 
