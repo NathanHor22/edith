@@ -35,7 +35,17 @@ function Find-EdithControl([string]$Pattern, [switch]$Button) {
 }
 function Invoke-EdithButton([string]$Pattern) {
     $button = Find-EdithControl $Pattern -Button
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $actionPattern = $null
+    if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$actionPattern)) {
+        $actionPattern.Invoke()
+    } elseif ($button.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$actionPattern)) {
+        # WebView2 exposes aria-pressed mode choices as toggle buttons.
+        if ($actionPattern.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
+            $actionPattern.Toggle()
+        }
+    } else {
+        throw "No supported button action for $Pattern"
+    }
     Write-Output "Pressed $Pattern"
 }
 try {
@@ -48,6 +58,11 @@ try {
     Invoke-EdithButton 'Agenda'
     $null = Find-EdithControl 'Event agenda'
     Invoke-EdithButton 'Done'
+    Invoke-EdithButton 'Live mic'
+    Invoke-EdithButton 'Start Q&A'
+    $null = Find-EdithControl 'Mute' -Button
+    Invoke-EdithButton 'End Q&A'
+    Invoke-EdithButton 'Question board'
     Invoke-EdithButton 'Start Q&A'
     $null = Find-EdithControl '*What surprised you most*'
     $null = Find-EdithControl '*Can the badges still work*'

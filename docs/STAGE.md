@@ -1,50 +1,44 @@
 # EDITH wireless stage pilot
 
-Firmware 0.59.0 and pilot/stage.py provide a separate rehearsal path. The
+Firmware 0.60.0 and pilot/stage.py provide a separate rehearsal path. The
 original USB and completed-file paths continue to work. No production
 unit was flashed. Use an enrolled, continuously connected badge with a
 current assignment. The radio upgrades the existing authenticated Q&A
 connection, with separate traffic keys per direction and connection.
 A badge cannot use the legacy question relay on that socket at the same time.
 
-Opening Q&A alerts the room. Ignoring the prompt leaves the microphone off.
-A fresh **+** joins the live line. The venue PC orders valid requests as
-received. Wi-Fi delay can change the order compared with physical taps.
-Each authenticated badge can have one outstanding request. Repeated presses
-while joining or waiting do nothing. A retried request keeps its original
-place. First in line sees **You're next**, others see their position.
-Press **−** to leave. The room never opens a waiting microphone automatically.
+Choose **Live mic** or **Question board** at the desk, then start Q&A
+there or from the current speaker's badge. The room stores the selection
+until restart. Both prompts offer **Ask** and **Dismiss**. Ignoring
+the invitation leaves the microphone off.
 
-When the room is free the first request can go straight to live. After a wait,
-**Your turn** gives the wearer 10 s to tap **+** or skip with **−**. Both paths
-require a matching grant within 1.2 s of the qualifying tap and a successful
-screen draw. Press **+** to finish. Minus also stops. Both the badge and PC
-limit live audio to **60 seconds**, excluding the wait. Mute clears playback.
-After answering, the speaker or desk taps **Next**. A missed call or a grant
-with no audio advances automatically. No per-question approval is needed.
-Loss of audio for 350 ms after startup revokes the grant. Loss of control
-for 1.8 s shuts down the badge stream. Restart closed.
+**Live mic** orders valid requests by receipt at the venue. Network lag
+can change that order. Each assignment holds at most one position.
+The first wearer gets a grant. Others see their place or **You're next**.
+Choose **Leave** to exit. A called wearer has ten seconds to choose
+**Speak** or **Skip**. A grant must arrive within 1.2 seconds of the
+qualifying tap. A successful display draw is required. **Finish** cuts
+the mic, then the speaker can answer and press **Next**. The desk can
+mute immediately. Initial silence on the connection, skipped calls and
+lost audio have timeouts. A 350 ms gap after audio starts revokes the
+turn. The badge stops on loss of control for 1.8 seconds.
 
-At the opening prompt **−** starts a board-only recording. It streams into
-RAM on the venue PC while the wearer speaks. **+** submits it for local
-transcription and **−** discards it. At 60 s the mic stops. The wearer has
-10 s to submit or discard, then the clip expires. No automatic submission.
-This prototype provides audience anonymity only.
-The local transport authenticates the device and temporarily associates it
-with the job. The cards contain text and counts only. No recording, name,
-or transcript is written by this path. People can identify themselves in
-their own words. Close clears the cards. Do not promise operator anonymity.
-The pilot groups matching wording and has no abuse classifier. Keep this
-mode in private tests until it can prevent [bystander posts](REHEARSAL-2027-01-02.md).
+**Question board** uses the assigned name. It does not open the PA.
+**Finish** submits the clip from PC memory. **Discard** cancels.
+Both modes stop capture at 60 seconds. A timed-out board clip has a
+ten-second grace period for explicit Send before it is discarded.
+A pending job has up to 295 seconds for local inference. The badge can
+sleep while it waits. Only a matching receipt confirms publication.
+Rewording beyond simple courtesy prefixes and punctuation can make
+separate cards. A speaker standing nearby can still be misattributed.
+Use synthetic identities only until [noisy-room testing](REHEARSAL-2027-01-02.md)
+passes. A dropped connection discards that badge's unfinished work.
+Ending the session clears all cards. A late model result cannot repost.
 
-After a confirmed recording the badge shows its position among pending
-submissions. Minus cancels. After the initial receipt it may sleep while the
-PC works. The screen wakes for success or failure. Live traffic and anonymous
-traffic are separate. A confirmed upload has up to 295 seconds in RAM
-for local inference. The badge's acknowledgement timeout is five minutes.
-Neither limit changes the one-minute performance target. A loss of the
-connection, a closed room or a badge cancellation discards pending work.
-Running native inference can finish but its result will be ignored.
+Earlier mixed-mode controller fixtures still use OPEN, ANON and A frames.
+Named sessions accept BOARD and B frames. Anonymous clips cannot be
+upgraded to named submissions. The current organiser screen uses the
+two separate modes. Rebuild the desktop and firmware together.
 
 ## Start the venue service
 
@@ -76,8 +70,7 @@ the room or require a speaker.
 
 Use the appropriate local output name or numeric PortAudio device index.
 If omitted, the PC default is used. The model is a local Faster-Whisper
-directory. Omitting it disables board transcription. Firmware 0.59.0 hides Anon
-in live-only mode. Reopen Q&A after the model loads for a mixed rehearsal.
+directory. Omitting it disables board transcription. Live mic stays available while the model loads.
 Do not run the old question relay alongside the new stage.
 
 Open the [venue viewer](../desktop/venue.py) with the release executable

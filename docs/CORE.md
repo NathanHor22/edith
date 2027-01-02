@@ -1,6 +1,6 @@
 # EDITH · One room, one event
 
-**Product and system specification · 2 January 2027 · 0.59.0 wireless stage source**
+**Product and system specification · 2 January 2027 · 0.60.0 wireless stage source**
 
 EDITH is a reusable event badge. It helps someone ask a question from their seat, find out what is happening next and leave with the details of the people they actually met. One organiser should be able to run the room while the speaker concentrates on answering.
 
@@ -19,21 +19,21 @@ The first milestone is a smooth session from check-in through the last answer. M
 
 1. **Prepare.** Import a public Luma link, timed text, TXT, CSV, DOCX, XLSX or text PDF. Review the date, local offset, speaker assignments and fixed times. One day, one track, up to 24 rows. A page with only event hours can create one editable block. Import the roster separately. A public link alone cannot issue a badge or identify its wearer.
 2. **Check in.** Bind a badge to one event and one temporary assignment. Check name, battery, sound, firmware and connectivity. Issue the correct speaker role. The desired experience is a single desk workflow. Enrollment, Wi-Fi and launching a configured venue service still need separate setup.
-3. **Attend.** Lift to view a name. Browse current and upcoming sessions. The speaker starts the talk and sees cues at five, two and one minute and at time. The organiser can extend by five minutes. Delays consume gaps and flexible time first. The desk flags fixed-time conflicts. A clock reaching zero never starts another talk.
-4. **Ask.** The speaker or desk opens Q&A once. Eligible connected badges wake and prompt. Anyone can ignore it. The speaker answers, then presses **Next**. The desk always has **Mute** and **Close**.
-5. **Meet.** On-demand Bluetooth discovery works with provisioned pairing data offline. Compare the same code, both confirm, allow 30 seconds to undo. Encrypted approvals persist on the badges for USB sync. Current supervised pairing and 21 saved encounters per badge need a scale plan. Recommendations are optional.
+3. **Attend.** Lift to see the current or next talk. Use Back and Next to browse. Back from the first card shows the name. The speaker starts the talk and sees cues at five, two and one minute and at time. The organiser can extend by five minutes. Delays consume gaps and flexible time first. The desk flags fixed-time conflicts. A clock reaching zero never starts another talk.
+4. **Ask.** The desk chooses Live mic or Question board. The speaker or desk opens Q&A once. Eligible connected badges wake and prompt. Anyone can ignore it. The speaker answers, then presses **Next**. The desk can mute live audio and end either mode.
+5. **Meet.** In a running break, opted-in badges compare rotating Bluetooth aliases. Two-sided proximity can surface a preloaded introduction. A nearby entry stays separate from confirmed contacts. The [signed meeting trial](MEETING-PILOT.md) still uses supervised pairing, approval, 30 seconds to undo, and up to 21 encrypted approvals per badge.
 6. **Return.** Sync both sides, reconcile withdrawals and missing devices, filter each person's permitted fields, deliver a private contact list and clear the old assignment before reuse. Private CSV delivery has run with synthetic inboxes. Real delivery, revocation and any Quipus import still need an end-to-end trial.
 
 ## One Q&A button for the speaker
 
 | What the wearer sees | What happens |
 | --- | --- |
-| **Q&A open** | Do nothing and stay silent. **+ Ask live** joins the line. **− Anon** starts the optional board path when available. |
-| **Joining** | One request per badge. Repeated + taps cannot create another place. A prompt grant lets the first wearer go straight to **LIVE**. |
-| **In line · Position 3** or **You're next** | The microphone stays off. **−** leaves the queue. |
-| **Your turn** | After a wait, press **+ Speak** within 10 seconds. **−** or no response skips. This prevents the badge going live after the wearer has put it down. |
-| **LIVE** | Speak close to the badge. **+ Finish** stops the mic. The speaker can answer without the next person cutting in. |
-| **Recording** | Board only. **+ Send** or **− Discard**. The PC buffers the clip in memory and transcribes only after Send. No PA playback. |
+| **Press to ask** | Ignore or dismiss to stay silent. Ask joins the live line or begins a board recording according to the room mode. The badge warns before displaying your name. |
+| **Joining** | Repeated taps keep one place. A prompt grant lets the first wearer go straight to **LIVE**. |
+| **In line** or **You're next** | The microphone stays off. Choose **Leave** to exit. |
+| **Your turn** | Choose **Speak** within ten seconds or skip. A waiting microphone never opens automatically. |
+| **LIVE** | Speak close to the badge and press **Finish**. The speaker can answer before calling the next wearer. |
+| **Recording** | The PC buffers the clip in memory. Press **Finish** to submit or **Discard** to cancel. The badge shows **Posted on the board** after the matching receipt. No PA playback. |
 | **Time limit** | Both paths stop audio at 60 seconds. A board clip gets 10 silent seconds to send or discard, then expires. No automatic posting at timeout. |
 
 **Who goes first?** The venue PC processes valid requests in receipt order on one event loop. An ordered queue keyed by authenticated badge assignment prevents double booking. A request number distinguishes a retry from a fresh action. This is deterministic even when timestamps tie. Wi-Fi delay can invert physical tap order. Never promise to identify which fingertip moved first.
@@ -42,7 +42,7 @@ The first milestone is a smooth session from check-in through the last answer. M
 
 **What if time runs out?** Below 20 seconds left in a scheduled slot, the desk stops new requests, releases the waiting line and lets the active turn or accepted board work finish. Extending the slot can reopen intake. Before public use the desk should make any pending losses clear before a manual close, and each affected wearer needs an unambiguous outcome.
 
-**Who can be identified?** Anonymous means the audience sees text and count only. The venue still authenticates the badge. A question can identify its author through its wording. Matching text after normalisation shares a count. Semantic clustering, automatic speaker isolation and abuse screening are unproven. Keep the board off outside controlled tests.
+**Who can be identified?** The current board uses the submitting badge's assigned name. It cannot verify the speaker's identity acoustically. Repeated wording is grouped with conservative punctuation and courtesy-prefix handling. Keep named questions in private rehearsals until bystander rejection has been verified. See the [internal test report](INTERNAL-REHEARSAL.md).
 
 ## System design
 

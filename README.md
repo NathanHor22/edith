@@ -3,8 +3,8 @@
 *Even in denial I'm the hero.*
 
 **[Core specification, system design and event readiness](docs/CORE.md)** ·
-The current source adds a one-minute wireless stage and one queue position per
-badge. The downloadable preview below predates these changes.
+The current source adds [automatic break-time introductions and two Q&A modes](docs/INTERNAL-REHEARSAL.md).
+The downloadable preview below predates these changes.
 
 **[Download EDITH Desktop for Windows x64](https://github.com/NathanHor22/edith/releases/download/desktop-v0.2.0-preview.1/EDITH-Desktop-0.2.0-Windows-x64-Setup.exe)** · [Preview notes and SHA-256](https://github.com/NathanHor22/edith/releases/tag/desktop-v0.2.0-preview.1)
 
@@ -21,7 +21,7 @@ question. Ordinary networking keeps the microphone off. An optional
 [meeting rehearsal](docs/MEETING-PILOT.md) tests private follow-ups for pairs
 who both opted in at check-in.
 
-**Current stage — compact firmware 0.59.0 source and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.60.0 source and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 supports [verified check-in and return](pilot/README.md#enrolled-badges), lift and button wake,
 six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. Two physical badges authenticated in both directions.
@@ -49,15 +49,15 @@ compresses audio on the badge while the wearer speaks. Only a completed
 question can be saved or uploaded. A 20-second test clip takes 51,714 bytes
 in Opus. Speech quality and latency in a crowded room still need measurement.
 
-**Wireless stage pilot.** The Tauri venue window has a separate
-[live microphone and anonymous board](docs/STAGE.md). One current grant
-routes to the PC output. Anonymous questions appear as text and counts.
+**Wireless stage pilot.** Choose [Live mic or Question board](docs/STAGE.md)
+before opening the session. One grant routes live audio to the PC output.
+Board cards show names from active assignments and combine repeated wording.
 [Agenda import and speaker controls](docs/PROGRAMME.md) use the same
 connection. Start with synthetic accounts. No physical PA, 500-radio or
 all-day battery qualification has been completed for this build. The USB
 shortcut still launches the completed-file trial.
 
-Manual voice notes have been retired. Tap **+** for the
+Manual voice notes have been retired. Lift the badge for the
 [agenda](pilot/README.md#personal-agenda) when loaded. Existing encrypted
 items can still be [recovered](pilot/README.md#offline-note-queue).
 

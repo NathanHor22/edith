@@ -3,16 +3,22 @@
 *Even in denial I'm the hero.*
 
 ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch. The badge starts at
-**Ready**. After check-in a lift or wake key displays the guest's name.
+**Ready**. After check-in, a lift shows the active session or what comes next
+when an agenda is loaded. Otherwise it shows the name. **Next** and **Back**
+browse the remaining talks. Back from the first session returns to the name.
+A glance lasts six seconds. Deliberate agenda navigation lasts 15 seconds.
+The upper-right gauge estimates charge from voltage. A green underline
+indicates charging and a question mark indicates an unavailable reading.
 
-## 0.59.0 · Wireless stage
+## 0.60.0 wireless rehearsal
 
-With the matching [venue service](../../docs/STAGE.md), press **+** to ask
-live and **+** to finish. Repeated taps while waiting keep one place. Use
-**−** to leave the queue. A delayed turn needs a fresh **+** to go live.
-From the opening prompt, **−** starts a board question when enabled.
-**+** sends and **−** discards. The microphone cuts off at one minute in
-both modes. The older USB and completed-file trials keep their own limits.
+The [venue service](../../docs/STAGE.md) selects one mode per session.
+Press **Ask** or **Dismiss**. Live requests keep one queue position.
+A called wearer presses **Speak** before going live. On the board,
+**Finish** submits a named question and **Discard** cancels. The mic
+cuts off at one minute in either mode. The older USB trial keeps its
+own limits. During an active break the venue can lease a short-lived
+alias for [passive proximity](../../docs/INTERNAL-REHEARSAL.md).
 
 ## 0.55.1 · Retired private voice notes
 

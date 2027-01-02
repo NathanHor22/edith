@@ -16,12 +16,13 @@ from test_stage_speech import speech
 @pytest.mark.skipif(sys.platform != "win32" or not os.getenv("EDITH_TEST_STAGE_MODEL") or
                     os.getenv("EDITH_STAGE_DEVICE") != "cuda" or os.getenv("EDITH_STAGE_BURST_TEST") != "1",
                     reason="requires local CUDA model, Windows voices and explicit burst option")
-def test_mixed_gpu_burst():
+@pytest.mark.parametrize("named", [False, True], ids=["legacy-mixed", "named-board"])
+def test_mixed_gpu_burst(named):
     async def run():
         phrases = ["How much does this battery cost?", "Can you explain the training process?",
                    "How long does it take to charge?", "Where can I find the circuit diagram?"]
         samples = [speech(x) for x in phrases]
-        frames = [[b"A" + (1).to_bytes(4, "big") + pcm[i:i+FRAME]
+        frames = [[(b"B" if named else b"A") + (1).to_bytes(4, "big") + pcm[i:i+FRAME]
                    for i in range(0, len(pcm)-FRAME, FRAME)] for pcm in samples]
         service = StageService(None, None, "stress", ".", Output(), os.environ["EDITH_TEST_STAGE_MODEL"])
         await service.load()
@@ -31,13 +32,17 @@ def test_mixed_gpu_burst():
         terminal = {"FAILED", "POSTED"}
         for i in range(500):
             def report(msg, p=i):
+                if named and msg in ("FAILED 1", "POSTED 1"):
+                    msg = msg.split()[0]
                 if msg in terminal:
                     done[p] = msg, time.monotonic()
             r.attach(i, report)
-        r.control("open", 0)
+        r.names = {i: f"Guest {i}" for i in range(500)}
+        assert r.control("open_board" if named else "open", 0)
         r.receive(0, b"JOIN 1")
-        for p in range(1, 500):
-            r.receive(p, b"ANON 1")
+        people = range(0 if named else 1, 500)
+        for p in people:
+            r.receive(p, b"BOARD 1" if named else b"ANON 1")
         start = time.monotonic()
         lag = []
         # Pace the PCM input and reject a second live sender on every tick.
@@ -49,13 +54,13 @@ def test_mixed_gpu_burst():
             r.receive(0, packet())
             r.receive(1, b"L" + (1).to_bytes(4, "big") + bytes(FRAME))
             if t < max(map(len, frames)):
-                for p in range(1, 500):
+                for p in people:
                     group = frames[p%4]
                     if t < len(group):
                         r.receive(p, group[t])
             elif t == max(map(len, frames)):
                 post = time.monotonic()
-                for p in range(1, 500):
+                for p in people:
                     r.receive(p, b"POST 1")
                 pending = [job for job, _ in r.jobs.values()]
         played = len(r.output.frames)
@@ -73,7 +78,12 @@ def test_mixed_gpu_burst():
                "first_s": round(accepted[0], 2) if accepted else None,
                "last_s": round(accepted[-1], 2) if accepted else None,
                "live_frames": played, "single_source": single,
-               "p99_feed_lag_ms": round(sorted(lag)[890]*1000, 1), "cards": r.snapshot()["cards"]})
+               "p99_feed_lag_ms": round(sorted(lag)[890]*1000, 1),
+               "cards": [(c["text"], c["count"]) for c in r.snapshot()["cards"]]})
+        if named:
+            cards = r.snapshot()["cards"]
+            assert sum(c["count"] for c in cards) == 500
+            assert {n for c in cards for n in c["names"]} == set(r.names.values())
         await service.shutdown()
-        assert played == 900 and single and len(done) == len(accepted) == 499
+        assert played == (0 if named else 900) and single and len(done) == len(accepted) == len(people)
     asyncio.run(run())
