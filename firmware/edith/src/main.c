@@ -165,7 +165,7 @@ static void draw_rows(int y) {
         return;
     }
     if (stage.mode != ST_IDLE) {
-        card_stage(strip, y, STRIP_H, stage.mode, stage_value, stage.live_only);
+        card_stage(strip, y, STRIP_H, stage.mode, stage_value, stage.live_only, stage.board_only);
         return;
     }
     if (meeting.state != MEET_IDLE && view.state == EDITH_QUESTION_IDLE) {

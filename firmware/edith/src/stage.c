@@ -192,7 +192,7 @@ bool stage_io(int peer, uint64_t now) {
                    xQueueReceive(audio, &p, 0)) {
             if (p.epoch != playing) return true;
             uint32_t id = htonl(memory.listen ? memory.key : stage.request);
-            plain[0] = memory.listen ? 'M' : stage.mode == ST_LIVE ? 'L' : 'A';
+            plain[0] = memory.listen ? 'M' : stage.mode == ST_LIVE ? 'L' : stage.board_only ? 'B' : 'A';
             memcpy(plain + 1, &id, 4);
             memcpy(plain + 5, p.samples, sizeof p.samples);
             n = 5 + sizeof p.samples;

@@ -8,7 +8,7 @@
 int card_charge(int millivolts);
 void card_battery(uint16_t *buf, int y0, int rows, int percent, bool charging);
 void card_timer(uint16_t *buf, int y0, int rows, podium_mode_t role, int seconds, bool qa);
-void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value, bool live_only);
+void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value, bool live_only, bool board_only);
 #include "shortlist.h"
 #include "../radio/meet_flow.h"
 #include "../question/question_policy.h"

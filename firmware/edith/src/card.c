@@ -267,16 +267,18 @@ static void message(strip_t s, const char *section, message_t m) {
     action(s, 120, m.button, m.hint);
 }
 
-void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value, bool live_only) {
+void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value, bool live_only, bool board_only) {
     strip_t s = {buf, y0, y0 + rows};
     rect(s, 0, y0, CARD_W, rows, PAPER);
     rect(s, 0, 194, CARD_W, 46, INK);
-    char detail[24] = {0};
+    char detail[36] = {0};
     const char *heading = "", *tip = "Mic off", *plus = NULL, *minus = NULL;
     switch (mode) {
     case ST_READY:
-        heading = "Q&A open"; tip = "Mic off until you ask";
-        plus = "Ask live"; if (!live_only) minus = "Anon";
+        heading = "Press to ask";
+        tip = board_only ? "Your name will show" : "Up to 1 minute";
+        plus = live_only || board_only ? "Ask" : "Ask live";
+        minus = live_only || board_only ? "Dismiss" : "Anonymous";
         break;
     case ST_JOIN: heading = "Joining"; minus = "Cancel"; break;
     case ST_WAIT:
@@ -291,9 +293,9 @@ void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned val
     case ST_LIVE:
     case ST_ANON:
         heading = mode == ST_LIVE ? "LIVE" : "Recording";
-        plus = mode == ST_LIVE ? "Finish" : "Send";
+        plus = mode == ST_LIVE || board_only ? "Finish" : "Send";
         if (mode == ST_ANON) minus = "Discard";
-        snprintf(detail, sizeof detail, "%u sec left", value);
+        snprintf(detail, sizeof detail, "%u:%02u", value / 60, value % 60);
         break;
     case ST_LIMIT:
         heading = "Time is up"; plus = "Send"; minus = "Discard";
@@ -303,16 +305,25 @@ void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned val
         heading = "Processing"; minus = "Cancel";
         if (value) snprintf(detail, sizeof detail, "Position %u", value);
         break;
-    case ST_OK: heading = "On board"; tip = "Anonymous"; break;
+    case ST_OK: heading = board_only ? "Posted on" : "On board"; tip = board_only ? "the board" : "Anonymous"; break;
     case ST_FAILED: heading = "Try again"; break;
     case ST_DONE: heading = "Mic off"; tip = ""; break;
     case ST_IDLE: return;
     }
     bool recording = mode == ST_LIVE || mode == ST_ANON;
-    const char *section = mode >= ST_ANON && mode <= ST_OK ? "ANONYMOUS" : "Q&A";
-    label(s, mark, section, 120, 60, 2, INK);
-    label(s, title, heading, 120, 115, -1, recording ? RGB(180, 28, 22) : INK);
-    label(s, body, detail[0] ? detail : tip, 120, 155, 0, recording && value <= 10 ? RED : MUTED);
+    const char *section = board_only ? "Q&A" : live_only ? "LIVE Q&A" :
+                          mode >= ST_ANON && mode <= ST_OK ? "ANONYMOUS" : "Q&A";
+    label(s, small, section, 12+width(small,section,0)/2, 29, 0, INK);
+    rect(s, 0, 45, CARD_W, 2, INK);
+    if (recording) {
+        label(s, caption, heading, 120, 77, 0, RED);
+        label(s, wheel, detail, 120, 133, 0, value <= 10 ? RED : INK);
+        label(s, caption, "Speak from 5-10 cm", 120, 170, 0, MUTED);
+    } else {
+        const char *line = detail[0] ? detail : tip;
+        label(s, headline, heading, 120, 111, -1, INK);
+        label(s, width(caption,line,0) < 226 ? caption : body, line, 120, 151, 0, MUTED);
+    }
     if (plus) action(s, minus ? 58 : 120, '+', plus);
     if (minus) action(s, plus ? 179 : 120, '-', minus);
 }

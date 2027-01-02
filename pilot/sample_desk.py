@@ -46,6 +46,7 @@ class Sample(StageService):
         super().__init__(SimpleNamespace(database_path=folder / "sample.db"),
                          SimpleNamespace(clock=time.time), EVENT, folder, Silent())
         self.eligible = True
+        self.room.demo = True
         self.names = {f"{n:08X}": name for n, name in enumerate(GUESTS, 1)}
         self.arrivals = None
         for code in self.names:
@@ -59,19 +60,24 @@ class Sample(StageService):
 
     def control(self, action, revision):
         ok = super().control(action, revision)
-        if ok and action == "open":
+        if ok and action in ("open", "open_board", "open_live"):
             if self.arrivals:
                 self.arrivals.cancel()
-            self.arrivals = asyncio.create_task(self.deal())
+            self.arrivals = asyncio.create_task(self.deal(action))
         return ok
 
-    async def deal(self):
+    async def deal(self, action):
         for i, text in enumerate(QUESTIONS):
             await asyncio.sleep(1 if i == 0 else 2)
             if not self.room.open or self.room.held or not self.room.peers:
                 break
-            card = self.room.cards.setdefault(text, {"text": text, "count": 0})
-            card["count"] += 1
+            users = list(self.room.peers)
+            user = users[i % len(users)]
+            if action == "open_live":
+                if not self.room.live and not self.room.answering:
+                    self.room.receive(user, f"JOIN {i+1}".encode())
+                continue
+            self.room.post_card(user, text, text.casefold())
 
     async def shutdown(self):
         if self.arrivals:

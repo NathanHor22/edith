@@ -130,6 +130,9 @@ class Room:
     def __init__(self, output, reader=None, clock=time.monotonic):
         self.output, self.reader, self.clock = output, reader, clock
         self.peers = {}
+        self.mode = "closed"
+        self.names, self.authors = {}, {}
+        self.demo = False
         self.waiting = OrderedDict()
         self.live = self.called = None
         self.live_frames = 0
@@ -147,12 +150,17 @@ class Room:
         self.cooling = None
         self.temperature_check = asyncio.Lock()
 
+    def prompt(self):
+        if self.mode == "board":
+            return "BOARDONLY"
+        return "OPEN" if self.mode == "mixed" else "LIVEONLY"
+
     def attach(self, user, send):
         if user in self.peers:
             raise ValueError("Already connected")
         self.peers[user] = send
         if self.open and not self.held:
-            send("OPEN" if self.reader else "LIVEONLY")
+            send(self.prompt())
         elif self.conversations:
             self.conversations.attach(user)
 
@@ -185,21 +193,26 @@ class Room:
         for user in self.peers:
             if user in self.clips or user in self.jobs or (self.live and self.live[0] == user):
                 continue
-            self.tell(user, "CLOSE" if hold else "OPEN" if self.reader else "LIVEONLY")
+            self.tell(user, "CLOSE" if hold else self.prompt())
 
     def control(self, action, revision):
         # Always accept an emergency stop. Never replay an old Next or Open.
         if action not in ("mute", "close") and self.revision != revision:
             return False
-        if action == "open" and not self.open:
+        if action in ("open", "open_live", "open_board") and not self.open:
+            if action == "open_board" and not (self.reader or self.demo):
+                return False
+            self.mode = ("board" if action == "open_board" else
+                         "mixed" if action == "open" and self.reader else "live")
             if self.conversations:
                 self.conversations.interrupt()
             if self.discovery:
                 self.discovery.sync(set())
-            self.output.start()
+            if self.mode != "board":
+                self.output.start()
             self.open = True
             for send in self.peers.values():
-                send("OPEN" if self.reader else "LIVEONLY")
+                send(self.prompt())
         elif action == "close":
             self.open = self.answering = self.held = False
             self.live = self.called = None
@@ -213,7 +226,9 @@ class Room:
                 if self.conversations:
                     self.conversations.attach(user)
             self.cards.clear()
-        elif action == "mute" and self.open:
+            self.authors.clear()
+            self.mode = "closed"
+        elif action == "mute" and self.open and self.mode != "board":
             self.stop()
             self.answering = True
         elif action == "next" and self.open and self.answering and not self.held:
@@ -358,9 +373,29 @@ class Room:
             if not key:
                 self.result(user, "FAILED")
                 return
+            if not self.post_card(user, text, key):
+                self.result(user, "FAILED")
+                return
+            self.result(user, "POSTED")
+
+    def post_card(self, user, text, key):
+        if self.mode != "board":
             card = self.cards.setdefault(key, {"text": text, "count": 0})
             card["count"] += 1
-            self.result(user, "POSTED")
+            return True
+        if not self.names.get(user):
+            return False
+        # Strip a small set of courtesy prefixes only. Preserve negations,
+        # amounts, units, punctuation within the question and the original text.
+        key = re.sub(r"^(?:(?:could|can) you (?:please )?(?:tell us |explain )|please explain )"
+                     r"(?=(?:what|why|how|where|when|which|who)\b)", "", key)
+        card = self.cards.setdefault(key, {"text": text, "count": 0, "names": []})
+        authors = self.authors.setdefault(key, set())
+        if user not in authors:
+            authors.add(user)
+            card["count"] += 1
+            card["names"].append(self.names[user])
+        return True
 
     def receive(self, user, msg):
         if user not in self.peers or msg == b"PING":
@@ -383,18 +418,25 @@ class Room:
                 self.output.play(msg[5:])
                 self.live_frames += 1
                 self.watchdog = now + .35
-            elif msg[:1] == b"A" and user in self.clips:
+            elif msg[:1] == (b"B" if self.mode == "board" else b"A") and user in self.clips:
                 expected, started, buf = self.clips[user]
                 if seq == expected and now - started < TURN_SECONDS and len(buf) < TURN_FRAMES * FRAME:
                     buf.extend(msg[5:])
             return
-        match = re.fullmatch(rb"(JOIN|TALK|LEAVE|ANON|POST|CANCEL) ([0-9]{1,10})", msg)
+        match = re.fullmatch(rb"(JOIN|TALK|LEAVE|ANON|BOARD|POST|CANCEL) ([0-9]{1,10})", msg)
         if not match:
             raise ValueError("Invalid stage event")
         kind, seq = match[1], int(match[2])
+        if self.mode == "board" and kind in (b"JOIN", b"TALK", b"LEAVE", b"ANON"):
+            return
+        if (self.mode != "board" and kind == b"BOARD") or (self.mode == "live" and kind == b"ANON"):
+            return
+        if kind == b"BOARD" and not self.names.get(user):
+            self.tell(user, "STOP")
+            return
         pair = user, seq
         busy = user in self.waiting or any(p and p[0] == user for p in (self.live, self.called))
-        if kind in (b"JOIN", b"ANON"):
+        if kind in (b"JOIN", b"ANON", b"BOARD"):
             # Single event-loop owner, no await between checking and reserving.
             # The authenticated assignment owns one slot. The request number
             # identifies a retry, never a new place. Coalesce retries per tick.
@@ -406,7 +448,7 @@ class Room:
             self.last_request[user] = seq
             if busy or user in self.clips or user in self.jobs:
                 return
-        if self.held and kind in (b"JOIN", b"TALK", b"ANON"):
+        if self.held and kind in (b"JOIN", b"TALK", b"ANON", b"BOARD"):
             self.tell(user, "CLOSE")
             return
         if kind == b"JOIN":
@@ -419,7 +461,7 @@ class Room:
             self.grant(user, seq)
         elif kind == b"LEAVE" and (pair in (self.live, self.called) or self.waiting.get(user) == seq):
             self.leave(user)
-        elif kind == b"ANON":
+        elif kind in (b"ANON", b"BOARD"):
             if self.reader and len(self.clips) + len(self.jobs) < 500:
                 self.clips[user] = (seq, now, bytearray())
             else:
@@ -445,7 +487,8 @@ class Room:
         return dict(open=self.open, held=self.held, processing=len(self.jobs), connected=len(self.peers), waiting=len(self.waiting),
                     state="Live" if self.live else "Your turn" if self.called else
                     "Answering" if self.answering else "Ready" if self.open else "Closed",
-                    revision=self.revision, cards=list(self.cards.values()), anonymous=bool(self.reader))
+                    revision=self.revision, mode=self.mode, board_available=bool(self.reader or self.demo),
+                    cards=list(self.cards.values()), anonymous=bool(self.reader) and self.mode == "mixed")
 
 
 async def serve_badge(room, radio):

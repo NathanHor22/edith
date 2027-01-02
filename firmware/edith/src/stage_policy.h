@@ -14,7 +14,7 @@ typedef struct {
     stage_mode_t mode;
     unsigned request, place;
     uint64_t until;
-    bool released, visible, live_only;
+    bool released, visible, live_only, board_only;
     char event[40];
 } stage_policy_t;
 

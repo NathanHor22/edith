@@ -19,7 +19,7 @@ from pilot.stage import Playback, Room, serve_badge
 
 class Command(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["status", "open", "next", "mute", "close", "preview", "programme", "begin", "extend", "finish"]
+    action: Literal["status", "open", "open_live", "open_board", "next", "mute", "close", "preview", "programme", "begin", "extend", "finish"]
     text: str = ""
     name: str = ""
     day: str = ""
@@ -120,6 +120,11 @@ class StageService:
             if radios is None and self.room.open:
                 self.room.control("close", 0)
             radios = radios or {}
+            if self.room.mode == "board":
+                try:
+                    self.refresh_names(await asyncio.to_thread(self.directory))
+                except (ValueError, sqlite3.Error):
+                    self.room.names = {}
             await self.discover(radios)
             removed = []
             for user, (radio, task) in list(self.tasks.items()):
@@ -148,6 +153,10 @@ class StageService:
                 owners[code] = owner
         return names, owners
 
+    def refresh_names(self, directory):
+        names, owners = directory
+        self.room.names = {owner: names[code] for code, owner in owners.items()}
+
     def distribute(self, now):
         if not self.programme or not self.programme.state["version"]:
             return
@@ -175,7 +184,7 @@ class StageService:
     def control(self, action, revision):
         if not self.room.control(action, revision):
             return False
-        if action == "open" and self.programme:
+        if action in ("open", "open_live", "open_board") and self.programme:
             now = int(self.store.clock())
             try:
                 self.programme.qa_handoff(now)
@@ -196,7 +205,7 @@ class StageService:
                     self.room.control("close", 0)
             elif plan.running and self.eligible and time.monotonic() - self.seen < 5:
                 if action == "qa" and not self.room.open:
-                    self.control("open", self.room.revision)
+                    self.control("open_live", self.room.revision)
                 elif action == "next" and self.room.answering:
                     self.room.control("next", self.room.revision)
         except (RuntimeError, ValueError, sqlite3.Error):
@@ -270,8 +279,17 @@ class StageService:
                 raise ApiError(404, "unknown_stage", "Check event")
             response.headers["Cache-Control"] = "no-store"
             self.seen = time.monotonic()
-            if body.action == "open" and not (self.eligible and self.room.peers):
+            if body.action in ("open", "open_live", "open_board") and not (self.eligible and self.room.peers):
                 raise ApiError(409, "not_ready", "Connect a badge first")
+            if body.action == "open_board":
+                if not (self.room.reader or self.room.demo):
+                    raise ApiError(409, "model", "Wait for local transcription")
+                try:
+                    self.refresh_names(await asyncio.to_thread(self.directory))
+                except (ValueError, sqlite3.Error):
+                    raise ApiError(409, "roster", "Check badge assignments") from None
+                if not self.room.peers.keys() <= self.room.names.keys():
+                    raise ApiError(409, "roster", "Check badge assignments")
             now = int(self.store.clock())
             plan = self.programme
             if body.action in ("preview", "programme"):

@@ -19,8 +19,9 @@ void stage_command(stage_policy_t *p, uint64_t now, const char *cmd) {
     if (!strcmp(cmd, "CLOSE")) {
         unsigned seq = p->request;
         *p = (stage_policy_t){.request = seq};
-    } else if ((!strcmp(cmd, "OPEN") || !strcmp(cmd, "LIVEONLY")) && p->mode == ST_IDLE) {
+    } else if ((!strcmp(cmd, "OPEN") || !strcmp(cmd, "LIVEONLY") || !strcmp(cmd, "BOARDONLY")) && p->mode == ST_IDLE) {
         p->live_only = !strcmp(cmd, "LIVEONLY");
+        p->board_only = !strcmp(cmd, "BOARDONLY");
         enter(p, ST_READY, 0, NULL);
     } else if (!strcmp(cmd, "STOP") && p->mode != ST_IDLE && p->mode != ST_READY) {
         p->event[0] = 0;
@@ -67,7 +68,9 @@ void stage_step(stage_policy_t *p, uint64_t now, bool released, bool plus, bool 
     p->released = false;
     switch (p->mode) {
     case ST_READY:
-        if (plus) { ++p->request; enter(p, ST_JOIN, now + 1200, "JOIN"); }
+        if (minus && (p->board_only || p->live_only)) enter(p, ST_IDLE, 0, NULL);
+        else if (plus && p->board_only) { ++p->request; enter(p, ST_ANON, now + STAGE_TURN_MS, "BOARD"); }
+        else if (plus) { ++p->request; enter(p, ST_JOIN, now + 1200, "JOIN"); }
         else if (!p->live_only) { ++p->request; enter(p, ST_ANON, now + STAGE_TURN_MS, "ANON"); }
         break;
     case ST_CALL:
