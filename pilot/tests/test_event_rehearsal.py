@@ -75,6 +75,8 @@ def test_one_room_late_speaker_and_500_badges(tmp_path):
             for _ in range(12):
                 r.receive(i, packet(b"B", 3))
             r.receive(i, b"POST 3")
+        r.receive("Nathan Hor", b"FINISH 4")
+        assert r.open and logs["Nathan Hor"][-1] == "RETRY"
         await asyncio.gather(*(task for task, _ in r.jobs.values()))
         card, = r.snapshot()["cards"]
         assert card["count"] == 20 and set(card["names"]) == {r.names[i] for i in range(478,498)}

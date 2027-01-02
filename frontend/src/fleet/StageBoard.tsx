@@ -6,34 +6,42 @@ import { Programme, Running, type Plan } from "./Programme";
 
 type Room = {
   programme: Plan;
+  cursor?: string; recording?: number; wrapping?: boolean; eligible?: boolean;
   open: boolean; held: boolean; processing: number; connected: number; waiting: number; state: string; revision: number;
   loading: boolean; preference: "live" | "board"; board_available: boolean; mode: "board" | "live" | "mixed" | "closed";
   error: string; cards: {text: string; count: number; names?:string[]}[];
 };
 
-type Props = {desk: Desk; operator: Operator; manage: () => void; demo?: boolean; onExit?: () => void};
+type Props = {assigned: number; desk: Desk; operator: Operator; manage: () => void; demo?: boolean; onExit?: () => void};
 
-export function StageBoard({desk, operator, manage, demo, onExit}: Props) {
+export function StageBoard({assigned, desk, operator, manage, demo, onExit}: Props) {
   const [room, setRoom] = useState<Room>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const revision = useRef(0);
+  const cursor = useRef("");
   const serial = useRef(0);
   const command = useCallback(async (action = "status") => {
     const seq = ++serial.current;
     if (action !== "status") setBusy(true);
     try {
-      const response = await desk.stage(operator, AbortSignal.timeout(3500), {action, revision: revision.current});
+      const after = action === "status" ? cursor.current : "";
+      const response = await desk.stage(operator, AbortSignal.timeout(3500), {
+        action, revision: revision.current, ...(after && {after}),
+      });
       if (response.status === 503) throw Error("Check the PC audio output and try again.");
       if (response.status === 409 && action === "open_board") throw Error("Check badge names and local transcription.");
       if (!response.ok) throw Error("Room unavailable. Check the badge connection.");
       const next: Room = await response.json();
       if (seq !== serial.current) return;
       revision.current = next.revision;
+      cursor.current = next.cursor ?? "";
       setRoom(next);
       setError(old => action !== "status" || old.startsWith("Connection") ? "" : old);
     } catch (e) {
-      if (seq === serial.current) setError(action === "status" ? "Connection lost. Retrying…" :
+      if (seq !== serial.current) return;
+      cursor.current = "";
+      setError(action === "status" ? "Connection lost. Retrying…" :
         e instanceof Error ? e.message : "Check the room.");
     } finally {
       if (action !== "status") setBusy(false);
@@ -45,7 +53,7 @@ export function StageBoard({desk, operator, manage, demo, onExit}: Props) {
     let timer: number;
     const poll = async () => {
       await command();
-      if (!done) timer = window.setTimeout(poll, 500);
+      if (!done) timer = window.setTimeout(poll, cursor.current ? 16 : 500);
     };
     void poll();
     return () => { done = true; clearTimeout(timer); };
@@ -54,26 +62,35 @@ export function StageBoard({desk, operator, manage, demo, onExit}: Props) {
   const live = room?.state === "Live";
   const board = room?.open ? room.mode === "board" : room?.preference === "board";
   const cards = room?.cards.slice().reverse().map(card => ({...card, names: card.names ?? ["Anonymous"]})) ?? [];
+  const pending = (room?.recording ?? 0) + (room?.processing ?? 0);
+  const closing = room?.wrapping && pending > 0;
   const status = error || room?.error || (!room ? "Connecting\u2026" : !room.connected ?
-    (demo ? "Include a badge to begin" : "Waiting for a wireless badge") : room.held ? "No more requests \u00b7 Extend to reopen" :
+    (demo ? "Include a badge to begin" : "Open Badges to check connections") :
+    room.eligible === false ? "Check the active event and badge assignments" :
+    room.wrapping ? (pending ? "Finishing " + pending + (pending === 1 ? " question" : " questions") : "All questions finished \u00b7 End Q&A when ready") :
+    room.held ? "No more requests \u00b7 Extend to reopen" :
     !room.open ? board ?
       room.loading ? "Loading local transcription\u2026" : !room.board_available ? "Local transcription is unavailable" :
       "Questions appear here with the attendee\u2019s name" :
       demo ? "Virtual badges \u00b7 No live audio" : "One microphone at a time \u00b7 60 seconds each" :
-    board ? (room.processing ? room.processing + " processing" : "Question board open") :
+    board ? ([room.recording && room.recording + " speaking", room.processing && room.processing + " processing"]
+      .filter(Boolean).join(" \u00b7 ") || "Question board open") :
     room.state + " \u00b7 " + room.waiting + " waiting");
   return <div className="host stage" data-live={live} data-filled={!!cards.length}>
     <header>
       <h1 className="brand"><i aria-hidden="true" />EDITH</h1>
       <span className="room-title">{demo ? "Sample event" : "Audience Q&A"}</span>
       {onExit && (demo || !room?.open) && <button className="control" onClick={onExit}>{demo ? "Exit sample" : "Disconnect"}</button>}
-      {room && <Programme desk={desk} operator={operator} plan={room.programme} locked={room.open} />}
-      <button className="control" id="manage" onClick={manage}>Badges <b>{room?.connected ?? 0} ready</b></button>
+      {room && <Programme desk={desk} operator={operator} plan={room.programme} locked={room.open} pending={board && pending > 0} />}
+      <button className="control" id="manage" onClick={manage}>Badges <b>{room?.connected ?? 0}{!demo && assigned > 0 && assigned >= (room?.connected ?? 0) ? " of " + assigned : ""} ready</b></button>
       {room?.open && <>
         {!board && <button className="control silence" onClick={() => command("mute")}>Mute</button>}
         {!room.held && room.state === "Answering" && <button className="control proceed" disabled={busy}
           onClick={() => command("next")}>Next</button>}
-        <button className="control" onClick={() => command("close")}>End Q&amp;A</button>
+        <button className="control" disabled={board && (busy || closing)}
+          onClick={() => command(board && room.wrapping !== undefined ? "end_board" : "close")}>
+          {closing ? "Finishing questions" : "End Q&A"}
+        </button>
       </>}
     </header>
     <main id="display" aria-label="Audience questions">
@@ -95,7 +112,9 @@ export function StageBoard({desk, operator, manage, demo, onExit}: Props) {
               <button disabled={busy} aria-pressed={!board} onClick={() => command("choose_live")}>Live mic</button>
               <button disabled={busy || !room?.board_available} aria-pressed={board} title={room?.board_available ? undefined : "Requires local transcription"} onClick={() => command("choose_board")}>Question board</button>
             </div>
-            <button className="control proceed" disabled={!room?.connected || busy || (board && !room?.board_available)}
+            {room && !room.board_available && !board && <small>{room.loading ?
+              "Preparing the question board\u2026" : "Load a local speech model to use the question board."}</small>}
+            <button className="control proceed" disabled={!room?.connected || room.eligible === false || busy || (board && !room?.board_available)}
               onClick={() => command(board ? "open_board" : "open_live")}>Start Q&amp;A</button>
           </>}
         </div>}

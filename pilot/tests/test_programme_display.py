@@ -1,6 +1,7 @@
 """Run with EDITH_DISPLAY_TEST=1 after building the shared React client."""
 import os
 import sys
+import time
 
 import pytest
 
@@ -20,7 +21,28 @@ def test_stage_agenda_controls(configured, rig, monkeypatch):
     service.eligible = True
     user = badge["assignment_id"]
     service.room.detach("test")
-    service.room.attach(user, lambda _: None)
+    from pilot.stage import FRAME
+    messages = []
+    service.room.attach(user, messages.append)
+    model = os.getenv("EDITH_TEST_STAGE_MODEL")
+    if model:
+        from test_stage_speech import speech
+        pcm = speech("How much does this battery cost?")
+        service.model = model
+        client.portal.call(service.load)
+        assert service.room.reader
+    else:
+        pcm = bytes([1]) * 10 * FRAME
+        service.room.reader = lambda _: "How much does this battery cost?"
+
+    async def submit():
+        service.room.receive(user, b"BOARD 1")
+        for i in range(0, len(pcm)-FRAME+1, FRAME):
+            service.room.receive(user, b"B" + (1).to_bytes(4, "big") + pcm[i:i+FRAME])
+        start = time.monotonic()
+        service.room.receive(user, b"POST 1")
+        service.room.receive(user, b"POST 1")  # retry
+        return start
     config = uvicorn.Config(client.app, lifespan="off", access_log=False, proxy_headers=False, log_level="error")
     with listener(config, "127.0.0.1", 0) as port, sync_playwright() as driver:
         browser = driver.chromium.launch(channel="msedge" if sys.platform == "win32" else None,
@@ -70,9 +92,23 @@ def test_stage_agenda_controls(configured, rig, monkeypatch):
         click("Start Q&A")
         expect(page.get_by_text("Question board open", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="Mute")).to_have_count(0)
-        assert service.room.post_card(user, "Where is lunch?", "where is lunch")
+        start = client.portal.call(submit)
+        card = page.locator("#groups .question").filter(has_text="battery")
+        card.first.wait_for(state="visible")
+        print("Finish to visible card (s)", round(time.monotonic()-start, 3), "model" if model else "stub")
+        expect(card).to_have_count(1)
         expect(page.locator(".byline").first).to_contain_text("Synthetic Guest")
-        expect(page.get_by_text("Where is lunch?", exact=True).first).to_be_visible()
+        assert messages.count("POSTED 1") == 1 and not service.room.output.frames
+        service.room.receive(user, b"BOARD 2")
+        expect(page.get_by_text("1 speaking", exact=True)).to_be_visible()
+        blocked = client.post("/venue/v1/events/field/stage", headers=operator,
+                              json={"action": "finish", "version": service.programme.state["version"]})
+        assert blocked.status_code == 409 and blocked.json()["error"]["code"] == "questions_pending"
         click("End Q&A")
+        expect(page.get_by_role("button", name="Finishing questions")).to_be_disabled()
+        expect(card.first).to_be_visible()
+        service.room.receive(user, b"CANCEL 2")
+        click("End Q&A")
+        expect(page.get_by_text("Start Q&A", exact=True)).to_be_visible()
         assert not errors
         browser.close()

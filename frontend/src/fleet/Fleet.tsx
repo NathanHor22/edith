@@ -279,7 +279,7 @@ export function Fleet({ desk = httpDesk, initial, demo, onExit }: {
       !/^[a-zA-Z0-9_-]{1,90}$/.test(room) ? "Choose a room in Badges." :
       !readyCount ? "No badges ready. Open Badges to connect one." : "";
     return <>
-      {frame?.stage ? <StageBoard demo={demo} onExit={onExit} desk={desk} operator={session} manage={() => panel.current?.showModal()} /> :
+      {frame?.stage ? <StageBoard assigned={frame.badges.filter(b => b.included).length} demo={demo} onExit={onExit} desk={desk} operator={session} manage={() => panel.current?.showModal()} /> :
       <HostBoard session={board} leave={leave} start={() => change()} task={task} ready={readyCount}
         wired={!!frame?.wired} reader={frame?.reader} available={frame?.available.length ?? 0} assigned={frame?.badges.length ?? 0}
         manage={() => panel.current?.showModal()} message={message} unavailable={unavailable}

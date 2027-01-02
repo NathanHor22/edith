@@ -12,8 +12,8 @@ const wall = (t: number, offset: number) => display((Math.floor(t / 60) + offset
 const localDay = () => new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 const dayAt = (offset: number) => new Date(Date.now()+offset*60000).toISOString().slice(0,10);
 
-export function Programme({desk, operator, plan, locked}: {
-  desk: Desk; operator: Operator; plan: Plan; locked: boolean;
+export function Programme({desk, operator, plan, locked, pending}: {
+  desk: Desk; operator: Operator; plan: Plan; locked: boolean; pending: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [source, setSource] = useState("");
@@ -48,6 +48,8 @@ export function Programme({desk, operator, plan, locked}: {
           [row.title, row.speaker, row.room, row.code, row.kind].join(" | ")).join("\n")});
       }
       const res = await desk.stage(operator, AbortSignal.timeout(9000), body);
+      if (action === "finish" && res.status === 409 && (await res.json()).error?.code === "questions_pending")
+        throw Error("Wait for the last questions to finish.");
       if (!res.ok) throw Error(res.status === 409 ? "The schedule changed. Review the current session." :
         "Check the times and badge codes. If a page or file has no agenda, paste the timed sessions.");
       if (action === "preview") {
@@ -131,7 +133,7 @@ export function Programme({desk, operator, plan, locked}: {
           <strong>{current.title}</strong>
           {plan.running ? <>
             <button disabled={busy} onClick={() => send("extend")}>+5 min</button>
-            <button disabled={busy} onClick={() => send("finish")}>End session</button>
+            <button disabled={busy || pending} onClick={() => send("finish")}>{pending ? "Questions in progress" : "End session"}</button>
           </> : <button disabled={busy || locked} onClick={() => send("begin")}>Start session</button>}
         </div>}
         {plan.items.map((row,i) => <div key={i} className="plan-slot" data-current={i === plan.index}>

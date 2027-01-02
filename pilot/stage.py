@@ -142,6 +142,8 @@ class Room:
         self.open = self.answering = self.held = False
         self.deadline = self.watchdog = 0
         self.revision = 0
+        self.wrapping = False
+        self.card_version = 0
         self.clips, self.jobs, self.cards = {}, {}, {}
         self.buffered, self.last_request, self.hide_at = {}, {}, {}
         self.post_sequence = {}
@@ -185,6 +187,7 @@ class Room:
 
     def intake(self, hold):
         """Leave the projection visible while the last speaker finishes."""
+        hold = hold or self.wrapping
         if self.held == hold or not self.open:
             return
         self.held = hold
@@ -198,10 +201,28 @@ class Room:
                 continue
             self.tell(user, "CLOSE" if hold else self.prompt())
 
+    @property
+    def pending_board(self):
+        return self.mode == "board" and bool(self.clips or self.jobs)
+
     def control(self, action, revision):
         # Always accept an emergency stop. Never replay an old Next or Open.
         if action not in ("mute", "close") and self.revision != revision:
             return False
+        if action == "end_board":
+            if not self.open or self.mode != "board":
+                return False
+            # Stop new questions first. Keep all admitted clips, including those
+            # waiting for Send after the one-minute limit, and their cards.
+            if self.pending_board:
+                if not self.wrapping:
+                    self.wrapping = True
+                    if self.held:
+                        self.revision += 1
+                    else:
+                        self.intake(True)
+                return True
+            action = "close"
         if action in ("choose_board", "choose_live") and not self.open:
             if action == "choose_board" and not (self.reader or self.demo):
                 return False
@@ -223,7 +244,7 @@ class Room:
             for send in self.peers.values():
                 send(self.prompt())
         elif action == "close":
-            self.open = self.answering = self.held = False
+            self.open = self.answering = self.held = self.wrapping = False
             self.live = self.called = None
             self.waiting.clear()
             self.retry_wait.clear()
@@ -393,6 +414,7 @@ class Room:
         if self.mode != "board":
             card = self.cards.setdefault(key, {"text": text, "count": 0})
             card["count"] += 1
+            self.card_version += 1
             return True
         if not self.names.get(user):
             return False
@@ -406,6 +428,7 @@ class Room:
             authors.add(user)
             card["count"] += 1
             card["names"].append(self.names[user])
+            self.card_version += 1
         return True
 
     def receive(self, user, msg):
@@ -494,8 +517,22 @@ class Room:
                 self.jobs[user] = (asyncio.create_task(self.publish(user)), now + 295)
                 self.tell(user, f"QUEUED {seq} {len(self.jobs)}")
 
+    def cursor(self):
+        # Keep display updates separate from the revision used to guard controls.
+        if not self.open:
+            return ""
+        return f"{self.revision}:{self.card_version}:{len(self.peers)}:{len(self.waiting)}:{len(self.clips)}:{len(self.jobs)}:{int(bool(self.called))}"
+
+    async def wait_for_change(self, after):
+        # Bound even a quiet poll so the agenda clock and operator watchdog run.
+        # Only the dashboard checks these counts, never individual badges.
+        deadline = time.monotonic() + .75
+        while after and after == self.cursor() and time.monotonic() < deadline:
+            await asyncio.sleep(.025)
+
     def snapshot(self):
-        return dict(open=self.open, held=self.held, processing=len(self.jobs), connected=len(self.peers), waiting=len(self.waiting),
+        return dict(open=self.open, held=self.held, wrapping=self.wrapping, cursor=self.cursor(),
+                    recording=len(self.clips), processing=len(self.jobs), connected=len(self.peers), waiting=len(self.waiting),
                     state="Live" if self.live else "Your turn" if self.called else
                     "Answering" if self.answering else "Ready" if self.open else "Closed",
                     revision=self.revision, mode=self.mode, preference=self.preference, board_available=bool(self.reader or self.demo),

@@ -8,7 +8,7 @@ import time
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from edith_venue.deps import Principal, require_operator
 from edith_venue.errors import ApiError
@@ -19,13 +19,14 @@ from pilot.stage import Playback, Room, serve_badge
 
 class Command(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["status", "open", "choose_live", "choose_board", "open_live", "open_board", "next", "mute", "close", "preview", "programme", "begin", "extend", "finish"]
+    action: Literal["status", "open", "choose_live", "choose_board", "open_live", "open_board", "next", "mute", "close", "end_board", "preview", "programme", "begin", "extend", "finish"]
     text: str = ""
     name: str = ""
     day: str = ""
     offset: int = 0
     version: int = 0
     revision: int = 0
+    after: str = Field(default="", max_length=128)
 
 
 class StageService:
@@ -202,6 +203,9 @@ class StageService:
             return
         try:
             if action in ("begin", "finish"):
+                if action == "finish" and self.room.pending_board:
+                    self.room.tell(user, "RETRY")
+                    return
                 plan.act(action, version, int(self.store.clock()), user)
                 if action == "finish" and self.room.open:
                     self.room.control("close", 0)
@@ -293,6 +297,8 @@ class StageService:
                 raise ApiError(404, "unknown_stage", "Check event")
             response.headers["Cache-Control"] = "no-store"
             self.seen = time.monotonic()
+            if body.action == "status" and body.after:
+                await self.room.wait_for_change(body.after)
             if body.action in ("open", "open_live", "open_board") and not (self.eligible and self.room.peers):
                 raise ApiError(409, "not_ready", "Connect a badge first")
             if body.action in ("open_board", "choose_board"):
@@ -329,6 +335,8 @@ class StageService:
                 except Exception:
                     raise ApiError(422, "invalid_agenda", "Check the timed sessions or paste text") from None
             elif body.action in ("begin", "finish", "extend"):
+                if body.action == "finish" and self.room.pending_board:
+                    raise ApiError(409, "questions_pending", "Wait for questions to finish")
                 try:
                     plan.act(body.action, body.version, now)
                     if body.action == "finish" and self.room.open:
@@ -343,5 +351,6 @@ class StageService:
                     raise ApiError(503, "output_failed", "Check audio output") from None
                 if not accepted:
                     raise ApiError(409, "old_action", "Room state changed")
-            return dict(self.room.snapshot(), error=self.error, loading=self.loading, programme=plan.snapshot(now))
+            return dict(self.room.snapshot(), error=self.error, loading=self.loading, eligible=self.eligible,
+                        programme=plan.snapshot(now))
         return routes

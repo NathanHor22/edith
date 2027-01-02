@@ -84,3 +84,57 @@ def test_board_preserves_meaning_deduplicates_authors_and_refuses_unknown_identi
         assert len(room.cards) == 3
         assert room.snapshot()["cards"][0] == dict(text="How much is 1 unit?", count=2, names=["First", "Second"])
     asyncio.run(run())
+
+
+def test_finish_board_does_not_drop_the_last_people_or_accept_late_arrivals():
+    async def run():
+        room = Room(NoSpeaker(), lambda _: "Where is lunch?")
+        room.names = {"a": "A", "b": "B", "late": "C"}
+        log = {user: [] for user in room.names}
+        for user, messages in log.items():
+            room.attach(user, messages.append)
+        assert room.control("open_board", 0)
+        original = room.revision
+        for user in ("a", "b"):
+            room.receive(user, b"BOARD 1")
+            for _ in range(10):
+                room.receive(user, packet(b"B"))
+        room.receive("a", b"POST 1")
+        assert room.control("end_board", original)
+        assert room.wrapping and room.held and room.open
+        assert not room.control("end_board", original)
+        assert room.snapshot()["recording"] == room.snapshot()["processing"] == 1
+        room.intake(False)  # an agenda update must not let new requests in
+        room.receive("late", b"BOARD 1")
+        assert log["late"][-1] == "CLOSE" and "late" not in room.clips
+        room.receive("b", b"POST 1")
+        await asyncio.gather(*(task for task, _ in room.jobs.values()))
+        assert not room.pending_board and room.open
+        assert log["a"][-1] == log["b"][-1] == "POSTED 1"
+        assert room.snapshot()["cards"][0]["names"] == ["A", "B"]
+        assert room.control("end_board", room.revision)
+        assert not room.open and not room.cards and not room.wrapping
+        room.output = Output()
+        assert room.control("open_live", room.revision)
+        assert not room.control("end_board", room.revision)
+        assert not room.held and room.open
+    asyncio.run(run())
+
+
+def test_display_wakes_on_coauthor_without_invalidating_host_controls():
+    async def run():
+        room = Room(NoSpeaker(), lambda _: "")
+        room.names = {"a": "A", "b": "B"}
+        assert room.control("open_board", 0)
+        revision = room.revision
+        room.post_card("a", "What?", "what")
+        cursor = room.cursor()
+        poll = asyncio.create_task(room.wait_for_change(cursor))
+        await asyncio.sleep(.04)
+        assert not poll.done()
+        room.post_card("b", "What?", "what")
+        await asyncio.wait_for(poll, .3)
+        assert room.cursor() != cursor and len(room.cards) == 1
+        assert room.control("end_board", revision)
+        assert not room.cursor()
+    asyncio.run(run())
