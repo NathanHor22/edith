@@ -39,3 +39,30 @@ at 2,046 MiB. The loop now has a 15-second cap if a benchmark stalls. The
 desktop and USB tests exercised End, ArrowUp, ArrowDown, focus restoration,
 search, dragging and 500 arrivals. The hidden window delivered no animation
 callbacks, so these numbers say nothing about frame presentation.
+
+## Synthetic crowd
+
+Use an isolated Windows rehearsal PC with David, Hazel and Zira desktop voices,
+the pilot trial extras, the local Faster-Whisper pack, CUDA and nvidia-smi.
+Run from the checkout root. Both commands use a silent sink, no badge ports
+and no microphone. They use the actual GPU with cooling pauses enabled. Keep
+the model and CUDA paths in the local desktop profile. Each report needs a
+fresh path. Reports contain the generated words and transcripts, never audio.
+
+```powershell
+$profileData = Get-Content -Raw "$env:LOCALAPPDATA\EDITH\desktop.json" | ConvertFrom-Json
+$env:PATH = "$($profileData.cuda_bin);$env:PATH"
+$run = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+$python = ".\pilot\.venv\Scripts\python.exe"
+& $python -B -m pilot.bench.crowd --model $profileData.model --seed 7301 --report "$run\crowd.json"
+& $python -B -m pilot.bench.crowd_pairs --model $profileData.model --seed 7301 --report "$run\pairs.json"
+```
+
+The first command paces 500 virtual users, includes duplicate button presses,
+one broken stream and a missed turn, and checks receipts and live routing.
+The second command holds competing speech and noise constant while varying
+the intended signal, tests the 20-second boundary and measures false posts
+from neighbouring voices. Use the same seed for both. Inspect the reported
+accuracy, timing and false posts even when both commands exit successfully.
+
+[Initial results and release blockers](../../docs/REHEARSAL-2027-01-02.md)
