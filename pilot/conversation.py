@@ -6,13 +6,19 @@ from dataclasses import dataclass, field
 import re
 import secrets
 import sys
+import unicodedata
 
 from pilot.note_summary import ACTION, highlights
 from pilot.stage import FRAME, transcribe
 
 
+def evidence_key(words):
+    return " ".join(unicodedata.normalize("NFC", words).casefold().split()).rstrip(".!\u3002\uff01")
+
+
 def suggestions(text):
     """A single mono stream provides no evidence about the speaker's identity."""
+    seen = set()
     for item in highlights(" ".join(text.split())):
         words = item["words"]
         if (len(words) > 240 or len(words) < 4 or
@@ -20,7 +26,24 @@ def suggestions(text):
             continue
         if item["kind"] == "promise" and not ACTION.search(words):
             continue
-        yield dict(item, owner="unknown")
+        # Quoted promises and cancellations should not survive as next steps.
+        if re.search(r"\b(?:seandainya|sekiranya|belum|barangkali|suppose|would|could|"
+                     r"hypothetically|instead|cancel|forgot|says|heard|asked|tanya|kata)\b"
+                     r"|\u5982\u679c|\u53ef\u80fd|\u8bf4|\u5047\u5982|\u6682\u65f6|\u4e0d\u8981", words, re.I):
+            continue
+        key = evidence_key(words)
+        if key not in seen:
+            seen.add(key)
+            yield dict(item, owner="unknown")
+
+
+def grounded(extract, text):
+    """Any optional reviewer may only select from verbatim candidate evidence."""
+    candidates = list(suggestions(text))
+    if extract is suggestions:
+        return candidates
+    selected = list(extract(text))
+    return [item for item in candidates if item in selected]
 
 
 @dataclass
@@ -39,6 +62,7 @@ class Meeting:
     frames: int = 0
     jobs: set = field(default_factory=set)
     items: list = field(default_factory=list)
+    lead: bytearray = field(default_factory=bytearray)
 
 
 class Conversations:
@@ -123,6 +147,7 @@ class Conversations:
         self.sessions.pop(s.key, None)
         self.release(s)
         s.audio.clear()
+        s.lead.clear()
         s.items.clear()
         # A running native inference may finish. No late result can be used.
 
@@ -206,7 +231,16 @@ class Conversations:
         if sys.byteorder != "little":
             data.byteswap()
         loud = sum(x*x for x in data) > len(data) * 350**2
+        # Keep only the last 160 ms while waiting for speech. This protects
+        # quiet consonants at onset without retaining the preceding silence.
+        if not loud and not s.audio:
+            s.lead.extend(pcm)
+            del s.lead[:-8*FRAME]
+            return
         if loud:
+            if not s.audio:
+                s.audio.extend(s.lead)
+                s.lead.clear()
             s.voiced += 1
             s.silence = 0
         else:
@@ -217,6 +251,7 @@ class Conversations:
             self.segment(s)
 
     def segment(self, s):
+        s.lead.clear()
         if s.voiced >= 15:
             if len(s.jobs) >= 2 or len(self.inflight) >= 2*self.capacity:
                 self.drop(s)
@@ -245,10 +280,11 @@ class Conversations:
             async with self.review_worker:
                 if s.key not in self.sessions:
                     return
-                items = await asyncio.to_thread(lambda: list(self.extract(text)))
+                items = await asyncio.to_thread(grounded, self.extract, text)
                 if s.key in self.sessions:
                     for item in items:
-                        if item not in s.items and len(s.items) < 20:
+                        if len(s.items) < 20 and all(evidence_key(prior["words"]) != evidence_key(item["words"])
+                                                   for prior in s.items):
                             s.items.append(item)
         except Exception:
             self.drop(s)
