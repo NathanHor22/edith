@@ -116,9 +116,28 @@ int card_charge(int mv) {
     return 100;
 }
 
-void card_battery(uint16_t *buf, int y0, int rows, int percent, bool charging) {
-    if (y0 >= 36 || y0 + rows <= 8) return;
+void card_battery(uint16_t *buf, int y0, int rows, int percent,
+                  charge_indicator_t indicator, bool home) {
+    if (y0 >= 36) return;
     strip_t s = {buf, y0, y0+rows};
+    const uint16_t green = RGB(12, 105, 66);
+    if (home && indicator != CHARGE_NONE) {
+        rect(s, 0, 0, CARD_W, 36, PAPER);
+        const char *text = indicator == CHARGE_FULL ? "Fully charged" :
+                           indicator == CHARGE_ACTIVE ? "Charging" : "Checking";
+        label(s, body, text, 34 + (width(body, text, 0) + 1)/2, 28, 0, green);
+        if (indicator == CHARGE_FULL) {
+            for (int i = 0; i < 6; ++i) disk(s, (13+i)*4, (21+i)*4, 7, green);
+            for (int i = 0; i < 11; ++i) disk(s, (18+i)*4, (26-i)*4, 7, green);
+        } else if (indicator == CHARGE_ACTIVE) {
+            for (int i = 0; i < 10; ++i) {
+                rect(s, 22-i, 12+i, 2+i, 1, green);
+                rect(s, 17, 22+i, 11-i, 1, green);
+            }
+        } else {
+            for (int i = 0; i < 3; ++i) disk(s, (14+i*6)*4, 22*4, 7, green);
+        }
+    }
     // Reserve a clear patch over the dial, even at 100%.
     rect(s, 149, 8, 84, 28, PAPER);
     char level[8] = "?";
@@ -130,7 +149,8 @@ void card_battery(uint16_t *buf, int y0, int rows, int percent, bool charging) {
     rect(s, 227, 19, 3, 7, tone);
     rect(s, 207, 17, 18, 11, PAPER);
     if (valid) rect(s, 209, 19, (14*percent+99)/100, 7, tone);
-    if (charging) rect(s, 205, 32, 22, 3, RGB(15,122,74));
+    if (indicator == CHARGE_ACTIVE) rect(s, 205, 32, 22, 3, green);
+    if (indicator == CHARGE_FULL) rect(s, 209, 19, 14, 7, green);
 }
 
 static void action(strip_t s, int cx, char button, const char *text) {

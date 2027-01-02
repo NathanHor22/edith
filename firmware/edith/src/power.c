@@ -20,6 +20,7 @@ static uint32_t boot, sample_at, polled_at, edge_at, link_at;
 static bool link, scaled, previous_lit;
 static uint32_t total_view_ms;
 static int status = -1;
+static charge_t charge;
 // USB host absence is only a runtime proxy in a supervised unplugged test.
 // Keep the last interval in RAM for readout after the laptop is reattached.
 static uint32_t offline_ms, view_ms, last_tick, off_views;
@@ -86,7 +87,7 @@ static void checkpoint(uint32_t elapsed, bool reconnected) {
         !store_drain(row)) ESP_LOGW("power", "battery queue busy");
 }
 
-void power_tick(uint32_t now, bool lit) {
+bool power_tick(uint32_t now, bool lit) {
     uint32_t elapsed = now - last_tick;
     if (previous_lit) {
         total_view_ms += elapsed;
@@ -94,7 +95,7 @@ void power_tick(uint32_t now, bool lit) {
     }
     previous_lit = lit;
     last_tick = now;
-    if (now - polled_at < 50) return;
+    if (now - polled_at < 50) return false;
     polled_at = now;
     bool connected = usb_serial_jtag_is_connected();
     if (connected != link) {
@@ -108,13 +109,14 @@ void power_tick(uint32_t now, bool lit) {
             off_start_mv = first_mv;
             off_end_mv = final_mv;
         }
+        charge = (charge_t){0};
         link = connected;
         link_at = now;
     }
-    if (!ready) return;
+    if (!ready) return false;
     low += !gpio_get_level(CHG_STAT);
     ++reads;
-    if (now - sample_at < 1000) return;
+    if (now - sample_at < 1000) return false;
     sample_at = now;
     mv = voltage();
     if (!link && now - link_at >= 5000 && mv >= 2500 && mv <= 4400) {
@@ -131,6 +133,11 @@ void power_tick(uint32_t now, bool lit) {
     }
     reads = low = 0;
     if (!link) checkpoint(now - link_at, false);
+    return charge_sample(&charge, now, link, mv, status);
+}
+
+charge_indicator_t power_indicator(uint32_t now) {
+    return now - sample_at < 2500 ? charge.indicator : CHARGE_NONE;
 }
 
 uint32_t power_view_ms(void) {
@@ -155,7 +162,7 @@ void power_interval(void) {
 
 // Explicit query only. Do not interleave unsolicited lines with audio transfers.
 void power_report(void) {
-    ESP_LOGI("power", "run %08x ms %u mv %d low %d/%d state %d since %u host %d since %u",
+    ESP_LOGI("power", "run %08x ms %u mv %d low %d/%d state %d since %u host %d since %u indicator %d",
              (unsigned)boot, (unsigned)sample_at, mv, last_low, last_reads, status,
-             (unsigned)edge_at, link, (unsigned)link_at);
+             (unsigned)edge_at, link, (unsigned)link_at, (int)charge.indicator);
 }

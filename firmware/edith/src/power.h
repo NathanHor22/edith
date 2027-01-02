@@ -1,10 +1,13 @@
 #pragma once
 #include <stdint.h>
+#include "charge.h"
 #include <stdbool.h>
 
 // Passive voltage and charger observation only. Never change BAT_EN or charger inputs.
 void power_init(void);
-void power_tick(uint32_t now, bool lit);
+// True only on the first confirmed full charge of this connection.
+bool power_tick(uint32_t now, bool lit);
+charge_indicator_t power_indicator(uint32_t now);
 void power_interval(void);
 bool power_arm(void);
 void power_report(void);

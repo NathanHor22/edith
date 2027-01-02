@@ -3,7 +3,7 @@
 #include "../question/question_policy.h"
 #include "../radio/meet_flow.h"
 
-typedef enum { CUE_NONE, CUE_START, CUE_EXCHANGE, CUE_QUESTION, CUE_BENCH } cue_t;
+typedef enum { CUE_NONE, CUE_START, CUE_EXCHANGE, CUE_QUESTION, CUE_CHARGED, CUE_BENCH } cue_t;
 // Five milliseconds per frame at 16 kHz. The NS4150B needs a typical
 // 120 ms from enable. Allow margin on every cold start, then drain TX.
 enum { CUE_FRAME = 80, CUE_WARMUP = 40, CUE_DRAIN = 4 };

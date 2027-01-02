@@ -10,6 +10,16 @@ A glance lasts six seconds. Deliberate agenda navigation lasts 15 seconds.
 The upper-right gauge estimates charge from voltage. A green underline
 indicates charging and a question mark indicates an unavailable reading.
 
+## 0.62.0 charging on the home screen
+
+Tap Power to wake the badge. The name or Ready screen shows **Charging**
+with a bolt, **Checking** while it verifies completion, then **Fully charged**
+with a checkmark and 100%. Charging and Checking cap the estimate at 99%.
+On a computer USB data port, an idle badge wakes briefly and plays a short
+chime once per connection. It stays quiet during a session or exchange.
+See [how the badge confirms completion](power/README.md#charge-indicator)
+for the timing and limits on wall adapters and after a restart.
+
 ## 0.61.0 battery run
 
 A desk can [arm a single timed run](power/README.md#timed-battery-run)
@@ -63,6 +73,7 @@ The durations below are the audible portions.
 | Power-on | 140 ms rise | The badge has started. Wakes and software restarts stay quiet. |
 | Both badges finish | 110 ms fall | The exchange completed after the undo period. A practice exchange still shares no details. |
 | Question recorded | 80 ms rise | A usable recording entered the queue. Look for **Saved** to confirm delivery. |
+| Fully charged | 180 ms rise | The idle badge observed the end of charging on a USB data port. |
 
 No sound announces a session or the start of recording. Retries,
 weak or cancelled questions and incomplete exchanges
@@ -76,9 +87,11 @@ root, replacing `PORT` with its serial port.
 uv --project pilot run --locked --extra card python -m pilot.sounds --port PORT
 ```
 
-Listen for the three sounds in table order, about a second apart. The
+Listen for the first three sounds in table order, about a second apart. The
 framed commands `I SOUND 1` through `I SOUND 3` play the normal cues
 without opening the microphone or creating an exchange or question.
+On 0.62.0, send the separate command `I SOUND 4` to audition just the
+completion chime without changing charge status.
 An `OK` reply confirms the audio driver finished. Check volume and
 speaker connection by ear.
 

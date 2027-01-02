@@ -129,15 +129,13 @@ static meet_view_t meeting;
 static const intro_t *introduction;
 static const session_t *session_card;
 static int battery = -1;
-static bool charging;
+static charge_indicator_t charging;
 
 static bool gauge_tick(uint32_t now) {
     int mv, status;
     power_snapshot(now, &mv, &status);
-    int level = card_charge(mv);
-    bool charge = status == 1;
-    if (battery >= 0 && level > 0 && level < 100 &&
-        level - battery < 3 && battery - level < 3) level = battery;
+    charge_indicator_t charge = power_indicator(now);
+    int level = charge_percent(charge, card_charge(mv), battery);
     if (level == battery && charge == charging) return false;
     battery = level;
     charging = charge;
@@ -159,29 +157,31 @@ static bool display_required(void) {
     return meeting.state != MEET_IDLE || (view.state != EDITH_QUESTION_IDLE && !live_wait);
 }
 
-static void draw_rows(int y) {
+// Only the home screen has space for the full charging label.
+static bool draw_rows(int y) {
     if (timer_visible) {
         card_timer(strip, y, STRIP_H, podium.mode, timer_seconds, stage.mode != ST_IDLE);
-        return;
+        return false;
     }
     if (stage.mode != ST_IDLE) {
         card_stage(strip, y, STRIP_H, stage.mode, stage_value, stage.live_only, stage.board_only);
-        return;
+        return false;
     }
     if (meeting.state != MEET_IDLE && view.state == EDITH_QUESTION_IDLE) {
         card_meeting(strip, y, STRIP_H, meeting);
-        return;
+        return false;
     }
     card_discovery_t state = peer_verified ? CARD_VERIFIED : discovering ? CARD_DISCOVERY : CARD_IDLE;
     if (session_card && name_card.visible && state == CARD_IDLE && view.state == EDITH_QUESTION_IDLE) {
         card_agenda(strip, y, STRIP_H, session_card, session_started);
-        return;
+        return false;
     }
     if (introduction && name_card.visible && state == CARD_IDLE && view.state == EDITH_QUESTION_IDLE) {
         card_introduction(strip, y, STRIP_H, introduction);
-        return;
+        return false;
     }
     card_compact(strip, y, STRIP_H, view, state, &name_card);
+    return state == CARD_IDLE && view.state == EDITH_QUESTION_IDLE;
 }
 
 static bool lcd_draw(void) {
@@ -190,8 +190,8 @@ static bool lcd_draw(void) {
     view.agenda = agenda_available(now_ms());
     uint16_t *wire = strip + CARD_W * STRIP_H;
     for (int y = 0; y < CARD_H; y += STRIP_H) {
-        draw_rows(y);
-        card_battery(strip, y, STRIP_H, battery, charging);
+        bool home = draw_rows(y);
+        card_battery(strip, y, STRIP_H, battery, charging, home);
         panel_rect_t a = rotation_pack(rotation.angle, y, strip, wire);
         if (esp_lcd_panel_draw_bitmap(panel, a.x, a.y, a.x + a.width, a.y + a.height, wire) != ESP_OK) {
             ESP_LOGE(TAG, "display transfer failed");
@@ -282,7 +282,7 @@ static void name_command(const char *line, uint32_t now) {
         // Replay just the cue. Never simulate a button, a recording or a meeting.
         cue_t cue = CUE_NONE;
         if (!strcmp(line, "I BEEP")) cue = CUE_BENCH;
-        else if (strlen(line) == 9 && line[8] >= '1' && line[8] <= '3') cue = (cue_t)(line[8] - '0');
+        else if (strlen(line) == 9 && line[8] >= '1' && line[8] <= '4') cue = (cue_t)(line[8] - '0');
         if (cue == CUE_NONE) puts("I ERR");
         else if (update_locked() || assignment_has_records() || !assignment_empty(&name_card) ||
                  !edith_audio_cue(i2c, cue, sound_result)) puts("I BUSY");
@@ -560,7 +560,7 @@ void app_main(void) {
         bool accept = stage.mode == ST_IDLE && !timer_visible && released && action == BUTTON_PRESS && !minus;
         bool decline = stage.mode == ST_IDLE && !timer_visible && released && minus_action == BUTTON_PRESS;
         radio_tick(now, accept, decline);
-        power_tick(now, lit);
+        bool charged_now = power_tick(now, lit);
         bool battery_changed = gauge_tick(now);
         uint32_t previous_lifts = wake.count[WAKE_LIFT];
         turn_t previous_angle = rotation.angle;
@@ -661,6 +661,13 @@ void app_main(void) {
         if (next.live && next.state == EDITH_QUESTION_ARMED && !view.live)
             wake_request(&wake, now, WAKE_ALERT);
         cue_t cue = cue_transition(view, next, meeting.state, prompt.state);
+        if (charged_now && cue == CUE_NONE && !update_locked() && !on_stage &&
+            stage.mode == ST_IDLE && prompt.state == MEET_IDLE && !memory.key &&
+            !new_intro && !next_card && !radio_active() &&
+            next.state == EDITH_QUESTION_IDLE && !edith_question_checking()) {
+            wake_request(&wake, now, WAKE_ALERT);
+            if (audio_ok) cue = CUE_CHARGED;
+        }
         if (cue != CUE_NONE && !update_locked()) edith_audio_cue(i2c, cue, NULL);
         view = next;
         if (verified && !peer_verified) wake_request(&wake, now, WAKE_ALERT);

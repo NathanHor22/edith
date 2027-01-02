@@ -513,11 +513,26 @@ static void test_agenda(void) {
     for (int y = 0; y < CARD_H; y += STRIP_H)
         card_agenda(part + y * CARD_W, y, STRIP_H, item, false);
     CHECK(!memcmp(full, part, sizeof part));
-    card_battery(full, 0, CARD_H, 100, true);
+    card_battery(full, 0, CARD_H, 100, CHARGE_FULL, false);
     CHECK(memcmp(full, part, sizeof part));
     for (int y = 0; y < CARD_H; y += STRIP_H)
-        card_battery(part + y * CARD_W, y, STRIP_H, 100, true);
+        card_battery(part + y * CARD_W, y, STRIP_H, 100, CHARGE_FULL, false);
     CHECK(!memcmp(full, part, sizeof part));
+    for (int mode = CHARGE_NONE; mode <= CHARGE_FULL; ++mode) {
+        charge_indicator_t icon = (charge_indicator_t)mode;
+        memset(full, 0, sizeof full);
+        memset(part, 0, sizeof part);
+        card_battery(full, 0, CARD_H, 99, icon, true);
+        for (int y = 0; y < CARD_H; y += STRIP_H)
+            card_battery(part + y * CARD_W, y, STRIP_H, 99, icon, true);
+        CHECK(!memcmp(full, part, sizeof part));
+        CHECK((full[0] != 0) == (mode != CHARGE_NONE));
+        CHECK(!full[36 * CARD_W + 5]);
+        memset(part, 0, sizeof part);
+        card_battery(part, 0, CARD_H, 99, icon, false);
+        for (int y = 0; y < 36; ++y)
+            for (int x = 0; x < 149; ++x) CHECK(part[y * CARD_W + x] == 0);
+    }
     CHECK(agenda_view(t+6500,true,false,&wake) == item && !wake);
     CHECK(!agenda_view(t+15100,true,false,&wake) && !wake);
     CHECK(!agenda_view(t+3300000,false,false,&wake) && !wake);
@@ -1001,7 +1016,7 @@ static void test_cues(void) {
     before.state = EDITH_QUESTION_SENDING;
     CHECK(cue_transition(before, after, MEET_IDLE, MEET_IDLE) == CUE_NONE);
     CHECK(cue_frames(CUE_NONE) == 0);
-    const unsigned tone[] = {0, 28, 22, 16, 400};
+    const unsigned tone[] = {0, 28, 22, 16, 36, 400};
     CHECK(CUE_WARMUP * CUE_FRAME == 3200); // 200 ms at 16 kHz
     CHECK(CUE_DRAIN >= 3);
     for (int id = CUE_START; id <= CUE_BENCH; ++id) {
@@ -1054,7 +1069,52 @@ static void test_scout(void) {
     CHECK(!scout_best(&sample, result, t+5000));
 }
 
+static void test_charging(void) {
+    charge_t s = {0};
+    uint32_t t = UINT32_MAX - 91000u;
+    CHECK(charge_percent(CHARGE_ACTIVE, 100, 100) == 99);
+    CHECK(charge_percent(CHARGE_CHECK, 100, 99) == 99);
+    CHECK(charge_percent(CHARGE_FULL, 89, 99) == 100);
+    CHECK(charge_percent(CHARGE_FULL, -1, 99) == -1);
+    CHECK(charge_percent(CHARGE_NONE, 76, 75) == 75);
+    for (int i = 0; i < 75; ++i)
+        CHECK(!charge_sample(&s, t += 1000, true, 4221, 0));
+    CHECK(s.indicator == CHARGE_NONE); // already high at boot
+    for (int i = 0; i < 60; ++i)
+        CHECK(!charge_sample(&s, t += 1000, true, 4221, 1));
+    CHECK(!charge_sample(&s, t += 1000, true, 4221, 0));
+    CHECK(s.indicator == CHARGE_NONE);
+    for (int trial = 0; trial < 9; ++trial) {
+        for (int i = 0; i <= 60; ++i)
+            CHECK(!charge_sample(&s, t += 1000, true, 4221, 1));
+        CHECK(s.indicator == CHARGE_ACTIVE && s.qualified);
+        if (trial == 0) CHECK(!charge_sample(&s, t += 1000, true, 4221, -1));
+        for (int i = 0; i < 60; ++i) {
+            CHECK(!charge_sample(&s, t += 1000, true, 4221, 0));
+            CHECK(s.indicator == CHARGE_CHECK);
+        }
+        if (trial < 2 || trial == 8) {
+            CHECK(charge_sample(&s, t += 1000, true, 4221, 0) == (trial != 1));
+            CHECK(s.indicator == CHARGE_FULL);
+            CHECK(!charge_sample(&s, t += 1000, true, 4221, 0));
+            continue;
+        }
+        t += trial == 3 ? 3000 : 1000;
+        int mv = trial == 4 ? 4049 : trial == 5 ? 4301 : trial == 6 ? -1 : 4221;
+        CHECK(!charge_sample(&s, t, trial != 2, mv, trial == 7 ? -1 : 0));
+        CHECK(s.indicator == CHARGE_NONE);
+        for (int i = 0; i < 62; ++i)
+            CHECK(!charge_sample(&s, t += 1000, true, 4221, 0));
+    }
+    for (int i = 0; i < 75; ++i)
+        CHECK(!charge_sample(&s, t += 1000, false, 4100, 1));
+    CHECK(s.indicator == CHARGE_ACTIVE && !s.qualified);
+    CHECK(!charge_sample(&s, t += 1000, false, 4100, 0));
+    CHECK(s.indicator == CHARGE_NONE);
+}
+
 int main(void) {
+    test_charging();
     test_scout();
     test_cues();
     test_shortlist();

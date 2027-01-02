@@ -22,6 +22,7 @@ static unsigned tone_frames(cue_t cue)
         case CUE_START: return 28;
         case CUE_EXCHANGE: return 22;
         case CUE_QUESTION: return 16;
+        case CUE_CHARGED: return 36;
         case CUE_BENCH: return 400; // two seconds, explicit USB test only
         default: return 0;
     }
@@ -40,7 +41,10 @@ void cue_render(cue_t cue, unsigned frame, int16_t stereo[CUE_FRAME * 2])
     float start = cue == CUE_START ? 650.0f : cue == CUE_EXCHANGE ? 930.0f : 790.0f;
     float sweep = cue == CUE_START ? 460.0f : cue == CUE_EXCHANGE ? -300.0f : 115.0f;
     float peak = 4200.0f;
-    if (cue == CUE_BENCH) {
+    if (cue == CUE_CHARGED) {
+        start = 880.0f;
+        sweep = 500.0f;
+    } else if (cue == CUE_BENCH) {
         start = 1000.0f;
         sweep = 0.0f;
         peak = 26000.0f;

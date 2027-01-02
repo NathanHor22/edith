@@ -6,6 +6,27 @@ shows R27/R32 (200 kΩ / 100 kΩ) feeding GPIO1 and the
 The charger controls charging independently. Edith samples the pins and never
 changes the current setting. Neither pin measures current or stored capacity.
 
+## Charge indicator
+
+Firmware 0.62.0 samples the charger once a second. On a computer USB
+data port, it requires at least 60 seconds of active charging and then
+60 seconds of inactive STAT at 4050–4300 mV to display **Fully charged**.
+One mixed window at the transition is allowed. The confirmation minute
+starts with the first clean inactive window. Unplugging, a reboot or a
+sampling gap of 2.5 seconds or longer breaks the observation.
+
+The home screen shows a bolt during charging and a checkmark at completion.
+An idle badge wakes and plays a single chime. If the badge is busy it skips
+the cue. Brief top-ups on the same USB connection do not replay it.
+A wall adapter can still show **Charging**, but without a USB host the badge
+cannot confirm completion. A boot with an already charged pack may display
+a 100% voltage estimate without a checkmark. The checkmark indicates observed
+charger behaviour. It cannot verify capacity, a loose pack or a charger fault.
+
+The USB `p` reply appends `indicator N`. Values 0, 1, 2 and 3 mean
+no label, Charging, Checking and Fully charged. The earlier fields still report
+the raw charger and USB observations for independent monitoring.
+
 ## USB charge observation
 
 Use a verified compatible pack and supply. Check polarity and pack charge
