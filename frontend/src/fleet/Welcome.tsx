@@ -8,7 +8,7 @@ type Launch = { mode: "demo" } | { mode: "usb"; model: string | null }
 type Props = { desk: Desk; open: (launch: Launch) => Promise<void>; close: () => Promise<boolean> };
 
 export function Welcome({ desk, open, close }: Props) {
-  const [mode, setMode] = useState<Launch["mode"]>("demo");
+  const [mode, setMode] = useState<Launch["mode"]>("venue");
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -16,15 +16,16 @@ export function Welcome({ desk, open, close }: Props) {
     setMode(next);
     setError("");
   }
-  async function start(form: FormData) {
+  async function start(form: FormData, choice = mode) {
     if (busy) return;
     setBusy(true);
     setError("");
     const value = (key: string) => String(form.get(key) ?? "").trim();
     try {
-      if (mode === "venue") await open({ mode, event: value("event"), token: value("token"), port: Number(value("port")) });
-      else if (mode === "usb") await open({ mode, model: value("model") || null });
-      else await open({ mode });
+      if (choice === "venue") await open({ mode: choice, event: value("event"), token: value("token"), port: Number(value("port")) });
+      else if (choice === "usb") await open({ mode: choice, model: value("model") || null });
+      else await open({ mode: choice });
+      setMode(choice);
       setActive(true);
     } catch (e) {
       setError(typeof e === "string" ? e : "Could not open the dashboard. Please try again.");
@@ -38,7 +39,7 @@ export function Welcome({ desk, open, close }: Props) {
     try {
       if (await close()) {
         setActive(false);
-        select("demo");
+        select("venue");
       }
     } catch {
       setActive(false);
@@ -54,31 +55,29 @@ export function Welcome({ desk, open, close }: Props) {
       <section id="entry">
         <form id="login" key={mode} autoComplete="off" aria-busy={busy}
           onSubmit={e => {e.preventDefault(); void start(new FormData(e.currentTarget));}}>
-          {mode === "demo" ? <>
+          {mode === "venue" ? <>
             <p className="eyebrow">Audience Q&amp;A</p>
             <h1>Event dashboard</h1>
-            <p>Try a sample event with six virtual badges. Start Q&amp;A to see questions land on the board.</p>
-          </> : <>
-            <button type="button" className="back" disabled={busy} onClick={() => select("demo")}>← Back</button>
-            {mode === "venue" ? <>
-              <h1>Connect to venue</h1>
-              <p>Use an event already running on this PC.</p>
-              <label>Event ID<input name="event" required maxLength={90} spellCheck={false} /></label>
-              <label>Operator token<input name="token" type="password" required maxLength={512} autoComplete="off" /></label>
+            <p>Paste your operator token to open the event running on this PC.</p>
+            <label>Operator token<input name="token" type="password" required maxLength={512} autoComplete="off" /></label>
+            <details>
+              <summary>Advanced</summary>
+              <label>Event ID<input name="event" placeholder="Detect automatically" maxLength={90} spellCheck={false} /></label>
               <label>Local port<input name="port" type="number" min={1} max={65535} required defaultValue={8781} /></label>
-            </> : <>
-              <h1>USB badge</h1>
-              <p>Connect a badge and enter a local Faster-Whisper model folder for CPU transcription. Leave it blank to use saved settings. Models are not included.</p>
-              <label>Model folder<input name="model" placeholder="D:\Models\faster-whisper" spellCheck={false} /></label>
-            </>}
+            </details>
+          </> : <>
+            <button type="button" className="back" disabled={busy} onClick={() => select("venue")}>← Back</button>
+            <h1>USB badge</h1>
+            <p>Enter a local Faster-Whisper model folder for CPU transcription. Leave it blank to use saved settings. Models are separate.</p>
+            <label>Model folder<input name="model" placeholder="D:\Models\faster-whisper" spellCheck={false} /></label>
           </>}
           <button id="enter" type="submit" disabled={busy}>
-            {busy ? "Opening…" : mode === "demo" ? "Try sample event" : mode === "venue" ? "Connect" : "Open USB dashboard"}
+            {busy ? "Opening…" : mode === "venue" ? "Connect to venue" : "Open USB dashboard"}
             <span aria-hidden="true">→</span>
           </button>
           {error && <p id="error" role="alert">{error}</p>}
-          {mode === "demo" && <div className="other-modes">
-            <button type="button" disabled={busy} onClick={() => select("venue")}>Connect to venue</button>
+          {mode === "venue" && <div className="other-modes">
+            <button type="button" disabled={busy} onClick={() => start(new FormData(), "demo")}>Try sample event</button>
             <button type="button" disabled={busy} onClick={() => select("usb")}>USB badge</button>
           </div>}
         </form>

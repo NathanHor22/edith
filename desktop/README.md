@@ -10,7 +10,9 @@ No checkout, Python installation or model is needed to try the sample.
   Press **Start Q&A** to see scripted questions appear and repeat. **End Q&A**
   clears the cards. **Exit sample** discards the event, including agenda edits.
 * **Connect to venue** opens an existing [event](../docs/STAGE.md) on this PC.
-  Enter the event ID, its operator token and the service port (default 8781).
+  On current source builds, paste the operator token. **Advanced** lets you
+  specify an event ID for older services or change the port (default 8781).
+  Preview 1 still needs all three fields.
   Use an event operator token, never an administrator credential. Enrollment,
   Wi-Fi setup and starting the venue service are separate operator tasks.
 * **USB badge** runs the temporary completed-question trial. Enter the absolute

@@ -25,7 +25,7 @@ export function StageBoard({assigned, desk, operator, manage, demo, onExit}: Pro
     const seq = ++serial.current;
     if (action !== "status") setBusy(true);
     try {
-      const after = action === "status" ? cursor.current : "";
+      const after = action === "status" || action === "end_board" ? cursor.current : "";
       const response = await desk.stage(operator, AbortSignal.timeout(3500), {
         action, revision: revision.current, ...(after && {after}),
       });

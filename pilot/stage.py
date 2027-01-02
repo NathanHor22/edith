@@ -209,12 +209,12 @@ class Room:
         # Always accept an emergency stop. Never replay an old Next or Open.
         if action not in ("mute", "close") and self.revision != revision:
             return False
-        if action == "end_board":
+        if action in ("end_board", "wrap_board"):
             if not self.open or self.mode != "board":
                 return False
             # Stop new questions first. Keep all admitted clips, including those
             # waiting for Send after the one-minute limit, and their cards.
-            if self.pending_board:
+            if self.pending_board or action == "wrap_board":
                 if not self.wrapping:
                     self.wrapping = True
                     if self.held:

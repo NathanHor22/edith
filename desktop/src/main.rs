@@ -132,6 +132,62 @@ async fn connect(desk: State<'_, Desk>) -> Result<Option<bool>> {
     Ok(Some(desk.personal))
 }
 
+#[derive(Deserialize)]
+struct StageEvent {
+    event: String,
+}
+
+async fn venue_connection(
+    client: &Client,
+    mut event: String,
+    token: String,
+    port: u16,
+) -> Result<Connection> {
+    if port == 0 || token.len() > 512 || !token.starts_with("eop_") {
+        return Err("Use the operator token for this event and a valid local port.");
+    }
+    let url = format!("http://127.0.0.1:{port}");
+    let get = |path: &str| {
+        client
+            .get(format!("{url}/venue/v1/{path}"))
+            .bearer_auth(&token)
+            .timeout(Duration::from_secs(5))
+    };
+    let offline = "Start the venue service on this PC or check the port in Advanced.";
+    let auto = event.is_empty();
+    if auto {
+        let reply = get("stage/connection").send().await.map_err(|_| offline)?;
+        match reply.status().as_u16() {
+            200 => {
+                event = reply
+                    .json::<StageEvent>()
+                    .await
+                    .map_err(|_| "Check the local venue service.")?
+                    .event;
+            }
+            401 | 403 => return Err("Check the operator token for this event."),
+            404 => return Err("Enter the event ID in Advanced to connect manually."),
+            _ => return Err(offline),
+        }
+    }
+    if !valid(&event) {
+        return Err("Check the event ID in Advanced.");
+    }
+    // Automatic resolution already authenticated this operator. The dashboard
+    // fetches the fleet on mount. Avoid a redundant copy of the full roster.
+    if !auto {
+        let reply = get(&format!("events/{event}/fleet"))
+            .send()
+            .await
+            .map_err(|_| offline)?;
+        if !reply.status().is_success() {
+            return Err("Check the event ID and operator token.");
+        }
+        reply.bytes().await.map_err(|_| offline)?;
+    }
+    Ok(Connection { url, event, token })
+}
+
 #[tauri::command]
 async fn open_desk(desk: State<'_, Desk>, launch: Launch) -> Result<()> {
     let _lock = desk.opening.lock().await;
@@ -142,26 +198,7 @@ async fn open_desk(desk: State<'_, Desk>, launch: Launch) -> Result<()> {
         Launch::Demo => start_local(&desk, true, None).await?,
         Launch::Usb { model } => start_local(&desk, false, model).await?,
         Launch::Venue { event, token, port } => {
-            let c = Connection {
-                url: format!("http://127.0.0.1:{port}"),
-                event,
-                token,
-            };
-            if !c.local() || c.token.len() > 512 {
-                return Err("Check the event ID, port and operator token.");
-            }
-            let response = desk
-                .client
-                .get(format!("{}/venue/v1/events/{}/fleet", c.url, c.event))
-                .bearer_auth(&c.token)
-                .timeout(Duration::from_secs(5))
-                .send()
-                .await
-                .map_err(|_| "Cannot reach the venue service on this PC. Check the port.")?;
-            if !response.status().is_success() {
-                return Err("Check the event ID and operator token.");
-            }
-            c
+            venue_connection(&desk.client, event, token, port).await?
         }
     };
     *desk.connection.lock().unwrap() = Some(connection);
@@ -487,6 +524,21 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn operator_connection_checks_inputs_before_sending() {
+        tauri::async_runtime::block_on(async {
+            let client = Client::new();
+            for (event, token, port, expected) in [
+                ("", "admin", 8781, "Use the operator token"),
+                ("", "eop_example", 0, "Use the operator token"),
+                ("../other", "eop_example", 8781, "Check the event ID"),
+            ] {
+                let result = venue_connection(&client, event.into(), token.into(), port).await;
+                assert!(result.err().unwrap().starts_with(expected));
+            }
+        });
+    }
+
     #[test]
     fn local_endpoint_and_identifiers() {
         for bad in [

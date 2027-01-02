@@ -33,7 +33,11 @@ Rewording beyond simple courtesy prefixes and punctuation can make
 separate cards. A speaker standing nearby can still be misattributed.
 Use synthetic identities only until [noisy-room testing](REHEARSAL-2027-01-02.md)
 passes. A dropped connection discards that badge's unfinished work.
-Ending the session clears all cards. A late model result cannot repost.
+If someone is still speaking or waiting for transcription, **End Q&A** on a
+current board first stops new requests and lets existing questions finish.
+Review the final cards and press **End Q&A** once more to clear them.
+With no pending questions, the first press clears the board. Emergency
+close and viewer loss still discard unfinished work. Late results cannot repost.
 
 Earlier mixed-mode controller fixtures still use OPEN, ANON and A frames.
 Named sessions accept BOARD and B frames. Anonymous clips cannot be
@@ -73,8 +77,10 @@ If omitted, the PC default is used. The model is a local Faster-Whisper
 directory. Omitting it disables board transcription. Live mic stays available while the model loads.
 Do not run the old question relay alongside the new stage.
 
-Open the [venue viewer](../desktop/venue.py) with the release executable
-and matching event. The viewer sends only authenticated control commands.
+On the current desktop build, paste the event operator token and select
+**Connect to venue**. The app finds the configured stage on port 8781.
+Use **Advanced** to enter a different port or a manual event ID. The
+[venue viewer](../desktop/venue.py) remains available for older builds. The viewer sends only authenticated control commands.
 The PC plays PCM through PortAudio in the Python venue service. A separate
 watchdog closes the room after six seconds without an authenticated viewer.
 A profile refresh removes excluded or expired devices. A restart requires

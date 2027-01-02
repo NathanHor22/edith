@@ -75,3 +75,37 @@ def test_operator_loss_stops_playback():
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
     asyncio.run(scenario())
+
+
+def test_auto_connect_only_resolves_the_authorised_stage(configured, rig):
+    client, admin, _ = rig
+    op, badge = new_event(client, admin, "field", "badge-a")
+    foreign, _ = new_event(client, admin, "another", "badge-b")
+    path = "/venue/v1/stage/connection"
+    device = {"Authorization": "Bearer " + badge["credentials"]["device_token"]}
+    for auth in ({}, admin, foreign, device, {"Authorization": "Bearer invalid"}):
+        denied = client.get(path, headers=auth)
+        assert denied.status_code in (401, 403) and "field" not in denied.text
+    response = client.get(path, headers=op)
+    assert checked(response) == {"event": "field"}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_finish_racing_the_last_unseen_card_pauses_before_clearing(configured, rig):
+    client, admin, _ = rig
+    op, badge = new_event(client, admin, "field", "badge-a")
+    service = configured[0]
+    room = service.room
+    service.eligible = True
+    user = badge["assignment_id"]
+    room.detach("test")
+    room.attach(user, lambda _: None)
+
+    def command(action, **body):
+        return checked(client.post("/venue/v1/events/field/stage", headers=op, json=dict(action=action, **body)))
+
+    opened = command("open_board")
+    assert room.post_card(user, "How much?", "how much")
+    held = command("end_board", after=opened["cursor"], revision=opened["revision"])
+    assert held["open"] and held["held"] and held["cards"][0]["text"] == "How much?"
+    assert not command("end_board", after=held["cursor"], revision=held["revision"])["open"]

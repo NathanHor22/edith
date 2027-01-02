@@ -48,8 +48,8 @@ export function Programme({desk, operator, plan, locked, pending}: {
           [row.title, row.speaker, row.room, row.code, row.kind].join(" | ")).join("\n")});
       }
       const res = await desk.stage(operator, AbortSignal.timeout(9000), body);
-      if (action === "finish" && res.status === 409 && (await res.json()).error?.code === "questions_pending")
-        throw Error("Wait for the last questions to finish.");
+      if (action === "finish" && res.status === 409)
+        throw Error("Check the current session and let any remaining questions finish.");
       if (!res.ok) throw Error(res.status === 409 ? "The schedule changed. Review the current session." :
         "Check the times and badge codes. If a page or file has no agenda, paste the timed sessions.");
       if (action === "preview") {

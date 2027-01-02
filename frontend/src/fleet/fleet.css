@@ -43,6 +43,7 @@ h1 {margin:0;font-size:clamp(2.5rem,4.4vw,4.9rem);letter-spacing:-.055em;line-he
 #enter span {float:right}
 #enter:hover {background:var(--red)}
 #login .back {margin-bottom:1.3rem}
+#login details[open] summary {margin-bottom:1rem}
 .other-modes {display:flex;justify-content:space-between;flex-wrap:wrap;gap:.75rem;margin-top:1.5rem}
 .other-modes button,#login .back {padding:.5rem 0;border-bottom:1px solid var(--line)}
 .other-modes button:hover,#login .back:hover {color:var(--red);border-color:currentColor}

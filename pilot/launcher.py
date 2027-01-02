@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Callable
 
 import uvicorn
-from fastapi import APIRouter, Depends, FastAPI, Response
+from fastapi import APIRouter, Depends, FastAPI, Header, Response
 
 from edith_venue import db
 from edith_venue.app import create_app as create_venue
@@ -174,6 +174,16 @@ def create_app(settings: Settings, voice_path: Path, *, clock=time.time, screen_
             if stage:
                 store.stage_event = stage.event
                 venue.include_router(stage.router())
+
+                @venue.get("/v1/stage/connection")
+                def stage_connection(response: Response, authorization: str | None = Header(default=None),
+                                     conn: sqlite3.Connection = Depends(get_conn)):
+                    # Resolve only the configured stage, using the same operator
+                    # check as its controls. Never enumerate events on this PC.
+                    response.headers["Cache-Control"] = "no-store"
+                    principal = require_operator(stage.event, authorization, conn)
+                    return {"event": principal.event_id}
+
                 stage.start()
             venue.include_router(voice_credentials(settings, store))
             venue.include_router(fleet.router(settings, store))

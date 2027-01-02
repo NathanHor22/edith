@@ -345,7 +345,12 @@ class StageService:
                     raise ApiError(409, "schedule_changed", "Refresh the agenda") from None
             elif body.action != "status":
                 try:
-                    accepted = self.control(body.action, body.revision)
+                    action = body.action
+                    # A card can arrive between the last screen update and End.
+                    # Keep the final result visible until the host sees it.
+                    if action == "end_board" and body.after and body.after != self.room.cursor():
+                        action = "wrap_board"
+                    accepted = self.control(action, body.revision)
                 except Exception:
                     self.room.control("close", 0)
                     raise ApiError(503, "output_failed", "Check audio output") from None
