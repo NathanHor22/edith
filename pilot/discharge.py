@@ -40,8 +40,13 @@ def summarize(rows):
         last = (kind, elapsed, lit)
     if not last:
         return {"checkpoints": 0, "end": "no battery samples yet"}
+    # On U the cached voltage predates the USB edge by up to a sample
+    # period in normal use. Do not assign it a made-up measurement time.
+    final_mv = mv if kind in ("U", "S", "T") and state == 0 and mv != -1 else None
+    change = final_mv - volts[0][1] if final_mv is not None and volts and len(rows) > 1 else None
     return dict(checkpoints=len(rows), end=reasons[kind], observed_seconds=elapsed/1000,
-                screen_seconds=lit/1000, gaps=gaps, unknown_status=unknown,
+                screen_seconds=lit/1000, screen_percent=round(100*lit/elapsed, 2),
+                gaps=gaps, unknown_status=unknown, last_off_host_mv=final_mv, voltage_change_mv=change,
                 first_sample_ms_mv=volts[0] if volts else None,
                 last_sample_ms_mv=volts[-1] if volts else None,
                 battery_current_ma=None, remaining_mah=None)

@@ -21,6 +21,8 @@ def test_reconnect_ends_clock_without_extrapolating_capacity():
     result = summarize(download(wire, "12AB34CD"))
     assert result["last_sample_ms_mv"] == (65980, 4070)
     assert result["observed_seconds"] == 80.1 and result["screen_seconds"] == 5.4
+    assert result["last_off_host_mv"] == 4060 and result["voltage_change_mv"] == -50
+    assert result["screen_percent"] == 6.74
     assert result["end"] == "host returned" and not result["gaps"]
     assert result["remaining_mah"] is result["battery_current_ma"] is None
 
@@ -29,6 +31,8 @@ def test_gap_or_power_loss_is_not_a_full_discharge():
     result = summarize([("S", 5400, 0, 4100, 0), ("S", 125500, 0, -1, -1)])
     assert result["end"] == "last saved checkpoint"
     assert result["gaps"] == result["unknown_status"] == 1
+    assert result["voltage_change_mv"] is None
+    assert summarize([("C", 6050, 300, 4160, 1)])["last_off_host_mv"] is None
     assert result["first_sample_ms_mv"] == result["last_sample_ms_mv"]
     assert summarize([])["checkpoints"] == 0
 

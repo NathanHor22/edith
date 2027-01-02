@@ -145,9 +145,25 @@ An enrolled ESP32-S3-LCD-1.54 running signed 0.55.0 in slot 1 received
 0.61.0 over a temporary 2.4 GHz network. The desk authorised the transfer
 over USB. It verified the signed image in slot 0, the Kube32 readiness
 interval, and the final valid boot state. The inactive 0.55.0 application
-was retained. The SD recorder created a fresh run and read back the empty
-trace while charging. This validates setup only. No measured discharge
-current or full-pack runtime is implied by this update.
+was retained. With the radio session cleared, a supervised USB disconnect
+on the same boot produced four SD checkpoints. The in-memory interval
+report independently matched the 169.61 s elapsed, 17.47 s display time
+(10.30%) and terminal readings. Both reports use the same ADC and clock.
+
+| Elapsed | Estimated battery voltage | Cumulative screen time |
+| --- | --- | --- |
+| 5.58 s | 4.119 V | 4.01 s |
+| 65.73 s | 4.104 V | 17.37 s |
+| 125.74 s | 4.098 V | 17.37 s |
+| 169.61 s, USB returned | 4.095 V, cached before USB | 17.47 s |
+
+The last row is the USB edge, with the most recent battery sample carried
+forward. The charge flag was inactive and no scheduled row was missing.
+The pack had been charging before this check. The voltage fell by 15 mV
+in the first sampled minute, then 6 mV in the next. A linear extrapolation
+would confuse initial settling and changing screen load with discharge.
+The test establishes a short interval of operation. It does not measure
+mAh, usable capacity or full runtime under conference Wi-Fi and audio load.
 
 ## Separate battery-only trials
 
