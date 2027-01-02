@@ -40,11 +40,31 @@ class MatchCompilerTests(unittest.TestCase):
             self.assertEqual(output[identifier]["peers"], [])
             self.assertEqual(output[identifier]["speakers"], [])
 
-    def test_one_way_fit_and_time_only_do_not_qualify(self):
+    def test_complementary_fit_qualifies_but_time_only_does_not(self):
         for attendee in self.event["attendees"]:
             attendee.pop("strategy", None)
         self.event["attendees"][1].pop("wants")
+        provider = packages(compile_event(self.event))["a-a00002"]["peers"][0]
+        self.assertEqual(provider["score"], 25)
+        self.assertEqual(provider["evidence"][0]["own_field"], "offers")
+        self.assertIn("customer interviews", provider["starter"])
+        self.event["attendees"][0].pop("wants")
         self.assertEqual(compile_event(self.event)["stats"]["selected_pairs"], 0)
+
+    def test_local_profile_descriptions_do_not_leak_or_invent_topics(self):
+        a, b = self.event["attendees"][:2]
+        for row in (a, b):
+            for field in FIELDS:
+                row.pop(field, None)
+        a["topic_text"] = {"needs_skills": "I need prototype testing. Not procurement. sample@example.org"}
+        b["skills"] = ["prototype-testing", "procurement"]
+        result = compile_event(self.event)
+        self.assertNotIn("example.org", json.dumps(result))
+        first = packages(result)[a["id"]]["peers"][0]
+        self.assertEqual(first["evidence"][0]["value"], "prototype-testing")
+        self.assertEqual(packages(result)[b["id"]]["peers"][0]["evidence"][0]["own_field"], "skills")
+        a["needs_skills"] = ["onboarding"]
+        self.assertFalse(packages(compile_event(self.event))[a["id"]]["peers"])
 
     def test_speakers_require_consent_fit_and_overlap_and_are_capped(self):
         template = self.event["speakers"][0]

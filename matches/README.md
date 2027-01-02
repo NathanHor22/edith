@@ -57,6 +57,16 @@ catalog match. Weights follow the Edith brief.
 | Shared interests | 5 |
 | Shared objectives | 5 |
 
+A peer with no direct evidence can still help another attendee. In that case
+the first complementary offer adds 15 points or a matching sale or skill adds
+10. Shared availability alone never qualifies. This fallback is for peer
+introductions only. It never adds a second bonus to a direct match.
+
+An attendee can supply optional local `topic_text` descriptions keyed by
+the existing signal fields. The compiler recognises exact catalog phrases
+in non-negated clauses and prefers explicit structured tags. Only catalog
+keys leave the parser. This is conservative phrase matching.
+
 Peer selection gives each attendee at most one new peer per round for ten
 rounds. It prefers pairs with fewer combined selections, then stronger minimum
 directional score, then higher combined score, then opaque IDs. This is a greedy

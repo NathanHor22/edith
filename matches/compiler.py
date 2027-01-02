@@ -40,6 +40,10 @@ SIGNALS = (
     (10, "availability", "availability"),
     (5, "interests", "interests"),
     (5, "objectives", "objectives"),
+    # Inverse evidence only fills a missing peer direction, never a bonus.
+    (15, "offers", "wants"),
+    (10, "sells", "buys"),
+    (10, "skills", "needs_skills"),
 )
 STARTERS = {
     "wants": "Ask how they approach {topic}, then explain what you need.",
@@ -48,6 +52,9 @@ STARTERS = {
     "needs_skills": "Ask what they check first when working on {topic}.",
     "interests": "Ask what they have learned about {topic} recently.",
     "objectives": "Ask what progress on {topic} would look like for them.",
+    "offers": "Ask where they need help with {topic}.",
+    "sells": "Ask what matters when they choose a supplier for {topic}.",
+    "skills": "Offer to explain how you work on {topic}.",
 }
 
 
@@ -97,7 +104,7 @@ def profiles(records, *, speaker=False):
     required = {"id", "role", "enabled", "availability"}
     allowed = required | set(FIELDS)
     if not speaker:
-        allowed.add("allow_profile_adapter")
+        allowed.update({"allow_profile_adapter", "topic_text"})
     by_id = {}
     for index, record in enumerate(records, 1):
         try:
@@ -112,6 +119,22 @@ def profiles(records, *, speaker=False):
             if type(allow_adapter) is not bool:
                 raise InputError("Invalid profile adapter consent")
             signals = {field: choices(record.get(field, []), TOPICS) for field in FIELDS}
+            # Local field-specific descriptions. Never forward the raw words
+            # to the optional adapter or use them as generated card copy.
+            descriptions = record.get("topic_text", {})
+            if type(descriptions) is not dict or not set(descriptions) <= set(FIELDS):
+                raise InputError("Invalid description fields")
+            for field, description in descriptions.items():
+                if type(description) is not str or len(description) > 500:
+                    raise InputError("Invalid description")
+                if not record["enabled"] or signals[field]:
+                    continue
+                for clause in re.split(r"[.;!?\n]", description.lower()):
+                    if re.search(r"\b(no|not|never|without|avoid|don'?t)\b", clause):
+                        continue
+                    words = " " + re.sub(r"[^a-z0-9]+", " ", clause) + " "
+                    signals[field] |= frozenset(key for key, name in TOPICS.items()
+                        if any(f" {term} " in words for term in (name, key.replace("-", " "))))
             signals["availability"] = choices(record["availability"], SLOTS)
             by_id[identifier] = Profile(identifier, role, record["enabled"], allow_adapter, signals)
         except InputError as error:
@@ -120,11 +143,13 @@ def profiles(records, *, speaker=False):
     return [by_id[identifier] for identifier in sorted(by_id)]
 
 
-def direction(viewer, other, availability):
+def direction(viewer, other, availability, *, peers=True):
     score = 10
     evidence = []
     for weight, own, peer in SIGNALS:
         if own == "availability":
+            continue
+        if own in ("offers", "sells", "skills") and (not peers or evidence):
             continue
         shared = viewer.signals[own] & other.signals[peer]
         if shared:
@@ -217,7 +242,7 @@ def compile_event(event, *, profile_transport=None, peer_limit=10):
         for speaker in speakers:
             overlap = viewer.signals["availability"] & speaker.signals["availability"]
             if speaker.enabled and overlap:
-                score, evidence = direction(viewer, speaker, overlap)
+                score, evidence = direction(viewer, speaker, overlap, peers=False)
                 if score > 10:
                     suggestions.append(introduction(speaker, score, evidence))
         package = packages[viewer.id]

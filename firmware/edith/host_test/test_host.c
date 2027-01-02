@@ -970,6 +970,9 @@ static void test_shortlist(void) {
     for (int y = 0; y < CARD_H; y += STRIP_H)
         card_introduction(part + y * CARD_W, y, STRIP_H, intro);
     CHECK(!memcmp(full, part, sizeof part));
+    CHECK(shortlist_decode(&list, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb042048b", owner));
+    CHECK(list.entries[0].reason == 8);
+    CHECK(!shortlist_decode(&list, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb042049b", owner));
     CHECK(shortlist_decode(&list, "-", owner) && list.count == 0);
 }
 

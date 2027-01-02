@@ -571,6 +571,9 @@ void app_main(void) {
         bool next_press = agenda_press && was_down && !button.down && !button.long_sent;
         bool browsing = !lifted && show_intro && session_card != NULL && name_card.visible && lit;
         bool browse_intro = !browsing && show_intro && minus_action == BUTTON_PRESS && !plus;
+        if (assignment_suggest(&name_card, now, show_intro && !browsing && !browse_intro &&
+                !lifted && !next_press && radio_background()))
+            wake_request(&wake, now, WAKE_ALERT);
         const intro_t *new_intro = assignment_introduction(&name_card, now, browse_intro,
                                                             !show_intro || (!browse_intro && !wake.on));
         if (browse_intro && new_intro) wake_request(&wake, now, WAKE_BUTTON);

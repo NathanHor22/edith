@@ -35,6 +35,11 @@ void assignment_health(const char *challenge, uint32_t now) {
     puts("A LOCKED");
 }
 bool assignment_has_records(void) { return false; }
+void assignment_hint(const char *hint) { (void)hint; }
+bool assignment_suggest(const name_card_t *card, uint32_t now, bool available) {
+    (void)card; (void)now; (void)available;
+    return false;
+}
 bool assignment_empty(const name_card_t *card) { return !card->visible && !card->lifetime_ms; }
 void assignment_tick(name_card_t *card) { (void)card; }
 const intro_t *assignment_introduction(const name_card_t *card, uint32_t now, bool next, bool close) {
@@ -59,7 +64,7 @@ static approval_t candidate;
 const char *assignment_partner(void) { return candidate.peer; }
 const char *assignment_encounter(void) { return candidate.encounter; }
 static shortlist_t shortlist;
-static intro_t *selected_intro;
+static intro_t *selected_intro, *suggestion;
 static struct {
     uint8_t seed[16];
     uint64_t counter;
@@ -166,6 +171,33 @@ static bool met_peer(const char *peer) {
     return false;
 }
 
+void assignment_hint(const char *hint) {
+    suggestion = NULL;
+    if (strlen(hint) != 48 || strspn(hint, "0123456789abcdef") != 48) return;
+    uint8_t input[48], digest[32];
+    char check[33];
+    memcpy(input, hint, 16);
+    for (unsigned i=0; i<shortlist.count; ++i) {
+        intro_t *entry = &shortlist.entries[i];
+        memcpy(input+16, entry->peer, 32);
+        if (mbedtls_sha256(input, sizeof input, digest, 0)) return;
+        hex(digest, 16, check);
+        if (!memcmp(check, hint+16, 32)) { suggestion = entry; break; }
+    }
+}
+
+bool assignment_suggest(const name_card_t *card, uint32_t now, bool available) {
+    intro_t *entry = suggestion;
+    suggestion = NULL;
+    if (!entry || !available || !card->visible || now-card->started_ms >= card->lifetime_ms ||
+        selected_intro || !outbox_healthy() || !shortlist_available(entry, now) ||
+        met_peer(entry->peer)) return false;
+    entry->dismissed_at = now;
+    entry->dismissed = true;
+    selected_intro = entry;
+    return true;
+}
+
 const intro_t *assignment_introduction(const name_card_t *card, uint32_t now, bool next, bool close) {
     if (!card->visible || now - card->started_ms >= card->lifetime_ms || !outbox_healthy() || close)
         selected_intro = NULL;
@@ -173,6 +205,8 @@ const intro_t *assignment_introduction(const name_card_t *card, uint32_t now, bo
         if (selected_intro) {
             selected_intro->dismissed = true;
             selected_intro->dismissed_at = now;
+            selected_intro = NULL;
+            return NULL;
         }
         selected_intro = NULL;
         for (unsigned i = 0; i < shortlist.count; ++i) {
@@ -214,6 +248,7 @@ static bool clear_idle(void) {
     fleet_clear();
     agenda_clear();
     venue_erase(&candidate, sizeof candidate);
+    suggestion = NULL;
     venue_erase(&shortlist, sizeof shortlist);
     selected_intro = NULL;
     return radio_clear_idle() && edith_question_clear_idle() && venue_live_clear_idle();
@@ -230,6 +265,7 @@ static bool load_shortlist(const char *args, const name_card_t *card) {
                          pending.nonce, owner, payload);
     if (wrote <= 0 || (size_t)wrote >= sizeof message || !authorized(message, args + len + 1) ||
         !shortlist_decode(&shortlist, payload, owner)) return false;
+    suggestion = NULL;
     selected_intro = NULL;
     puts("A SHORTLIST OK");
     return true;

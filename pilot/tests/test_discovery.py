@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import sqlite3
 from types import SimpleNamespace
 import time
@@ -50,6 +51,9 @@ def test_500_automatic_sightings_persist_once_after_restart(tmp_path):
         assert len(r.discovery.pending) == 250
         asyncio.run(r.discovery.flush(logs))
     assert not r.discovery.pending
+    hints = [s[5:] for s in logs["0"] if s.startswith("HINT ")]
+    assert len(hints) == 1
+    assert hints[0][16:] == hashlib.sha256((hints[0][:16]+"1").encode()).hexdigest()[:32]
     history = History(tmp_path / "main", bytes(32), "test", r.clock)
     names = {"0": "Zero", "1": "One", "2": "Two"}
     assert history.read("0", names) == [dict(name="One", first=35, last=40)]

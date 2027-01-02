@@ -25,7 +25,7 @@ bool shortlist_decode(shortlist_t *list, const char *payload, const char *owner)
             int symbol = hex_digit(payload[36]);
             int reason = hex_digit(payload[37]);
             int topic = hex_digit(payload[38]);
-            if (!code || symbol < 0 || symbol > 4 || reason < 0 || reason > 5 ||
+            if (!code || symbol < 0 || symbol > 4 || reason < 0 || reason > 8 ||
                 topic < 0 || topic > 11) return false;
             entry->code = (uint16_t)code;
             entry->symbol = (uint8_t)symbol;

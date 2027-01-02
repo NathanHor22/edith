@@ -1,6 +1,7 @@
 """Short-lived BLE aliases. A reciprocal sighting is never a verified meeting."""
 from contextlib import closing
 from pathlib import Path
+import hashlib
 import secrets
 import sqlite3
 
@@ -127,6 +128,13 @@ class Discovery:
         if last <= run[2] or now-run[2] < 4:
             return
         self.runs[a] = b, run[1], now, run[3]+1
+        if run[3] == 2:
+            # Only an already provisioned shortlist can resolve this one-use hint.
+            # A fresh nonce prevents tracking a peer across other badges.
+            for wearer, candidate in ((a, b), (b, a)):
+                nonce = secrets.token_hex(8)
+                digest = hashlib.sha256((nonce + candidate).encode()).hexdigest()[:32]
+                self.room.tell(wearer, f"HINT {nonce}{digest}")
         if now-run[1] >= 30 and run[3]+1 >= 6:
             self.pending.add(pair)
 

@@ -198,9 +198,11 @@ void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting) {
 void card_introduction(uint16_t *buf, int y0, int rows, const intro_t *intro) {
     static const char *const symbols[] = {"Circle", "Triangle", "Square", "Diamond", "Star"};
     static const char *const reasons[] = {"They offer what you need", "Shared approach",
-        "Matches your buying plans", "They have a skill you need", "Shared interest", "Shared goal"};
+        "Matches your buying plans", "They have a skill you need", "Shared interest", "Shared goal",
+        "You can help", "They are looking to buy", "They need your skill"};
     static const char *const questions[] = {"How do you approach it?", "What would you test first?",
-        "What do you offer?", "What do you check first?", "What have you learned?", "How do you track progress?"};
+        "What do you offer?", "What do you check first?", "What have you learned?", "How do you track progress?",
+        "Where do you need help?", "What matters most?", "What are you building?"};
     static const char *const topics[] = {"Customer interviews", "Pricing experiments", "Pilot design",
         "Partner outreach", "Sales handoffs", "Retention metrics", "Prototype testing", "Accessibility reviews",
         "Supply planning", "Customer onboarding", "Measurement plans", "Procurement"};

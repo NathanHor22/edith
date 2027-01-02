@@ -27,7 +27,7 @@ def authorize_shortlist(conn: sqlite3.Connection, ctx: AppContext, event_id: str
     if payload != "-":
         width = 39
         if (not 0 < len(payload) <= 5 * width or len(payload) % width
-                or not re.fullmatch(r"(?:[0-9a-f]{32}[0-9]{4}[0-4][0-5][0-9ab]){1,5}", payload)):
+                or not re.fullmatch(r"(?:[0-9a-f]{32}[0-9]{4}[0-4][0-8][0-9ab]){1,5}", payload)):
             raise ApiError(422, "invalid_shortlist", "use the compact badge shortlist format")
         rows = [payload[n:n + width] for n in range(0, len(payload), width)]
         peers = {row[:32] for row in rows}

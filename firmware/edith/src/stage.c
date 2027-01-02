@@ -1,5 +1,6 @@
 #include "stage.h"
 #include "radio.h"
+#include "assignment.h"
 #include "agenda.h"
 #include "edith_audio.h"
 #include "venue_protocol.h"
@@ -72,6 +73,7 @@ void stage_close(void) {
     stage = (stage_policy_t){0};
     memory = (memory_t){0};
     podium = (podium_t){0};
+    assignment_hint("");
     agenda_disconnect();
 }
 
@@ -140,7 +142,10 @@ static bool receive(int peer, uint64_t now) {
             const char *cmd = (char *)msg;
             if (!strncmp(cmd, "SCOUT ", 6)) {
                 if (stage.mode == ST_IDLE && !memory.key) radio_scout((uint32_t)now, cmd+6);
-            } else if (!strcmp(cmd, "REST")) radio_scout_stop((uint32_t)now);
+            } else if (!strcmp(cmd, "REST")) {
+                assignment_hint("");
+                radio_scout_stop((uint32_t)now);
+            } else if (!strncmp(cmd, "HINT ", 5) && radio_background()) assignment_hint(cmd+5);
             else if (!strncmp(cmd, "PLAN ", 5)) {
                 if (!agenda_receive(cmd + 5, (uint32_t)now)) return false;
                 agenda_managed(false);
