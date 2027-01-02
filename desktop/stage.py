@@ -28,6 +28,10 @@ def stage(folder):
     site = runtime / "Lib/site-packages"
     subprocess.run(["uv", "pip", "install", "--python", sys.executable, "--require-hashes", "--no-deps",
                     "--only-binary", ":all:", "--target", str(site), "-r", str(requirements)], check=True)
+    # uv generates CLI shims with an absolute path to the build machine's
+    # interpreter. EDITH launches modules using the bundled python.exe.
+    for shim in (site / "bin").glob("*.exe"):
+        shim.unlink()
     # Allowlist tracked application modules. No test fixtures, badges, local
     # configuration, learned weights, bench recordings or developer profiles.
     sources = subprocess.check_output(["git", "ls-files", "-z", "--", "pilot/*.py",
@@ -41,9 +45,11 @@ def stage(folder):
         target = site / relative
         target.parent.mkdir(exist_ok=True, parents=True)
         shutil.copy2(ROOT / path, target)
+    for script in ("model_pack.py", "venue.py"):
+        shutil.copy2(ROOT / "desktop" / script, runtime / script)
     # Verify imports without consulting PYTHONPATH, the checkout or a user venv.
     subprocess.run([str(runtime / "python.exe"), "-I", "-B", "-c",
-                    "import pilot.sidecar, pilot.usb_desk, serial, faster_whisper, av"],
+                    "import pilot.sidecar, pilot.usb_desk, pilot.sample_desk, serial, faster_whisper, av, pypdf, docx, openpyxl"],
                    cwd=folder, check=True)
     print("Verified service", runtime)
 

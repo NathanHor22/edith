@@ -15,12 +15,12 @@ use std::{
     time::Duration,
 };
 use tauri::{ipc::Channel, Manager, State};
-use tokio::sync::{oneshot, OnceCell};
+use tokio::sync::oneshot;
 
 type Result<T> = std::result::Result<T, &'static str>;
 const OFFLINE: &str = "EDITH lost its local service. The temporary trial ended. Reopen EDITH.";
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Connection {
     url: String,
     event: String,
@@ -49,14 +49,15 @@ struct Desk {
     client: Client,
     venue: bool,
     personal: bool,
-    connection: OnceCell<Result<Connection>>,
+    connection: Mutex<Option<Connection>>,
+    opening: tokio::sync::Mutex<()>,
     helper: Mutex<Option<helper::Helper>>,
     stream: Mutex<Option<(String, oneshot::Sender<()>)>>,
     started: AtomicBool,
 }
 
 impl Desk {
-    fn connection(&self) -> Result<&Connection> {
+    fn connection(&self) -> Result<Connection> {
         if self
             .helper
             .lock()
@@ -66,10 +67,7 @@ impl Desk {
         {
             return Err(OFFLINE);
         }
-        self.connection
-            .get()
-            .and_then(|r| r.as_ref().ok())
-            .ok_or(OFFLINE)
+        self.connection.lock().unwrap().clone().ok_or(OFFLINE)
     }
     fn stop(&self) {
         self.stream.lock().unwrap().take();
@@ -77,36 +75,113 @@ impl Desk {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
+enum Launch {
+    Demo,
+    Usb {
+        model: Option<std::path::PathBuf>,
+    },
+    Venue {
+        event: String,
+        token: String,
+        port: u16,
+    },
+}
+
+async fn start_local(
+    desk: &Desk,
+    sample: bool,
+    model: Option<std::path::PathBuf>,
+) -> Result<Connection> {
+    let (helper, connection) =
+        tauri::async_runtime::spawn_blocking(move || helper::start(sample, model))
+            .await
+            .map_err(|_| OFFLINE)??;
+    *desk.helper.lock().unwrap() = Some(helper);
+    Ok(connection)
+}
+
+// Existing private launchers still pass credentials through a one-use pipe.
+// An ordinary desktop launch waits for the user before touching any devices.
 #[tauri::command]
-async fn connect(desk: State<'_, Desk>) -> Result<bool> {
-    let ready = desk
-        .connection
-        .get_or_init(|| async {
-            if desk.venue {
-                // An operator launcher supplies one credential over a private
-                // pipe. The independently running service owns the room.
-                return tauri::async_runtime::spawn_blocking(|| {
-                    use std::io::Read;
-                    let invalid = "Start the venue window from an authorised local event.";
-                    let input = std::io::stdin().lock().take(4096);
-                    let connection: Connection =
-                        serde_json::from_reader(input).map_err(|_| invalid)?;
-                    if !connection.local() {
-                        return Err(invalid);
-                    }
-                    Ok(connection)
-                })
-                .await
-                .map_err(|_| OFFLINE)?;
+async fn connect(desk: State<'_, Desk>) -> Result<Option<bool>> {
+    let _lock = desk.opening.lock().await;
+    if desk.connection.lock().unwrap().is_some() {
+        return Ok(Some(desk.personal));
+    }
+    let connection = if desk.venue {
+        tauri::async_runtime::spawn_blocking(|| {
+            use std::io::Read;
+            let invalid = "Start the venue window from an authorised local event.";
+            let input = std::io::stdin().lock().take(4096);
+            let connection: Connection = serde_json::from_reader(input).map_err(|_| invalid)?;
+            if !connection.local() {
+                return Err(invalid);
             }
-            let (helper, connection) = tauri::async_runtime::spawn_blocking(helper::start)
-                .await
-                .map_err(|_| OFFLINE)??;
-            *desk.helper.lock().unwrap() = Some(helper);
             Ok(connection)
         })
-        .await;
-    ready.as_ref().map(|_| desk.personal).map_err(|e| *e)
+        .await
+        .map_err(|_| OFFLINE)??
+    } else if cfg!(feature = "rehearsal") {
+        start_local(&desk, false, None).await?
+    } else {
+        return Ok(None);
+    };
+    *desk.connection.lock().unwrap() = Some(connection);
+    Ok(Some(desk.personal))
+}
+
+#[tauri::command]
+async fn open_desk(desk: State<'_, Desk>, launch: Launch) -> Result<()> {
+    let _lock = desk.opening.lock().await;
+    if desk.venue || desk.connection.lock().unwrap().is_some() {
+        return Err("Close the current desk first.");
+    }
+    let connection = match launch {
+        Launch::Demo => start_local(&desk, true, None).await?,
+        Launch::Usb { model } => start_local(&desk, false, model).await?,
+        Launch::Venue { event, token, port } => {
+            let c = Connection {
+                url: format!("http://127.0.0.1:{port}"),
+                event,
+                token,
+            };
+            if !c.local() || c.token.len() > 512 {
+                return Err("Check the event ID, port and operator token.");
+            }
+            let response = desk
+                .client
+                .get(format!("{}/venue/v1/events/{}/fleet", c.url, c.event))
+                .bearer_auth(&c.token)
+                .timeout(Duration::from_secs(5))
+                .send()
+                .await
+                .map_err(|_| "Cannot reach the venue service on this PC. Check the port.")?;
+            if !response.status().is_success() {
+                return Err("Check the event ID and operator token.");
+            }
+            c
+        }
+    };
+    *desk.connection.lock().unwrap() = Some(connection);
+    Ok(())
+}
+
+#[tauri::command]
+async fn leave_desk(desk: State<'_, Desk>) -> Result<bool> {
+    let _lock = desk.opening.lock().await;
+    if desk.venue || (desk.started.load(Ordering::Acquire) && !helper::confirm()) {
+        return Ok(false);
+    }
+    desk.connection.lock().unwrap().take();
+    desk.started.store(false, Ordering::Release);
+    desk.stream.lock().unwrap().take();
+    let helper = desk.helper.lock().unwrap().take();
+    tauri::async_runtime::spawn_blocking(move || drop(helper))
+        .await
+        .map_err(|_| OFFLINE)?;
+    Ok(true)
 }
 
 #[derive(Serialize)]
@@ -115,7 +190,7 @@ struct Reply {
     body: String,
 }
 
-async fn send(req: RequestBuilder, connection: &Connection) -> Result<Reply> {
+async fn send(req: RequestBuilder, connection: Connection) -> Result<Reply> {
     let response = req
         .bearer_auth(&connection.token)
         .timeout(Duration::from_secs(9))
@@ -256,7 +331,7 @@ async fn start(desk: State<'_, Desk>, room: String, operation: String) -> Result
         c,
     )
     .await?;
-    if (200..300).contains(&reply.status) {
+    if (200..300).contains(&reply.status) && desk.helper.lock().unwrap().is_some() {
         desk.started.store(true, Ordering::Release);
     }
     Ok(reply)
@@ -353,7 +428,8 @@ fn main() {
         client,
         venue,
         personal,
-        connection: OnceCell::new(),
+        connection: Mutex::new(None),
+        opening: tokio::sync::Mutex::new(()),
         helper: Mutex::new(None),
         stream: Mutex::new(None),
         started: AtomicBool::new(false),
@@ -364,7 +440,7 @@ fn main() {
             window.eval(concat!("window.finishBenchmark=report=>window.__TAURI_INTERNALS__.invoke('benchmark',{report});\n",
             include_str!("../../pilot/bench/board.js"))).unwrap();
         }
-    }).invoke_handler(tauri::generate_handler![connect,fleet,stage,memory,finish_private,change,start,subscribe,unsubscribe,benchmark]);
+    }).invoke_handler(tauri::generate_handler![connect,open_desk,leave_desk,fleet,stage,memory,finish_private,change,start,subscribe,unsubscribe,benchmark]);
     #[cfg(not(feature = "rehearsal"))]
     let builder = builder
         .setup(move |app| {
@@ -387,6 +463,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             connect,
+            open_desk,
+            leave_desk,
             fleet,
             stage,
             memory,

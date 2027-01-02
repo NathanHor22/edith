@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { Personal } from "./fleet/Personal";
+import { Welcome } from "./fleet/Welcome";
 import { Fleet } from "./fleet/Fleet";
 import type { Desk } from "./fleet/transport";
 
@@ -55,7 +56,12 @@ const desk: Desk = {
 const root = createRoot(document.getElementById("root")!);
 const status = (message: string) => root.render(<div className="launching" role="status">{message}</div>);
 status("Opening EDITH…");
-invoke<boolean>("connect").then((personal) => {
+invoke<boolean | null>("connect").then((personal) => {
+  if (personal === null) {
+    root.render(<Welcome desk={desk} open={launch => invoke<void>("open_desk", { launch })}
+      close={() => invoke<boolean>("leave_desk")} />);
+    return;
+  }
   if (personal) {
     root.render(<Personal request={body => invoke<Reply>("memory", {body})} close={() => void invoke("finish_private")} />);
     return;

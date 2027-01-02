@@ -2,6 +2,14 @@
 
 *Even in denial I'm the hero.*
 
+**[Download EDITH Desktop for Windows x64](https://github.com/NathanHor22/edith/releases/download/desktop-v0.2.0-preview.1/EDITH-Desktop-0.2.0-Windows-x64-Setup.exe)** · [Preview notes and SHA-256](https://github.com/NathanHor22/edith/releases/tag/desktop-v0.2.0-preview.1)
+
+Install the preview, open **EDITH Desktop**, choose **Try sample event** and
+press **Start Q&A**. Six virtual badges let you try the question board,
+badge controls and agenda without a model or hardware. The installer is
+unsigned. A real event needs a [configured local venue](docs/STAGE.md).
+[USB testing](desktop/README.md) needs a compatible badge and a local speech model.
+
 Edith is a wearable for a single event. Two attendees can choose each other, even without a
 recommendation. They should leave with a private email containing only the contact details
 each person agreed to share. A separate, deliberate action lets them ask the speaker a

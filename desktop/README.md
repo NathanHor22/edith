@@ -1,4 +1,25 @@
-# EDITH Q&A · Windows candidate
+# EDITH Desktop for Windows
+
+**[Download 0.2.0 Preview 1 for Windows x64](https://github.com/NathanHor22/edith/releases/download/desktop-v0.2.0-preview.1/EDITH-Desktop-0.2.0-Windows-x64-Setup.exe)** · [Release notes and SHA-256](https://github.com/NathanHor22/edith/releases/tag/desktop-v0.2.0-preview.1)
+
+The unsigned installer bundles the app, Python service and offline WebView2 installer.
+No checkout, Python installation or model is needed to try the sample.
+
+* **Try sample event** creates a temporary event on this PC. Open **Badges** to
+  remove or restore a simulated badge. Open **Agenda** to preview a schedule.
+  Press **Start Q&A** to see scripted questions appear and repeat. **End Q&A**
+  clears the cards. **Exit sample** discards the event, including agenda edits.
+* **Connect to venue** opens an existing [event](../docs/STAGE.md) on this PC.
+  Enter the event ID, its operator token and the service port (default 8781).
+  Use an event operator token, never an administrator credential. Enrollment,
+  Wi-Fi setup and starting the venue service are separate operator tasks.
+* **USB badge** runs the temporary completed-question trial. Enter the absolute
+  path to a local Faster-Whisper directory containing `model.bin`, `config.json`
+  and `tokenizer.json` for CPU mode. Leave the field blank to reuse an existing
+  `%LOCALAPPDATA%\EDITH\desktop.json` profile. Models and GPU libraries are
+  separate. **Badges → Disconnect** returns to the home screen.
+
+## Build from source
 
 This is the Tauri 2 host. Keep the [current Windows shortcut](../pilot/README.md#windows-desktop-app)
 until the [rollout checks](../docs/EDITH-DESKTOP.md) pass. This crate requires
@@ -18,8 +39,7 @@ cargo test --locked --release --manifest-path desktop/Cargo.toml
 cargo build --locked --release --manifest-path desktop/Cargo.toml
 ```
 
-The normal release expects a packaged Python runtime beside the executable
-and model settings in the current user's LocalAppData under EDITH/desktop.json.
+The normal release expects a packaged Python runtime beside the executable.
 It shares the Python launcher's USB mutex. A second launch foregrounds the
 existing desk. The Rust process reserves the helper in a Windows job before
 giving it permission to start. On exit the pipe closes to let the desk disarm
@@ -61,6 +81,11 @@ $python = '.\pilot\.venv\Scripts\python.exe'
 ```
 
 The NSIS output is under the Cargo target directory in release/bundle/nsis.
+Extract the installer into a fresh directory with 7-Zip. Close any existing desktop
+window, then run `desktop/check_sample.ps1 -Binary <extracted>/edith-desktop.exe`
+on an interactive Windows desktop. This checks the native launcher, controls,
+sample cards and shutdown through Windows UI Automation. It never opens USB.
+The installed runtime also includes `model_pack.py` and `venue.py`.
 Use a trusted local model folder. Keep its versioned copy separate from
 application upgrades. On the venue PC use the bundled runtime's python.exe
 or the pilot interpreter with the setup script.

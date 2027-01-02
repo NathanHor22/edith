@@ -42,6 +42,10 @@ h1 {margin:0;font-size:clamp(2.5rem,4.4vw,4.9rem);letter-spacing:-.055em;line-he
 #enter {margin-top:1.6rem;background:var(--ink);color:white;border-radius:4px;text-align:left;padding:.88rem 1rem;font-weight:bold}
 #enter span {float:right}
 #enter:hover {background:var(--red)}
+#login .back {margin-bottom:1.3rem}
+.other-modes {display:flex;justify-content:space-between;flex-wrap:wrap;gap:.75rem;margin-top:1.5rem}
+.other-modes button,#login .back {padding:.5rem 0;border-bottom:1px solid var(--line)}
+.other-modes button:hover,#login .back:hover {color:var(--red);border-color:currentColor}
 .plate {border:1px solid var(--line);border-radius:4px;background:#e9e8df;overflow:hidden}
 svg {display:block;width:100%}
 .heading {justify-content:space-between;gap:1rem;margin:2.25rem 0 1.8rem;align-items:end}

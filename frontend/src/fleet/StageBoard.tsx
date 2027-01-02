@@ -10,9 +10,9 @@ type Room = {
   loading: boolean; anonymous: boolean; error: string; cards: {text: string; count: number}[];
 };
 
-type Props = {desk: Desk; operator: Operator; manage: () => void};
+type Props = {desk: Desk; operator: Operator; manage: () => void; demo?: boolean; onExit?: () => void};
 
-export function StageBoard({desk, operator, manage}: Props) {
+export function StageBoard({desk, operator, manage, demo, onExit}: Props) {
   const [room, setRoom] = useState<Room>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,17 +52,19 @@ export function StageBoard({desk, operator, manage}: Props) {
   const live = room?.state === "Live";
   const cards = room?.cards.map(card => ({...card, names: ["Anonymous"]})) ?? [];
   const status = error || room?.error || (!room ? "Connecting…" : !room.connected ?
-    "Waiting for a wireless badge" : room.held ? "No more requests · Extend the session to reopen" : room.open ?
+    (demo ? "Include a badge to begin" : "Waiting for a wireless badge") : room.held ? "No more requests · Extend the session to reopen" : demo ?
+    (room.open ? "Sample questions · No live audio" : "Virtual badges · No live audio") : room.open ?
     room.state + " · " + room.waiting + " waiting" + (room.processing ? " · " + room.processing + " processing" : "") :
     room.loading ? "Loading local transcription…" : room.anonymous ? "Live mic and anonymous questions" : "Live mic only");
   return <div className="host stage" data-live={live} data-filled={!!cards.length}>
     <header>
       <h1 className="brand"><i aria-hidden="true" />EDITH</h1>
-      <span className="room-title">Audience Q&amp;A</span>
+      <span className="room-title">{demo ? "Sample event" : "Audience Q&A"}</span>
+      {onExit && (demo || !room?.open) && <button className="control" onClick={onExit}>{demo ? "Exit sample" : "Disconnect"}</button>}
       {room && <Programme desk={desk} operator={operator} plan={room.programme} locked={room.open} />}
       <button className="control" id="manage" onClick={manage}>Badges <b>{room?.connected ?? 0} ready</b></button>
       {room?.open && <>
-        <button className="control silence" onClick={() => command("mute")}>Mute</button>
+        {!demo && <button className="control silence" onClick={() => command("mute")}>Mute</button>}
         {!room.held && room.state === "Answering" && <button className="control proceed" disabled={busy}
           onClick={() => command("next")}>Next</button>}
         <button className="control" onClick={() => command("close")}>End Q&amp;A</button>

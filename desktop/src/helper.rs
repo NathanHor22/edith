@@ -111,7 +111,7 @@ impl Drop for Helper {
 }
 
 #[cfg(feature = "rehearsal")]
-fn command() -> Result<Command, &'static str> {
+fn command(_demo: bool, _model: Option<std::path::PathBuf>) -> Result<Command, &'static str> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap();
@@ -122,7 +122,7 @@ fn command() -> Result<Command, &'static str> {
 }
 
 #[cfg(not(feature = "rehearsal"))]
-fn command() -> Result<Command, &'static str> {
+fn command(demo: bool, model: Option<std::path::PathBuf>) -> Result<Command, &'static str> {
     use std::path::PathBuf;
     #[derive(serde::Deserialize)]
     struct Settings {
@@ -131,15 +131,6 @@ fn command() -> Result<Command, &'static str> {
         cuda_bin: Option<PathBuf>,
         known_badge: Option<[String; 2]>,
     }
-    let home = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Missing local profile.")?)
-        .join("EDITH");
-    let config = std::fs::read(home.join("desktop.json"))
-        .map_err(|_| "Set up the local EDITH speech model before starting.")?;
-    let settings: Settings =
-        serde_json::from_slice(&config).map_err(|_| "Check the EDITH model settings.")?;
-    if !settings.model.is_absolute() || !settings.model.join("model.bin").is_file() {
-        return Err("The local speech model is missing. Restore the EDITH model pack and reopen.");
-    }
     let runtime = std::env::current_exe()
         .map_err(|_| "Missing application folder.")?
         .parent()
@@ -147,7 +138,46 @@ fn command() -> Result<Command, &'static str> {
         .join("runtime");
     let mut cmd = Command::new(runtime.join("python.exe"));
     cmd.current_dir(&runtime)
-        .args(["-I", "-B", "-m", "pilot.sidecar", "--model"])
+        .env("HF_HUB_OFFLINE", "1")
+        .env_remove("EDITH_VENUE_TOKEN")
+        .env_remove("EDITH_VENUE_SECRET")
+        .env_remove("LUMA_API_KEY");
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("EDITH_STAGE_")
+        {
+            cmd.env_remove(k);
+        }
+    }
+    if demo {
+        cmd.args(["-I", "-B", "-m", "pilot.sample_desk"]);
+        return Ok(cmd);
+    }
+    let settings = if let Some(model) = model {
+        Settings {
+            model,
+            device: "cpu".into(),
+            cuda_bin: None,
+            known_badge: None,
+        }
+    } else {
+        let home = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Missing local profile.")?)
+            .join("EDITH");
+        let config = std::fs::read(home.join("desktop.json"))
+            .map_err(|_| "Enter your local Faster-Whisper model folder to start USB mode.")?;
+        serde_json::from_slice(&config).map_err(|_| "Check the EDITH model settings.")?
+    };
+    if !settings.model.is_absolute()
+        || ["model.bin", "config.json", "tokenizer.json"]
+            .iter()
+            .any(|file| !settings.model.join(file).is_file())
+    {
+        return Err(
+            "Choose a local Faster-Whisper folder with model.bin, config.json and tokenizer.json.",
+        );
+    }
+    cmd.args(["-I", "-B", "-m", "pilot.sidecar", "--model"])
         .arg(settings.model)
         .arg("--device")
         .arg(&settings.device);
@@ -167,14 +197,15 @@ fn command() -> Result<Command, &'static str> {
             );
         }
     }
-    cmd.env("HF_HUB_OFFLINE", "1")
-        .env_remove("EDITH_VENUE_TOKEN");
     Ok(cmd)
 }
 
-pub fn start() -> Result<(Helper, Connection), &'static str> {
+pub fn start(
+    demo: bool,
+    model: Option<std::path::PathBuf>,
+) -> Result<(Helper, Connection), &'static str> {
     let fail = "The local service did not start. Check the EDITH installation.";
-    let mut cmd = command()?;
+    let mut cmd = command(demo, model)?;
     let job = unsafe {
         let raw = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         if raw.is_null() {

@@ -112,13 +112,13 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
     <div className="heading">
       <div><p className="eyebrow" id="name">{frame.name}{frame.status === "finalised" && " · Finalised"}</p>
         <h2 id="panel-heading">Badge fleet</h2></div>
-      <label className="launch">Room
+      {!frame.stage && <label className="launch">Room
         <input aria-label="Room" required maxLength={90} value={room} onChange={e => setRoom(e.target.value)}
           disabled={pending} />
-      </label>
+      </label>}
     </div>
     <div className="session">
-      <strong id="rooms">{current ? current.open ? "Q&A open" : "Q&A closed. Finishing uploads…" :
+      <strong id="rooms">{frame.stage ? recipients + (recipients === 1 ? " badge ready" : " badges ready") : current ? current.open ? "Q&A open" : "Q&A closed. Finishing uploads…" :
         recipients ? "Ready to invite " + recipients + (recipients === 1 ? " badge" : " badges") + " for 60 seconds." :
         "No badges ready for Q&A."}</strong>
       <span id="sync">Updated {time}</span>
@@ -185,7 +185,9 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
 
 import { StageBoard } from "./StageBoard";
 
-export function Fleet({ desk = httpDesk, initial }: { desk?: Desk; initial?: Operator }) {
+export function Fleet({ desk = httpDesk, initial, demo, onExit }: {
+  desk?: Desk; initial?: Operator; demo?: boolean; onExit?: () => void;
+}) {
   const { status, error, connect, leave, busy, session, refresh } = useFleet(desk, initial);
   const [board, setBoard] = useState<Connection>();
   const panel = useRef<HTMLDialogElement>(null);
@@ -263,7 +265,7 @@ export function Fleet({ desk = httpDesk, initial }: { desk?: Desk; initial?: Ope
       !/^[a-zA-Z0-9_-]{1,90}$/.test(room) ? "Choose a room in Badges." :
       !readyCount ? "No badges ready. Open Badges to connect one." : "";
     return <>
-      {frame?.stage ? <StageBoard desk={desk} operator={session} manage={() => panel.current?.showModal()} /> :
+      {frame?.stage ? <StageBoard demo={demo} onExit={onExit} desk={desk} operator={session} manage={() => panel.current?.showModal()} /> :
       <HostBoard session={board} leave={leave} start={() => change()} task={task} ready={readyCount}
         wired={!!frame?.wired} reader={frame?.reader} available={frame?.available.length ?? 0} assigned={frame?.badges.length ?? 0}
         manage={() => panel.current?.showModal()} message={message} unavailable={unavailable}
@@ -273,6 +275,7 @@ export function Fleet({ desk = httpDesk, initial }: { desk?: Desk; initial?: Ope
           {frame?.wired ? <h2 id="panel-heading">Badges</h2> : <span id="signal" role="status" data-state={stale || !frame ? "stale" : "live"}>
             {!frame ? "Offline" : stale ? "No feed" : "Connected"}
           </span>}
+          {onExit && !frame?.stage && <button type="button" id="leave" onClick={onExit}>Disconnect</button>}
           {!desktop && <button type="button" id="leave" onClick={() => leave()}>Sign out</button>}
           <button type="button" id="done" onClick={() => panel.current?.close()}>Done</button>
         </div>
@@ -286,7 +289,8 @@ export function Fleet({ desk = httpDesk, initial }: { desk?: Desk; initial?: Ope
     </>;
   }
   return <>
-    {desktop && <div className="launching" role="status">{error || "Connecting to EDITH…"}</div>}
+    {desktop && <div className="launching" role="status">{error || "Connecting to EDITH…"}
+      {error && onExit && <button type="button" onClick={onExit}>Back</button>}</div>}
     <div hidden={desktop}>
     <header>
       <b className="brand"><i aria-hidden="true" />EDITH</b><span className="product">Q&amp;A</span>
