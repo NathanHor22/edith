@@ -4,11 +4,13 @@ import type { Desk, Operator } from "./transport";
 type Row = { start: number; end: number; title: string; speaker: string; room: string; code: string; kind: string };
 type Slot = Row & { startLive: number; endLive: number; conflict: boolean; finished: number | null };
 export type Plan = { version: number; now: number; date?: string; index: number; running: boolean; offset: number; items: Slot[] };
-type Draft = { rows: Row[]; estimated: boolean; omitted: number; version: number };
+type Draft = { rows: Row[]; estimated: boolean; omitted: number; version: number;
+  luma?: { day: string; offset: number; single: boolean; hours: string } };
 const pad = (n: number) => String(n).padStart(2, "0");
 const display = (m: number) => pad(Math.floor(m / 60)) + ":" + pad(m % 60);
 const wall = (t: number, offset: number) => display((Math.floor(t / 60) + offset) % 1440);
 const localDay = () => new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+const dayAt = (offset: number) => new Date(Date.now()+offset*60000).toISOString().slice(0,10);
 
 export function Programme({desk, operator, plan, locked}: {
   desk: Desk; operator: Operator; plan: Plan; locked: boolean;
@@ -49,7 +51,16 @@ export function Programme({desk, operator, plan, locked}: {
       if (!res.ok) throw Error(res.status === 409 ? "The schedule changed. Review the current session." :
         "Check the times and badge codes. If a page or file has no agenda, paste the timed sessions.");
       if (action === "preview") {
-        setDraft(await res.json());
+        const next: Draft = await res.json();
+        if (next.luma) {
+          const {day, offset} = next.luma;
+          setDay(day < dayAt(offset) ? "" : day);
+          setOffset(offset);
+        } else {
+          setDay(plan.date || localDay());
+          setOffset(plan.date ? plan.offset : -new Date().getTimezoneOffset());
+        }
+        setDraft(next);
       } else if (action === "programme") {
         setDraft(undefined);
         setSource("");
@@ -81,14 +92,21 @@ export function Programme({desk, operator, plan, locked}: {
             {edit && <button onClick={() => setEdit(false)}>Cancel</button>}
           </div>
         </> : <>
+          {draft.luma && <div role="status">
+            <strong>Luma · {draft.luma.day} · {draft.luma.hours}</strong>
+            {draft.luma.single && <p>No timed agenda found. This is one editable session using the event hours.
+              Check the date against the description, or go back to paste individual sessions.</p>}
+            {draft.luma.day < dayAt(draft.luma.offset) && <p>This event is in the past. Choose a date before syncing.</p>}
+          </div>}
           <div className="plan-actions">
             <label>Event date <input type="date" value={day} onChange={e => setDay(e.target.value)} /></label>
+            {draft.luma && <button onClick={() => setDay(dayAt(offset))}>Use today</button>}
             <label>UTC offset <select value={offset} onChange={e => setOffset(Number(e.target.value))}>
               {Array.from({length:105}, (_, i) => i*15-720).map(v =>
                 <option key={v} value={v}>{v < 0 ? "−" : "+"}{display(Math.abs(v))}</option>)}
             </select></label>
           </div>
-          <p>{draft.rows.length} sessions · {draft.omitted} untimed lines skipped. {draft.estimated && "Check the estimated last end time. "}
+          <p>{draft.rows.length} {draft.rows.length === 1 ? "session" : "sessions"} · {draft.omitted} untimed lines skipped. {draft.estimated && "Check the estimated last end time. "}
             Leave a badge code blank for desk control.</p>
           {draft.rows.map((row, i) => {
             const update = (value: Partial<Row>) => setDraft({...draft, rows:draft.rows.map((r,j) => i === j ? {...r,...value} : r)});

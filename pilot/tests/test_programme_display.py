@@ -9,7 +9,7 @@ from test_stage_service import configured
 
 
 @pytest.mark.skipif(os.getenv("EDITH_DISPLAY_TEST") != "1", reason="requires a local browser")
-def test_stage_agenda_controls(configured, rig):
+def test_stage_agenda_controls(configured, rig, monkeypatch):
     import uvicorn
     from playwright.sync_api import expect, sync_playwright
     from pilot.link import listener
@@ -34,7 +34,20 @@ def test_stage_agenda_controls(configured, rig):
 
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
+        from pilot import programme_import
+        monkeypatch.setattr(programme_import, "_fetch_luma", lambda _: ("No sessions yet", {
+            "name": "Rehearsal", "startDate": "2020-01-10T15:30:00+08:00",
+            "endDate": "2020-01-10T16:30:00+08:00"}))
         click("Agenda")
+        page.get_by_label("Event agenda").fill("https://luma.com/fixture")
+        click("Preview")
+        expect(page.locator(".plan-row")).to_have_count(1)
+        expect(page.locator('input[type="date"]')).to_have_value("")
+        expect(page.get_by_role("button", name="Save and sync")).to_be_disabled()
+        expect(page.get_by_text("This event is in the past.", exact=False)).to_be_visible()
+        click("Use today")
+        expect(page.get_by_role("button", name="Save and sync")).to_be_enabled()
+        click("Back")
         page.get_by_label("Event agenda").fill("9am Synthetic Guest - Demo\n10am Closing")
         click("Preview")
         expect(page.locator(".plan-row")).to_have_count(2)

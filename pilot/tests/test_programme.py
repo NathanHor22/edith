@@ -108,3 +108,41 @@ def test_api_500_agendas_one_push_per_revision(configured, rig):
     assert s.programme.running
     s.distribute(1003)
     assert all(log.count("BEGAN") == 1 for log in logs)
+
+
+def test_luma_hours_are_a_draft_only(monkeypatch, configured, rig):
+    import json
+    client, admin, _ = rig
+    auth, _ = new_event(client, admin, "field", "unit")
+    url = "/venue/v1/events/field/stage"
+    event = {"@type": "Event", "name": "Practice | Room",
+             "startDate": "2024-02-01T15:30:00.000+08:00",
+             "endDate": "2024-02-01T16:30:00.000+08:00",
+             "description": "March 2030. Guests to be announced."}
+
+    def page(req):
+        assert req.url.host == "luma.com" and "x-luma-api-key" not in req.headers
+        return httpx.Response(200, text=(
+            '<style>\n8am not a talk\n</style><script type="application/ld+json">'
+            + json.dumps(event) + '</script><p>Welcome</p>'))
+
+    original = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: original(transport=httpx.MockTransport(page), **kw))
+    body = dict(action="preview", text="https://luma.com/fixture")
+    def fetch():
+        return client.post(url, headers=auth, json=body)
+    result = checked(fetch())
+    assert result["luma"] == dict(day="2024-02-01", offset=480, hours="15:30–16:30", single=True)
+    assert result["rows"] == [dict(start=930, end=990, title="Practice Room", speaker="",
+                                   code="", room="Main", kind="talk")]
+    assert not configured[0].programme.state["items"]
+    event["description"] = "\u200b3:30\u00a0pm Opening\n\u200b4pm Q&A"
+    schedule = checked(fetch())
+    assert not schedule["luma"]["single"]
+    assert [r["kind"] for r in schedule["rows"]] == ["talk", "qa"]
+    event["description"] = "3:30pm-4:20pm Opening\n4pm Q&A"
+    assert fetch().status_code == 422  # Never hide a broken agenda behind a single row.
+    event["description"] = "Welcome"
+    event["endDate"] = "2024-02-02T16:30:00+08:00"
+    assert fetch().status_code == 422
+    assert not configured[0].programme.state["items"]

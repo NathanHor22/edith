@@ -253,12 +253,13 @@ class StageService:
                     raise ApiError(413, "too_large", "Use a smaller document")
                 try:
                     text = body.text.strip()
+                    names, owners = await asyncio.to_thread(self.directory)
                     if body.action == "preview":
                         if body.name:
                             text = await asyncio.to_thread(programme_import.extract, body.name, text)
                         elif text.startswith(("https://", "evt-")) and "\n" not in text:
-                            text = await asyncio.to_thread(programme_import.luma, text)
-                    names, owners = await asyncio.to_thread(self.directory)
+                            draft = await asyncio.to_thread(programme_import.luma_preview, text, names)
+                            return dict(draft, version=plan.state["version"])
                     preview = programme_import.preview(text, names)
                     if body.action == "preview":
                         return dict(preview, version=plan.state["version"])

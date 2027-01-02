@@ -8,7 +8,12 @@ preview before saving. Keep a copy of the original running order.
 
 Paste text, a public Luma event URL or a managed evt- ID. The ID uses
 LUMA_API_KEY on the venue PC. Public links use visible text or event
-description metadata. Private or incomplete pages need the actual agenda.
+description metadata. If a public page has no timed sessions but exposes a
+single day's event hours, the preview can use those hours as one editable
+session. Check the date, UTC offset and end time against the organiser's
+running order. A past event requires a date selection. **Use today** uses
+the selected offset. Paste the individual sessions for speaker reminders.
+Private pages or events without usable hours need the actual agenda.
 Upload TXT, CSV, DOCX, XLSX (active sheet) or text PDFs up to 4 MB. JPEG
 and PNG require local Tesseract on PATH. Scanned PDFs need text pasted in.
 Parsing is deterministic. Review unmatched lines and estimated end times.

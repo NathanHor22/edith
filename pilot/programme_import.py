@@ -23,6 +23,7 @@ class Description(HTMLParser):
         self.lines = []
         self.script = None
         self.meta = ""
+        self.event = {}
 
     def handle_starttag(self, tag, attrs):
         attr = dict(attrs)
@@ -30,26 +31,32 @@ class Description(HTMLParser):
             self.meta = attr.get("content") or ""
         if tag in ("br", "p", "li", "div", "h2", "h3", "tr"):
             self.lines.append("\n")
-        if tag == "script":
-            self.script = attr.get("type", "ignore")
+        if tag in ("script", "style"):
+            self.script = attr.get("type", "ignore") if tag == "script" else "ignore"
 
     def handle_endtag(self, tag):
-        if tag == "script":
+        if tag in ("script", "style"):
             self.script = None
 
     def handle_data(self, data):
         if self.script == "application/ld+json":
             try:
                 obj = json.loads(data)
-                if isinstance(obj, dict) and obj.get("@type") == "Event" and obj.get("description"):
-                    self.meta = obj["description"]
+                if isinstance(obj, dict) and obj.get("@type") == "Event":
+                    self.event = obj
+                    if isinstance(obj.get("description"), str) and obj["description"]:
+                        self.meta = obj["description"]
             except ValueError:
                 pass
         elif self.script is None:
             self.lines.append(data)
 
 
-def luma(value):
+def _clean(text):
+    return text.replace("\u200b", "").replace("\ufeff", "").replace("\xa0", " ")
+
+
+def _fetch_luma(value):
     # API credentials only go to the fixed API origin, never to public links.
     managed = re.fullmatch(r"evt-[a-zA-Z0-9_-]{1,96}", value)
     url = "https://public-api.luma.com/v1/events/get?event_id=" + value if managed else value
@@ -74,12 +81,42 @@ def luma(value):
                         raise ValueError("Page too large")
                 if managed:
                     obj = json.loads(buf)
-                    return obj.get("event", obj)["description"]
+                    return _clean(obj.get("event", obj)["description"]), {}
                 page = Description()
                 page.feed(buf.decode("utf-8", errors="replace"))
-                content = "".join(page.lines)
-                return max((content, page.meta), key=lambda s: sum(bool(LINE.match(t.strip())) for t in s.splitlines()))
+                candidates = [_clean(page.meta), _clean("".join(page.lines))]
+                text = max(candidates, key=lambda s: sum(bool(LINE.match(t.strip())) for t in s.splitlines()))
+                return text, page.event
     raise ValueError("Paste the programme from the event page")
+
+
+def luma(value):
+    return _fetch_luma(value)[0]
+
+
+def luma_preview(value, known):
+    """Only a review draft. Never infer a speaker or invent a running order."""
+    text, event = _fetch_luma(value)
+    timed = any(LINE.match(line.strip()) for line in text.splitlines())
+    draft = preview(text, known) if timed else None
+    if not event.get("startDate") or not event.get("endDate"):
+        if draft:
+            return draft
+        raise ValueError("Missing event hours")
+    start, end = (datetime.fromisoformat(event[k]) for k in ("startDate", "endDate"))
+    if (not start.tzinfo or not end.tzinfo or start.date() != end.date()
+            or start.utcoffset() != end.utcoffset() or end <= start
+            or start.utcoffset().total_seconds() % 900):
+        raise ValueError("Paste the timed sessions for a single day and timezone")
+    offset = int(start.utcoffset().total_seconds() // 60)
+    if not -720 <= offset <= 840:
+        raise ValueError("Check event timezone")
+    if not draft:
+        title = " ".join(str(event.get("name") or "Event").replace("|", " ").split())[:120]
+        draft = preview(f"{start:%H:%M}-{end:%H:%M} {title} | | Main | | talk", known)
+    draft["luma"] = dict(day=start.date().isoformat(), offset=offset, single=not timed,
+                         hours=f"{start:%H:%M}–{end:%H:%M}")
+    return draft
 
 
 def extract(name, data):
@@ -150,7 +187,7 @@ def preview(text, known):
     rows, omitted = [], 0
     if len(text) > 150000:
         raise ValueError("Paste only the timed sessions")
-    for line in text.splitlines():
+    for line in _clean(text).splitlines():
         m = LINE.match(line.strip())
         if not m:
             omitted += bool(line.strip())
