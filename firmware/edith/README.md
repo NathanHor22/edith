@@ -10,6 +10,14 @@ A glance lasts six seconds. Deliberate agenda navigation lasts 15 seconds.
 The upper-right gauge estimates charge from voltage. A green underline
 indicates charging and a question mark indicates an unavailable reading.
 
+## 0.61.0 battery run
+
+A desk can [arm a single timed run](power/README.md#timed-battery-run)
+on an empty badge. The recorder is normally off. It saves elapsed time,
+screen activity, terminal voltage and charge status on microSD without
+keeping the radio on. A disconnect or reboot requires checking the last
+saved row before interpreting the result.
+
 ## 0.60.0 wireless rehearsal
 
 The [venue service](../../docs/STAGE.md) selects one mode per session.

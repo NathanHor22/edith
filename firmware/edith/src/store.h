@@ -1,5 +1,8 @@
 #pragma once
 #include <stdbool.h>
+#include "drain.h"
+
+bool store_drain(drain_row_t row);
 
 // B03 test store on the microSD card: <card>/EDITH003, journal files J0.BIN and J1.BIN.
 // Commands run on their own task, so a slow or missing card never stalls the wake key.

@@ -1,4 +1,5 @@
 #include "power.h"
+#include "store.h"
 #include "driver/gpio.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_adc/adc_cali_scheme.h"
@@ -68,6 +69,23 @@ static int voltage(void) {
     return 3 * pin_mv;
 }
 
+static drain_t run;
+
+bool power_arm(void) {
+    if (!link || !ready || run.id) return false;
+    uint32_t id = esp_random();
+    if (!id || !store_drain((drain_row_t){.id = id, .kind = 'A'})) return false;
+    run = (drain_t){.id = id, .last_mv = -1, .last_status = -1};
+    return true;
+}
+
+static void checkpoint(uint32_t elapsed, bool reconnected) {
+    drain_row_t row;
+    int valid_mv = mv >= 2500 && mv <= 4400 ? mv : -1;
+    if (drain_step(&run, &row, elapsed, view_ms, valid_mv, status, reconnected) &&
+        !store_drain(row)) ESP_LOGW("power", "battery queue busy");
+}
+
 void power_tick(uint32_t now, bool lit) {
     uint32_t elapsed = now - last_tick;
     if (previous_lit) {
@@ -80,6 +98,7 @@ void power_tick(uint32_t now, bool lit) {
     polled_at = now;
     bool connected = usb_serial_jtag_is_connected();
     if (connected != link) {
+        if (connected) checkpoint(now - link_at, true);
         if (!connected) {
             first_mv = final_mv = -1;
             view_ms = 0;
@@ -111,6 +130,7 @@ void power_tick(uint32_t now, bool lit) {
         edge_at = now;
     }
     reads = low = 0;
+    if (!link) checkpoint(now - link_at, false);
 }
 
 uint32_t power_view_ms(void) {

@@ -12,6 +12,7 @@
 #include "sdmmc_cmd.h"
 #include <errno.h>
 #include <string.h>
+#include <stdio.h>
 #include <sys/stat.h>
 
 // Waveshare ESP32-S3-LCD-1.54 docs and demo: SD_MMC.setPins(16, 15, 17, 18, 13, 14).
@@ -142,16 +143,37 @@ static bool diagnostic(void *arg) {
     return true;
 }
 
+static bool drain_io(void *context) {
+    return drain_file(MOUNT, context);
+}
+
 static void store_task(void *arg) {
-    char cmd;
+    drain_row_t row;
+    uint32_t recording = 0;
     (void)arg;
-    for (;;)
-        if (xQueueReceive(commands, &cmd, portMAX_DELAY) == pdTRUE) store_card(cmd, diagnostic, &cmd);
+    for (;;) {
+        if (xQueueReceive(commands, &row, portMAX_DELAY) != pdTRUE) continue;
+        if (!row.id) {
+            store_card(row.kind, diagnostic, &row.kind);
+            continue;
+        }
+        // Never append to a file if exclusive creation failed, including
+        // across a reboot, card failure or a run ID collision.
+        if (row.kind != 'R' && row.kind != 'A' && recording != row.id) continue;
+        bool ok = store_card('d', drain_io, &row);
+        if (row.kind == 'A') recording = ok ? row.id : 0;
+        else if (row.kind != 'R' && row.kind != 'S') recording = 0;
+        if (row.kind == 'A' || row.kind == 'R') {
+            printf("D %08X %s\n", (unsigned)row.id,
+                   !ok ? "ERROR" : row.kind == 'A' ? "ARMED" : "END");
+            fflush(stdout);
+        } else if (!ok) ESP_LOGW(TAG, "battery checkpoint missed");
+    }
 }
 
 void store_start(void) {
     card_lock = xSemaphoreCreateMutex();
-    commands = xQueueCreate(1, sizeof(char));
+    commands = xQueueCreate(1, sizeof(drain_row_t));
     if (!card_lock || !commands || xTaskCreate(store_task, "store", 6144, NULL, 1, NULL) != pdPASS) {
         commands = NULL;
         ESP_LOGE(TAG, "store task not started: j and t unavailable");
@@ -159,5 +181,9 @@ void store_start(void) {
 }
 
 bool store_request(char command) {
-    return commands && xQueueSend(commands, &command, 0) == pdTRUE;
+    return store_drain((drain_row_t){.kind = command});
+}
+
+bool store_drain(drain_row_t row) {
+    return commands && xQueueSend(commands, &row, 0) == pdTRUE;
 }

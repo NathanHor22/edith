@@ -93,6 +93,62 @@ Set `--duration` in seconds, up to 86400. An in-flight request may finish
 after the deadline. Stop the monitor and clear both profiles when finished.
 Keep traces private. USB-powered tests cannot establish battery runtime.
 
+## Timed battery run
+
+Firmware 0.61.0 adds an optional offline measurement on microSD. Each
+arm creates a new eight-digit hexadecimal CSV filename at the card root.
+The file contains only run ID, elapsed milliseconds, display-on milliseconds,
+terminal mV, charge status and sample type. No Wi-Fi or microphone is needed.
+
+Use the assigned COM port after verifying the device. Arm only on an
+unassigned, idle badge with the SD card in place. Keep the run ID printed
+by the first command. Run the read command **after** the trial with that ID.
+The two commands below show the separate operations.
+
+```powershell
+$folder = Join-Path $env:LOCALAPPDATA "EDITH\measurements"
+$py = ".\pilot\.venv\Scripts\python.exe"
+& $py -B -m pilot.discharge --port COM13 --folder $folder --arm
+# After the battery run, reconnect USB and replace RUN_ID with the printed code.
+& $py -B -m pilot.discharge --port COM13 --folder $folder --read RUN_ID
+```
+
+1. Verify the pack and starting charge independently. For a full-runtime
+   test, start from a confirmed full charge. Note the time, workload and
+   temperature. Unplug all external power with the badge running.
+2. A settling interval of five seconds precedes the first sample. One
+   checkpoint follows approximately every minute. For a quick recorder
+   check allow at least 70 seconds. That interval cannot establish runtime
+   to empty. For a normal use test, record the actual time to the chosen
+   endpoint and any resets independently.
+3. USB reconnection ends the run. The U row uses the last pre-reconnect
+   sample. C means the charger indicated charging. T marks the 36-hour
+   limit. A last S row only establishes that the badge ran at least that
+   long. Power loss, a reset, an SD failure or an interrupted write can
+   leave the file incomplete. The recorder never resumes after reset.
+4. Read the run back on an idle badge. The tool checks row order and
+   count, flags gaps and writes private JSON. Verify that host absence
+   really meant battery-only operation. The badge can lose contact with
+   a sleeping host while still receiving USB power. Use the card directly
+   to inspect an incomplete trace, keeping only verified complete rows.
+
+For actual discharge current, integrate a synchronised battery-side
+measurement with the [current trace tools](../../../fleet/README.md#b17-current-traces).
+A voltage drop is load dependent. The recorder cannot supply mA, remaining
+mAh, or a percentage of capacity consumed. The SD writes add a small
+unmeasured load. The externally timed endpoint is the reference for a
+complete run. A partial run is a lower bound only.
+
+### One badge on 2 January 2027
+
+An enrolled ESP32-S3-LCD-1.54 running signed 0.55.0 in slot 1 received
+0.61.0 over a temporary 2.4 GHz network. The desk authorised the transfer
+over USB. It verified the signed image in slot 0, the Kube32 readiness
+interval, and the final valid boot state. The inactive 0.55.0 application
+was retained. The SD recorder created a fresh run and read back the empty
+trace while charging. This validates setup only. No measured discharge
+current or full-pack runtime is implied by this update.
+
 ## Separate battery-only trials
 
 1. **Normal use.** After confirming full charge, record the disconnect time

@@ -268,6 +268,16 @@ static void name_command(const char *line, uint32_t now) {
     } else if (!strcmp(line, "I STATUS")) {
         puts(name_card.visible ? "I ACTIVE" : name_card.lifetime_ms ? "I LOADING" :
              assignment_has_records() ? "I CHECK" : "I EMPTY");
+    } else if (!strcmp(line, "I DRAIN") || !strncmp(line, "I CURVE ", 8)) {
+        if (update_locked() || !assignment_empty(&name_card)) puts("I BUSY");
+        else if (!strcmp(line, "I DRAIN")) {
+            if (!power_arm()) puts("I BUSY");
+        } else {
+            unsigned id;
+            if (strlen(line) != 16 || strspn(line+8, "0123456789ABCDEF") != 8 ||
+                sscanf(line+8, "%x", &id) != 1 || !id ||
+                !store_drain((drain_row_t){.id = id, .kind = 'R'})) puts("I ERR");
+        }
     } else if (!strcmp(line, "I BEEP") || !strncmp(line, "I SOUND ", 8)) {
         // Replay just the cue. Never simulate a button, a recording or a meeting.
         cue_t cue = CUE_NONE;

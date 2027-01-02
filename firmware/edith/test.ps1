@@ -9,6 +9,13 @@ if (-not (Get-Command cl -ErrorAction SilentlyContinue)) {
         if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($matches[1])" $matches[2] }
     }
 }
+cl /nologo /std:c11 /W4 /WX /D_CRT_SECURE_NO_WARNINGS /Isrc /Fohost_test\build\ /Fe:host_test\build\test_drain.exe host_test\test_drain.c src\drain.c
+if ($LASTEXITCODE) { throw 'battery compile failed' }
+$trialDir = Join-Path 'host_test\build' ([guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $trialDir | Out-Null
+.\host_test\build\test_drain.exe $trialDir
+if ($LASTEXITCODE) { throw 'battery tests failed' }
+
 cl /nologo /std:c11 /W4 /WX /D_CRT_SECURE_NO_WARNINGS /Isrc /Fohost_test\build\ /Fe:host_test\build\test_stage.exe host_test\test_stage.c src\stage_policy.c src\podium.c src\conversation.c
 if ($LASTEXITCODE) { throw 'stage compile failed' }
 .\host_test\build\test_stage.exe
