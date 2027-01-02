@@ -119,6 +119,8 @@ int card_charge(int mv) {
 void card_battery(uint16_t *buf, int y0, int rows, int percent, bool charging) {
     if (y0 >= 36 || y0 + rows <= 8) return;
     strip_t s = {buf, y0, y0+rows};
+    // Reserve a clear patch over the dial, even at 100%.
+    rect(s, 149, 8, 84, 28, PAPER);
     char level[8] = "?";
     bool valid = percent >= 0 && percent <= 100;
     if (valid) snprintf(level, sizeof level, "%d%%", percent);
@@ -369,7 +371,7 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
         if (view.live && view.state == EDITH_QUESTION_ARMED)
             msg = (message_t){"Open", "Mic at 5-10 cm", "Ask and send", '+'};
         if (view.live && view.state == EDITH_QUESTION_WAITING)
-            msg = (message_t){"Unsent", "- to discard", "Retry", '+'};
+            msg = (message_t){"Try again", "Not sent", "Retry", '+'};
         if (view.wireless && view.state == EDITH_QUESTION_WAITING)
             msg = (message_t){"Queued", view.backed ? "On card" : "RAM only", "Discard", '-'};
         message(s, view.state == EDITH_QUESTION_IDLE ? "DISCOVERY" : "Q&A", msg);
@@ -382,7 +384,7 @@ void card_timer(uint16_t *buf, int y0, int rows, podium_mode_t role, int seconds
     uint16_t accent = running && seconds <= 60 ? RED : seconds <= 300 ? RGB(175, 89, 9) : INK;
     unsigned n = (unsigned)(seconds < 0 ? -seconds : seconds);
     char time[24];
-    snprintf(time, sizeof time, "%s%02u:%02u", seconds < 0 ? "+" : "", n/60, n%60);
+    snprintf(time, sizeof time, "%02u:%02u", n/60, n%60);
     rect(s, 0, y0, CARD_W, rows, PAPER);
     rect(s, 0, 194, CARD_W, 46, accent);
     label(s, mark, running ? seconds <= 0 ? "TIME IS UP" : "ON STAGE" :
@@ -428,9 +430,9 @@ void card_agenda(uint16_t *buf, int y0, int rows, const session_t *item, bool st
     rect(s, 0, 194, CARD_W, 46, INK);
     const char *tag = !agenda_online() ? "OFFLINE" : started ? "NOW" :
                       item->moved ? "MOVED" : agenda_next(item) ? "NEXT" : "LATER";
-    if (item->moved) rect(s, 0, 0, 153, 45, RGB(249,206,91));
-    label(s, small, tag, 11+width(small,tag,0)/2, 29, 0, started ? RED : INK);
-    label(s, clockface, item->time, 116, 32, -1, INK);
+    if (item->moved && agenda_online() && !started) rect(s, 0, 0, 78, 45, RGB(249,206,91));
+    label(s, small, tag, 9+width(small,tag,-1)/2, 29, -1, started ? RED : INK);
+    label(s, clockface, item->time, 114, 30, -1, INK);
     rect(s, 0, 45, CARD_W, 2, INK);
     char first[21], second[21];
     const glyph_t *font = headline;

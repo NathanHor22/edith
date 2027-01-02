@@ -138,6 +138,10 @@ int main(void) {
     press(&p, 78000, true);
     assert(p.mode == ST_POST && !stage_mic(&p) && !strcmp(p.event, "POST 5"));
     stage_command(&p, 78100, "POSTED");
+    stage_command(&p, 78101, "POSTED 4");
+    stage_command(&p, 78102, "FAILED 4");
+    assert(p.mode == ST_POST);
+    stage_command(&p, 78103, "POSTED 5");
     assert(p.mode == ST_OK);
     stage_policy_t q = {.mode=ST_POST, .until=60000, .request=1};
     stage_command(&q, 200, "QUEUED 2 300");

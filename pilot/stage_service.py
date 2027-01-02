@@ -19,7 +19,7 @@ from pilot.stage import Playback, Room, serve_badge
 
 class Command(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["status", "open", "open_live", "open_board", "next", "mute", "close", "preview", "programme", "begin", "extend", "finish"]
+    action: Literal["status", "open", "choose_live", "choose_board", "open_live", "open_board", "next", "mute", "close", "preview", "programme", "begin", "extend", "finish"]
     text: str = ""
     name: str = ""
     day: str = ""
@@ -122,7 +122,7 @@ class StageService:
             if radios is None and self.room.open:
                 self.room.control("close", 0)
             radios = radios or {}
-            if self.room.mode == "board":
+            if self.room.preference == "board":
                 try:
                     self.refresh_names(await asyncio.to_thread(self.directory))
                 except (ValueError, sqlite3.Error):
@@ -207,7 +207,11 @@ class StageService:
                     self.room.control("close", 0)
             elif plan.running and self.eligible and time.monotonic() - self.seen < 5:
                 if action == "qa" and not self.room.open:
-                    self.control("open_live", self.room.revision)
+                    mode = self.room.preference
+                    if mode == "board" and not self.room.peers.keys() <= self.room.names.keys():
+                        self.room.tell(user, "RETRY")
+                        return
+                    self.control("open_" + mode, self.room.revision)
                 elif action == "next" and self.room.answering:
                     self.room.control("next", self.room.revision)
         except (RuntimeError, ValueError, sqlite3.Error):
@@ -291,14 +295,14 @@ class StageService:
             self.seen = time.monotonic()
             if body.action in ("open", "open_live", "open_board") and not (self.eligible and self.room.peers):
                 raise ApiError(409, "not_ready", "Connect a badge first")
-            if body.action == "open_board":
+            if body.action in ("open_board", "choose_board"):
                 if not (self.room.reader or self.room.demo):
                     raise ApiError(409, "model", "Wait for local transcription")
                 try:
                     self.refresh_names(await asyncio.to_thread(self.directory))
                 except (ValueError, sqlite3.Error):
                     raise ApiError(409, "roster", "Check badge assignments") from None
-                if not self.room.peers.keys() <= self.room.names.keys():
+                if body.action == "open_board" and not self.room.peers.keys() <= self.room.names.keys():
                     raise ApiError(409, "roster", "Check badge assignments")
             now = int(self.store.clock())
             plan = self.programme

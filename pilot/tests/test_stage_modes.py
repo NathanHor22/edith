@@ -42,7 +42,7 @@ def test_board_only_500_distinct_wearers_no_pa_or_anonymous_upgrade():
         await asyncio.gather(*(job for job, _ in room.jobs.values()))
         card, = room.snapshot()["cards"]
         assert card["count"] == 500 and set(card["names"]) == set(room.names.values())
-        assert all(messages.count("POSTED") == 1 for messages in log)
+        assert all(messages.count("POSTED 1") == 1 for messages in log)
         assert room.control("close", 0)
         assert not room.authors and not room.cards and not room.jobs
     asyncio.run(run())

@@ -7,7 +7,7 @@ import { Programme, Running, type Plan } from "./Programme";
 type Room = {
   programme: Plan;
   open: boolean; held: boolean; processing: number; connected: number; waiting: number; state: string; revision: number;
-  loading: boolean; board_available: boolean; mode: "board" | "live" | "mixed" | "closed";
+  loading: boolean; preference: "live" | "board"; board_available: boolean; mode: "board" | "live" | "mixed" | "closed";
   error: string; cards: {text: string; count: number; names?:string[]}[];
 };
 
@@ -16,7 +16,6 @@ type Props = {desk: Desk; operator: Operator; manage: () => void; demo?: boolean
 export function StageBoard({desk, operator, manage, demo, onExit}: Props) {
   const [room, setRoom] = useState<Room>();
   const [error, setError] = useState("");
-  const [choice, setChoice] = useState<"live" | "board">(demo ? "board" : "live");
   const [busy, setBusy] = useState(false);
   const revision = useRef(0);
   const serial = useRef(0);
@@ -53,7 +52,7 @@ export function StageBoard({desk, operator, manage, demo, onExit}: Props) {
   }, [busy, command]);
 
   const live = room?.state === "Live";
-  const board = room?.open ? room.mode === "board" : choice === "board";
+  const board = room?.open ? room.mode === "board" : room?.preference === "board";
   const cards = room?.cards.slice().reverse().map(card => ({...card, names: card.names ?? ["Anonymous"]})) ?? [];
   const status = error || room?.error || (!room ? "Connecting\u2026" : !room.connected ?
     (demo ? "Include a badge to begin" : "Waiting for a wireless badge") : room.held ? "No more requests \u00b7 Extend to reopen" :
@@ -93,8 +92,8 @@ export function StageBoard({desk, operator, manage, demo, onExit}: Props) {
           <p role="status">{status}</p>
           {!room?.open && <>
             <div className="stage-modes" role="group" aria-label="Question mode">
-              <button disabled={busy} aria-pressed={!board} onClick={() => setChoice("live")}>Live mic</button>
-              <button disabled={busy} aria-pressed={board} onClick={() => setChoice("board")}>Question board</button>
+              <button disabled={busy} aria-pressed={!board} onClick={() => command("choose_live")}>Live mic</button>
+              <button disabled={busy || !room?.board_available} aria-pressed={board} title={room?.board_available ? undefined : "Requires local transcription"} onClick={() => command("choose_board")}>Question board</button>
             </div>
             <button className="control proceed" disabled={!room?.connected || busy || (board && !room?.board_available)}
               onClick={() => command(board ? "open_board" : "open_live")}>Start Q&amp;A</button>

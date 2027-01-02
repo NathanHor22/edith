@@ -40,9 +40,11 @@ void stage_command(stage_policy_t *p, uint64_t now, const char *cmd) {
                sscanf(cmd, "QUEUED %u %u", &id, &place) == 2 && id == p->request && place && place <= 500) {
         if (!p->place) p->until = now + 300000;
         p->place = place;
-    } else if (p->mode == ST_POST && !strcmp(cmd, "POSTED")) {
+    } else if (p->mode == ST_POST && now < p->until && (p->board_only ?
+               (sscanf(cmd, "POSTED %u", &id) == 1 && id == p->request) : !strcmp(cmd, "POSTED"))) {
         enter(p, ST_OK, now + 2500, NULL);
-    } else if (p->mode == ST_POST && !strcmp(cmd, "FAILED")) {
+    } else if (p->mode == ST_POST && (p->board_only ?
+               (sscanf(cmd, "FAILED %u", &id) == 1 && id == p->request) : !strcmp(cmd, "FAILED"))) {
         enter(p, ST_FAILED, now + 3000, NULL);
     }
 }

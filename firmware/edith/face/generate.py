@@ -37,7 +37,7 @@ fonts = [
     ("wheel", 56, 540, "0123456789:"),
     ("small", 17, 680, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -%&?"),
     ("caption", 20, 570, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -&/:?"),
-    ("clockface", 27, 680, "0123456789:"),
+    ("clockface", 24, 680, "0123456789:"),
     ("headline", 32, 680, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -&/:?'"),
 ]
 

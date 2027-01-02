@@ -133,6 +133,7 @@ class Room:
         self.mode = "closed"
         self.names, self.authors = {}, {}
         self.demo = False
+        self.preference = "live"
         self.waiting = OrderedDict()
         self.live = self.called = None
         self.live_frames = 0
@@ -199,11 +200,17 @@ class Room:
         # Always accept an emergency stop. Never replay an old Next or Open.
         if action not in ("mute", "close") and self.revision != revision:
             return False
-        if action in ("open", "open_live", "open_board") and not self.open:
+        if action in ("choose_board", "choose_live") and not self.open:
+            if action == "choose_board" and not (self.reader or self.demo):
+                return False
+            self.preference = action.removeprefix("choose_")
+        elif action in ("open", "open_live", "open_board") and not self.open:
             if action == "open_board" and not (self.reader or self.demo):
                 return False
             self.mode = ("board" if action == "open_board" else
                          "mixed" if action == "open" and self.reader else "live")
+            if self.mode in ("board", "live"):
+                self.preference = self.mode
             if self.conversations:
                 self.conversations.interrupt()
             if self.discovery:
@@ -312,11 +319,12 @@ class Room:
                 self.tell(user, f"QUEUED {self.post_sequence[user]} {position}")
         for user, (task, limit) in list(self.jobs.items()):
             if now >= limit:
+                seq = self.post_sequence[user]
                 self.discard(user)
-                self.result(user, "FAILED")
+                self.result(user, "FAILED", seq)
 
-    def result(self, user, message):
-        self.tell(user, message)
+    def result(self, user, message, seq):
+        self.tell(user, f"{message} {seq}" if self.mode == "board" else message)
         if self.held:
             self.hide_at[user] = self.clock() + 2
 
@@ -350,8 +358,9 @@ class Room:
             if not active():
                 return
             if not allowed:
+                seq = self.post_sequence[user]
                 self.discard(user)
-                self.result(user, "FAILED")
+                self.result(user, "FAILED", seq)
                 return
             samples = self.buffered.pop(user)
             try:
@@ -364,19 +373,19 @@ class Room:
             if not active():
                 return
             self.jobs.pop(user)
-            self.post_sequence.pop(user, None)
+            seq = self.post_sequence.pop(user)
             if not text:
-                self.result(user, "FAILED")
+                self.result(user, "FAILED", seq)
                 return
             # Deliberately conservative: do not merge different amounts or negatives.
             key = unicodedata.normalize("NFC", text).casefold().rstrip("?! .")
             if not key:
-                self.result(user, "FAILED")
+                self.result(user, "FAILED", seq)
                 return
             if not self.post_card(user, text, key):
-                self.result(user, "FAILED")
+                self.result(user, "FAILED", seq)
                 return
-            self.result(user, "POSTED")
+            self.result(user, "POSTED", seq)
 
     def post_card(self, user, text, key):
         if self.mode != "board":
@@ -476,7 +485,7 @@ class Room:
         elif kind == b"POST" and user in self.clips and self.clips[user][0] == seq:
             _, started, buf = self.clips.pop(user)
             if len(buf) < 10 * FRAME or now-started >= TURN_SECONDS + REVIEW_SECONDS + 2:
-                self.result(user, "FAILED")
+                self.result(user, "FAILED", seq)
             else:
                 self.buffered[user] = buf
                 self.post_sequence[user] = seq
@@ -487,7 +496,7 @@ class Room:
         return dict(open=self.open, held=self.held, processing=len(self.jobs), connected=len(self.peers), waiting=len(self.waiting),
                     state="Live" if self.live else "Your turn" if self.called else
                     "Answering" if self.answering else "Ready" if self.open else "Closed",
-                    revision=self.revision, mode=self.mode, board_available=bool(self.reader or self.demo),
+                    revision=self.revision, mode=self.mode, preference=self.preference, board_available=bool(self.reader or self.demo),
                     cards=list(self.cards.values()), anonymous=bool(self.reader) and self.mode == "mixed")
 
 

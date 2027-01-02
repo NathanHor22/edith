@@ -33,7 +33,7 @@ def test_one_room_late_speaker_and_500_badges(tmp_path):
         r.receive("Nathan Hor", b"QA 2")
         assert plan.current["kind"] == "qa" and plan.seconds_left(now[0]) == 300
         assert r.open and r.snapshot()["connected"] == 500
-        assert all("OPEN" in v for v in logs.values())
+        assert all("LIVEONLY" in v for v in logs.values())
         service.distribute(now[0])
         assert logs["Nathan Hor"][-1] == "TIMER 3 300"
         for i in range(478):
@@ -45,7 +45,7 @@ def test_one_room_late_speaker_and_500_badges(tmp_path):
                 r.receive(i, packet(b"A"))
             r.receive(i, b"POST 1")
         await asyncio.gather(*(task for task, _ in r.jobs.values()))
-        assert r.snapshot()["cards"] == [dict(text="When can we test it?", count=20)]
+        assert not r.snapshot()["cards"] and not r.clips
         assert not r.output.frames
         r.receive(0, packet())
         r.receive(0, b"LEAVE 1")
@@ -59,10 +59,27 @@ def test_one_room_late_speaker_and_500_badges(tmp_path):
         assert len(r.output.frames) == 1
         r.receive(1, b"LEAVE 1")
         r.receive(2, b"JOIN 2")
-        assert not r.live and logs[2][-1] == "CLOSE" and r.snapshot()["cards"]
+        assert not r.live and logs[2][-1] == "CLOSE" and not r.snapshot()["cards"]
         plan.act("extend", 3, now[0])
         service.sync_intake(now[0])
-        assert not r.held and logs[2][-1] == "OPEN"
+        assert not r.held and logs[2][-1] == "LIVEONLY"
+        assert r.control("close", 0)
+        r.names = {user: f"Guest {user}" for user in names}
+        assert service.control("choose_board", r.revision)
+        service.seen = time.monotonic()
+        r.receive("Nathan Hor", b"QA 4")
+        assert r.open and r.mode == "board"
+        assert all("BOARDONLY" in v for v in logs.values())
+        for i in range(478, 498):
+            r.receive(i, b"BOARD 3")
+            for _ in range(12):
+                r.receive(i, packet(b"B", 3))
+            r.receive(i, b"POST 3")
+        await asyncio.gather(*(task for task, _ in r.jobs.values()))
+        card, = r.snapshot()["cards"]
+        assert card["count"] == 20 and set(card["names"]) == {r.names[i] for i in range(478,498)}
+        assert card["text"] == "When can we test it?"
+        assert all("POSTED 3" in logs[i] for i in range(478,498))
         r.receive("Nathan Hor", b"FINISH 3")
         assert r.open  # stale button must not close the extended session
         r.receive("Nathan Hor", b"FINISH 4")

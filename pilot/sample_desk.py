@@ -47,6 +47,7 @@ class Sample(StageService):
                          SimpleNamespace(clock=time.time), EVENT, folder, Silent())
         self.eligible = True
         self.room.demo = True
+        self.room.preference = "board"
         self.names = {f"{n:08X}": name for n, name in enumerate(GUESTS, 1)}
         self.arrivals = None
         for code in self.names:
