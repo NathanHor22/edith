@@ -158,31 +158,31 @@ static bool display_required(void) {
 }
 
 // Let an empty desk badge show charging without covering a name or an action.
-static bool draw_rows(int y) {
+static battery_view_t draw_rows(int y) {
     if (timer_visible) {
         card_timer(strip, y, STRIP_H, podium.mode, timer_seconds, stage.mode != ST_IDLE);
-        return false;
+        return BATTERY_CORNER;
     }
     if (stage.mode != ST_IDLE) {
         card_stage(strip, y, STRIP_H, stage.mode, stage_value, stage.live_only, stage.board_only);
-        return false;
+        return BATTERY_CORNER;
     }
     if (meeting.state != MEET_IDLE && view.state == EDITH_QUESTION_IDLE) {
         card_meeting(strip, y, STRIP_H, meeting);
-        return false;
+        return BATTERY_CORNER;
     }
     card_discovery_t state = peer_verified ? CARD_VERIFIED : discovering ? CARD_DISCOVERY : CARD_IDLE;
     if (session_card && name_card.visible && state == CARD_IDLE && view.state == EDITH_QUESTION_IDLE) {
         card_agenda(strip, y, STRIP_H, session_card, session_started);
-        return false;
+        return BATTERY_CORNER;
     }
     if (introduction && name_card.visible && state == CARD_IDLE && view.state == EDITH_QUESTION_IDLE) {
         card_introduction(strip, y, STRIP_H, introduction);
-        return false;
+        return BATTERY_CORNER;
     }
     card_compact(strip, y, STRIP_H, view, state, &name_card);
-    return state == CARD_IDLE && view.state == EDITH_QUESTION_IDLE &&
-           !name_card.visible && !view.backed;
+    if (state != CARD_IDLE || view.state != EDITH_QUESTION_IDLE) return BATTERY_CORNER;
+    return name_card.visible || view.backed ? BATTERY_HOME : BATTERY_DESK;
 }
 
 static bool lcd_draw(void) {
@@ -191,8 +191,8 @@ static bool lcd_draw(void) {
     view.agenda = agenda_available(now_ms());
     uint16_t *wire = strip + CARD_W * STRIP_H;
     for (int y = 0; y < CARD_H; y += STRIP_H) {
-        bool dock = draw_rows(y);
-        card_battery(strip, y, STRIP_H, battery, charging, dock);
+        battery_view_t screen = draw_rows(y);
+        card_battery(strip, y, STRIP_H, battery, charging, screen);
         panel_rect_t a = rotation_pack(rotation.angle, y, strip, wire);
         if (esp_lcd_panel_draw_bitmap(panel, a.x, a.y, a.x + a.width, a.y + a.height, wire) != ESP_OK) {
             ESP_LOGE(TAG, "display transfer failed");

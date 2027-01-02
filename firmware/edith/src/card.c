@@ -130,14 +130,16 @@ static void charge_mark(strip_t s, int x, int y, charge_indicator_t indicator, u
 }
 
 void card_battery(uint16_t *buf, int y0, int rows, int percent,
-                  charge_indicator_t indicator, bool dock) {
-    strip_t s = {buf, y0, y0+rows};
+                  charge_indicator_t indicator, battery_view_t screen) {
     bool valid = percent >= 0 && percent <= 100;
+    bool show_charge = screen == BATTERY_DESK && valid && indicator != CHARGE_NONE;
+    if (!show_charge && (y0 >= 36 || y0+rows <= 8)) return;
+    strip_t s = {buf, y0, y0+rows};
     char level[8] = "?";
     if (valid) snprintf(level, sizeof level, "%d%%", percent);
 
     // Only an unassigned, idle desk badge can give the entire screen to power.
-    if (dock && valid && indicator != CHARGE_NONE) {
+    if (show_charge) {
         rect(s, 0, y0, CARD_W, rows, PAPER);
         rect(s, 70, 79, 94, 46, INK);
         rect(s, 165, 92, 6, 20, INK);
@@ -151,44 +153,34 @@ void card_battery(uint16_t *buf, int y0, int rows, int percent,
         label(s, headline, status, 120, 167, -1, INK);
         return;
     }
-    if (y0 >= 36 || y0+rows <= 8) return;
     rect(s, 149, 8, 84, 28, PAPER);
     uint16_t tone = !valid ? MUTED : percent <= 15 ? RGB(174,34,15) : INK;
     label(s, small, level, 200 - (width(small, level, 0) + 1)/2, 29, 0, tone);
-    if (indicator == CHARGE_ACTIVE || indicator == CHARGE_FULL) {
+    if (screen == BATTERY_HOME && (indicator == CHARGE_ACTIVE || indicator == CHARGE_FULL)) {
         charge_mark(s, 209, 21, indicator, GREEN);
-    } else {
-        rect(s, 205, 15, 22, 15, tone);
-        rect(s, 227, 19, 3, 7, tone);
-        rect(s, 207, 17, 18, 11, PAPER);
-        if (valid) rect(s, 209, 19, (14*percent+99)/100, 7, tone);
+        return;
     }
+    rect(s, 205, 15, 22, 15, tone);
+    rect(s, 227, 19, 3, 7, tone);
+    rect(s, 207, 17, 18, 11, PAPER);
+    if (valid) rect(s, 209, 19, (14*percent+99)/100, 7, tone);
+    if (indicator == CHARGE_ACTIVE) rect(s, 205, 32, 22, 3, GREEN);
+    if (indicator == CHARGE_FULL) rect(s, 209, 19, 14, 7, GREEN);
 }
 
-// Each key keeps its side. A passive receipt has no key bar.
-static void keys(strip_t s, const char *left, const char *right) {
-    const char *text[2] = {left, right};
-    for (int i = 0; i < 2; ++i) {
-        if (!text[i]) continue;
-        const glyph_t *font = width(caption, text[i], 0) <= 110 ? caption : body;
-        int x = i * 120;
-        rect(s, x, 194, 120, 46, i ? INK : RGB(222, 219, 207));
-        label(s, font, text[i], x+60, 223, 0, i ? PAPER : INK);
-    }
-}
-
-static void prompt(strip_t s, const char *heading, const char *detail, bool has_keys) {
-    int mid = has_keys ? 111 : 124;
-    const glyph_t *font = width(headline,heading,-1) <= 220 ? headline : caption;
-    label(s, font, heading, 120, mid + (detail[0] ? -6 : 10), -1, INK);
-    if (detail[0])
-        label(s, width(caption,detail,0) <= 220 ? caption : body, detail, 120, mid+32, 0, MUTED);
+static void action(strip_t s, int cx, char button, const char *text) {
+    // Lock the two soft labels to Back / Next order across every view.
+    if (button && cx != 120) cx = button == '-' ? 60 : 180;
+    const glyph_t *font = width(caption, text, 0) <= (cx == 120 ? 226 : 110) ? caption : body;
+    label(s, font, text, cx, 223, 0, PAPER);
 }
 
 void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting) {
     strip_t s = {buf, y0, y0 + rows};
     rect(s, 0, y0, CARD_W, rows, PAPER);
+    rect(s, 0, 194, CARD_W, 46, INK);
     int seconds = meeting.seconds > 30 ? 30 : meeting.seconds;
+    dial(s, seconds * 2);
     if (meeting.state == MEET_COMPARE || meeting.state == MEET_WAIT) {
         bool waiting = meeting.state == MEET_WAIT;
         label(s, mark, waiting ? "WAITING" : "MATCH CODE", 120, 63, 2, INK);
@@ -201,15 +193,20 @@ void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting) {
         }
         label(s, body, waiting ? "For the other badge" :
               meeting.durable ? "Save if codes match" : "Same on both?", 120, 162, 0, MUTED);
-        if (waiting) keys(s, "Cancel", NULL);
-        else keys(s, "Skip", meeting.durable ? "Save" : "Connect");
+        if (waiting) action(s, 120, '-', "Cancel");
+        else {
+            action(s, 56, '-', "Skip");
+            rect(s, 119, 205, 1, 24, RGB(104, 106, 99));
+            action(s, 178, '+', meeting.durable ? "Save" : "Connect");
+        }
         return;
     }
-    if (meeting.memory) label(s, mark, "MEMORY ON", 120, 63, 2, RED);
+    label(s, mark, meeting.memory ? "MEMORY ON" : "MEETING", 120, 63, 2,
+          meeting.memory ? RGB(180, 28, 22) : INK);
     if (meeting.memory && meeting.state == MEET_SAVED) {
         label(s, title, "Listening", 120, 116, -1, INK);
         label(s, body, "Contact saved", 120, 153, 0, MUTED);
-        keys(s, "Stop", NULL);
+        action(s, 120, '-', "Stop");
         return;
     }
     if (meeting.state == MEET_LINKED) {
@@ -218,7 +215,7 @@ void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting) {
         remaining[0] = (char)('0' + seconds / 10);
         remaining[1] = (char)('0' + seconds % 10);
         label(s, body, seconds ? remaining : "Checking", 120, 153, 0, MUTED);
-        if (seconds) keys(s, "Undo", NULL);
+        action(s, 120, seconds ? '-' : 0, seconds ? "Undo" : "Please wait");
         return;
     }
     const char *heading = meeting.state == MEET_CANCELLED ? "Skipped" :
@@ -227,14 +224,19 @@ void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting) {
                           meeting.state == MEET_UNDONE ? "Undone" :
                           meeting.state == MEET_CANCELLING ? "Cancelling" :
                           meeting.state == MEET_FINISHED ? "Confirmed" : "Link lost";
+    label(s, title, heading, 120, 116, -1, INK);
     const char *detail = !meeting.durable ? "Test only" :
-                         meeting.state == MEET_SAVED ? "Sync at desk" :
-                         meeting.state == MEET_PENDING ? "Check at desk" : "No details shared";
-    prompt(s, heading, detail, false);
+                         meeting.state == MEET_SAVED ? "On both badges" :
+                         meeting.state == MEET_PENDING ? "Check at desk" : "";
+    label(s, body, detail, 120, 153, 0, MUTED);
+    action(s, 120, 0, meeting.state == MEET_SAVED ? "Sync at desk" : "No details shared");
 }
 
 void card_introduction(uint16_t *buf, int y0, int rows, const intro_t *intro) {
     static const char *const symbols[] = {"Circle", "Triangle", "Square", "Diamond", "Star"};
+    static const char *const reasons[] = {"They offer what you need", "Shared approach",
+        "Matches your buying plans", "They have a skill you need", "Shared interest", "Shared goal",
+        "You can help", "They are looking to buy", "They need your skill"};
     static const char *const questions[] = {"How do you approach it?", "What would you test first?",
         "What do you offer?", "What do you check first?", "What have you learned?", "How do you track progress?",
         "Where do you need help?", "What matters most?", "What are you building?"};
@@ -243,19 +245,24 @@ void card_introduction(uint16_t *buf, int y0, int rows, const intro_t *intro) {
         "Supply planning", "Customer onboarding", "Measurement plans", "Procurement"};
     strip_t s = {buf, y0, y0 + rows};
     rect(s, 0, y0, CARD_W, rows, PAPER);
-    char match[24];
-    snprintf(match, sizeof match, "%s %04u", symbols[intro->symbol], (unsigned)intro->code);
-    label(s, width(headline,match,-1) <= 220 ? headline : caption, match, 120, 83, -1, INK);
-    const char *topic = topics[intro->topic];
-    label(s, width(caption,topic,-1) <= 220 ? caption : body, topic, 120, 126, -1, INK);
-    label(s, body, questions[intro->reason], 120, 157, 0, MUTED);
-    keys(s, "Dismiss", NULL);
+    rect(s, 0, 194, CARD_W, 46, INK);
+    label(s, mark, "INTRODUCTION", 75, 30, 1, INK);
+    char code[] = "0000";
+    unsigned value = intro->code;
+    for (int i = 3; i >= 0; --i, value /= 10) code[i] = (char)('0' + value % 10);
+    label(s, title, code, 120, 82, 0, INK);
+    label(s, body, symbols[intro->symbol], 120, 106, 0, INK);
+    label(s, body, reasons[intro->reason], 120, 134, 0, MUTED);
+    label(s, body, topics[intro->topic], 120, 158, 0, INK);
+    label(s, body, questions[intro->reason], 120, 180, 0, INK);
+    action(s, 120, '-', "Dismiss");
 }
 
 static void compact_identity(strip_t s, const name_card_t *card, edith_question_view_t view) {
     if (!card || !card->visible) {
-        if (view.backed) prompt(s, "Question pending", "Keep badge on", false);
-        else prompt(s, "EDITH", "Check in at desk", false);
+        label(s, view.backed ? caption : headline, view.backed ? "Question pending" : "EDITH",
+              120, 118, -1, INK);
+        label(s, caption, view.backed ? "Keep badge on" : "Check in at desk", 120, 156, 0, MUTED);
         return;
     }
     for (int row = 0; row < NAME_H; row++) {
@@ -267,13 +274,15 @@ static void compact_identity(strip_t s, const name_card_t *card, edith_question_
                   x % 2 ? p[x / 2] & 15 : p[x / 2] >> 4);
     }
     if (view.backed) label(s, caption, "Question pending", 120, 164, 0, MUTED);
-    if (view.agenda) keys(s, NULL, "Agenda");
-    else if (!view.backed) label(s, caption, "Hold to discover", 120, 218, 0, MUTED);
+    if (view.agenda) {
+        rect(s, 120, 194, 120, 46, INK);
+        action(s, 180, '+', "Agenda");
+    } else if (!view.backed) label(s, caption, "Hold to discover", 120, 218, 0, MUTED);
 }
 
 static void counter(strip_t s, int seconds, bool live) {
     label(s, mark, "RECORDING", 129, 58, 2, INK);
-    disk(s, 62 * 4, 53 * 4, 25, RED);
+    disk(s, 62 * 4, 53 * 4, 18, RED);
     for (int i = 0; i < 2; ++i) {
         int x = 70 + i * 51;
         rect(s, x, 69, 49, 65, INK);
@@ -283,70 +292,82 @@ static void counter(strip_t s, int seconds, bool live) {
         label(s, wheel, digit, x + 25, 122, 0, PAPER);
     }
     label(s, body, "Seconds left", 120, 163, 0, MUTED);
-    keys(s, "Cancel", live ? "Send" : "Finish");
+    action(s, 60, '-', "Cancel");
+    rect(s, 119, 205, 1, 24, RGB(104, 106, 99));
+    action(s, 180, '+', live ? "Send" : "Finish");
 }
 
 typedef struct {
-    const char *heading, *detail, *left, *right;
+    const char *heading, *detail, *hint;
+    char button;
 } message_t;
+
+static void message(strip_t s, const char *section, message_t m) {
+    label(s, mark, section, 120, 63, 3, INK);
+    label(s, title, m.heading, 120, 116, -1, INK);
+    label(s, body, m.detail, 120, 153, 0, MUTED);
+    action(s, 120, m.button, m.hint);
+}
 
 void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value, bool live_only, bool board_only) {
     strip_t s = {buf, y0, y0 + rows};
     rect(s, 0, y0, CARD_W, rows, PAPER);
+    rect(s, 0, 194, CARD_W, 46, INK);
     char detail[36] = {0};
-    const char *heading = "", *tip = "", *plus = NULL, *minus = NULL;
+    const char *heading = "", *tip = "Mic off", *plus = NULL, *minus = NULL;
     switch (mode) {
     case ST_READY:
         heading = "Press to ask";
-        tip = board_only ? "Your name will show" : live_only ? "Live mic for 1 min" : "";
+        tip = board_only ? "Your name will show" : "Up to 1 minute";
         plus = live_only || board_only ? "Ask" : "Ask live";
         minus = live_only || board_only ? "Dismiss" : "Anonymous";
         break;
     case ST_JOIN: heading = "Joining"; minus = "Cancel"; break;
     case ST_WAIT:
-        heading = value == 1 ? "You are next" : "In line";
+        heading = value == 1 ? "You're next" : "In line";
         if (value > 1) snprintf(detail, sizeof detail, "Position %u", value);
         minus = "Leave";
         break;
     case ST_CALL:
         heading = "Your turn"; plus = "Speak"; minus = "Skip";
-        snprintf(detail, sizeof detail, "Start within %u sec", value);
+        snprintf(detail, sizeof detail, "Tap to start in %u sec", value);
         break;
     case ST_LIVE:
     case ST_ANON:
-        heading = mode == ST_LIVE ? "LIVE" : board_only ? "Recording" : "Anonymous recording";
-        if (mode == ST_ANON) {
-            plus = board_only ? "Post" : "Send";
-            minus = "Discard";
-        }
+        heading = mode == ST_LIVE ? "LIVE" : "Recording";
+        plus = mode == ST_LIVE || board_only ? "Finish" : "Send";
+        if (mode == ST_ANON) minus = "Discard";
         snprintf(detail, sizeof detail, "%u:%02u", value / 60, value % 60);
         break;
     case ST_LIMIT:
-        heading = "Mic off"; plus = board_only ? "Post" : "Send"; minus = "Discard";
-        snprintf(detail, sizeof detail, "Discard in %u sec", value);
+        heading = "Time is up"; plus = "Send"; minus = "Discard";
+        snprintf(detail, sizeof detail, "Mic off - send in %u sec", value);
         break;
     case ST_POST:
-        heading = value ? "Queued" : "Posting";
+        heading = "Processing"; minus = "Cancel";
         if (value) snprintf(detail, sizeof detail, "Position %u", value);
-        minus = "Cancel";
         break;
-    case ST_OK: heading = "Posted on the board"; break;
+    case ST_OK: heading = board_only ? "Posted on" : "On board"; tip = board_only ? "the board" : "Anonymous"; break;
     case ST_FAILED: heading = "Try again"; break;
-    case ST_DONE: heading = "Mic off"; break;
+    case ST_DONE: heading = "Mic off"; tip = ""; break;
     case ST_IDLE: return;
     }
-    if (mode == ST_LIVE || mode == ST_ANON) {
-        label(s, caption, heading, 120, 69, 0, RED);
-        label(s, wheel, detail, 120, 129, 0, value <= 10 ? RED : INK);
-        label(s, body, "Speak from 5-10 cm", 120, 166, 0, MUTED);
+    bool recording = mode == ST_LIVE || mode == ST_ANON;
+    const char *section = board_only ? "Q&A" : live_only ? "LIVE Q&A" :
+                          mode >= ST_ANON && mode <= ST_OK ? "ANONYMOUS" : "Q&A";
+    label(s, small, section, 12+width(small,section,0)/2, 29, 0, INK);
+    rect(s, 0, 45, CARD_W, 2, INK);
+    if (recording) {
+        label(s, caption, heading, 120, 77, 0, RED);
+        label(s, wheel, detail, 120, 133, 0, value <= 10 ? RED : INK);
+        label(s, caption, "Speak from 5-10 cm", 120, 170, 0, MUTED);
     } else {
-        prompt(s, heading, detail[0] ? detail : tip, plus || minus);
+        const char *line = detail[0] ? detail : tip;
+        label(s, headline, heading, 120, 111, -1, INK);
+        label(s, width(caption,line,0) < 226 ? caption : body, line, 120, 151, 0, MUTED);
     }
-    if (mode == ST_LIVE) {
-        // Both physical keys immediately stop the live microphone.
-        rect(s, 0, 194, CARD_W, 46, INK);
-        label(s, caption, "Finish", 120, 223, 0, PAPER);
-    } else keys(s, minus, plus);
+    if (plus) action(s, minus ? 58 : 120, '+', plus);
+    if (minus) action(s, plus ? 179 : 120, '-', minus);
 }
 
 void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, card_discovery_t discovery,
@@ -356,34 +377,37 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
                      view.state == EDITH_QUESTION_SHOW_RECORDING;
     int seconds = view.seconds_left > 20 ? 20 : (int)view.seconds_left;
     rect(s, 0, y0, CARD_W, rows, PAPER);
+    if (view.state == EDITH_QUESTION_IDLE && !discovery) {
+        compact_identity(s, card, view);
+        return;
+    }
+    rect(s, 0, 194, CARD_W, 46, INK);
+    dial(s, recording ? seconds * 3 : 30);
     if (recording) {
         counter(s, seconds, view.live);
-    } else if (view.state == EDITH_QUESTION_IDLE && !discovery) {
-        compact_identity(s, card, view);
     } else {
         static const message_t messages[] = {
-            [EDITH_QUESTION_IDLE]      = {"Looking nearby", "No details shared", NULL, NULL},
-            [EDITH_QUESTION_ARMED]     = {"Press to ask", "Mic at 5-10 cm", NULL, "Ask"},
-            [EDITH_QUESTION_WEAK]      = {"Too quiet", "Move closer", NULL, "Retry"},
-            [EDITH_QUESTION_WAITING]   = {"Waiting", "For the venue", "Discard", NULL},
-            [EDITH_QUESTION_SAVED]     = {"Question saved", "", NULL, NULL},
-            [EDITH_QUESTION_CANCELLED] = {"Discarded", "", NULL, "Retry"},
-            [EDITH_QUESTION_ERROR]     = {"Not recorded", "", NULL, "Retry"},
-            [EDITH_QUESTION_SENDING]   = {"Sending", "", NULL, NULL},
-            [EDITH_QUESTION_PREPARING] = {"Preparing", "Mic off", "Discard", NULL},
-            [EDITH_QUESTION_EXPIRED]   = {"Closed", "Check at desk", NULL, NULL},
+            [EDITH_QUESTION_IDLE]      = {"Nearby", "Bluetooth on", "No details shared", 0},
+            [EDITH_QUESTION_ARMED]     = {"Open", "Mic at 5-10 cm", "Ask a question", '+'},
+            [EDITH_QUESTION_WEAK]      = {"Too quiet", "Come closer", "Retry", '+'},
+            [EDITH_QUESTION_WAITING]   = {"Ready", "Wait for venue", "Discard", '-'},
+            [EDITH_QUESTION_SAVED]     = {"Saved", "Venue confirmed", "Thank you", 0},
+            [EDITH_QUESTION_CANCELLED] = {"Discarded", "Ask again", "Retry", '+'},
+            [EDITH_QUESTION_ERROR]     = {"Try again", "Capture failed", "Retry", '+'},
+            [EDITH_QUESTION_SENDING]   = {"Sending", "Wi-Fi", "Please wait", 0},
+            [EDITH_QUESTION_PREPARING] = {"Preparing", "Mic off", "Discard", '-'},
+            [EDITH_QUESTION_EXPIRED]   = {"Closed", "No receipt", "Check at desk", 0},
         };
         message_t msg = messages[view.state];
         if (view.state == EDITH_QUESTION_IDLE && discovery == CARD_VERIFIED)
-            msg = (message_t){"Badge found", "No details shared", NULL, NULL};
+            msg = (message_t){"Verified", "Badge link", "No details shared", 0};
         if (view.live && view.state == EDITH_QUESTION_ARMED)
-            msg.right = "Ask & send";
+            msg = (message_t){"Open", "Mic at 5-10 cm", "Ask and send", '+'};
         if (view.live && view.state == EDITH_QUESTION_WAITING)
-            msg = (message_t){"Not sent", "", NULL, "Retry"};
+            msg = (message_t){"Try again", "Not sent", "Retry", '+'};
         if (view.wireless && view.state == EDITH_QUESTION_WAITING)
-            msg = (message_t){"Queued", view.backed ? "" : "Keep badge on", "Discard", NULL};
-        prompt(s, msg.heading, msg.detail, msg.left || msg.right);
-        keys(s, msg.left, msg.right);
+            msg = (message_t){"Queued", view.backed ? "On card" : "RAM only", "Discard", '-'};
+        message(s, view.state == EDITH_QUESTION_IDLE ? "DISCOVERY" : "Q&A", msg);
     }
 }
 
@@ -395,13 +419,17 @@ void card_timer(uint16_t *buf, int y0, int rows, podium_mode_t role, int seconds
     char time[24];
     snprintf(time, sizeof time, "%02u:%02u", n/60, n%60);
     rect(s, 0, y0, CARD_W, rows, PAPER);
-    label(s, small, running ? seconds <= 0 ? "TIME IS UP" : "ON STAGE" :
+    rect(s, 0, 194, CARD_W, 46, accent);
+    label(s, mark, running ? seconds <= 0 ? "TIME IS UP" : "ON STAGE" :
         role == POD_UP ? "YOUR TURN" : "UP NEXT", 120, 53, 2, accent);
-    label(s, width(wheel, time, 0) <= 222 ? wheel : headline, time, 120, 123, 0, accent);
+    label(s, title, time, 120, 119, 0, accent);
     label(s, body, running ? (seconds < 0 ? "Overtime" : "Remaining") :
         seconds <= 0 ? "Stand by" : "Until talk", 120, 159, 0, MUTED);
-    if (running) keys(s, "End", qa ? "Next" : "Q&A");
-    else if (role == POD_UP) keys(s, NULL, "Start talk");
+    if (running) {
+        action(s, 58, '+', qa ? "Next" : "Q&A");
+        action(s, 179, '-', "End");
+    } else if (role == POD_UP) action(s, 120, '+', "Start talk");
+    else action(s, 120, 0, "Speaker");
 }
 
 static bool split_lines(const glyph_t *font, const char *text, char *first, char *second) {
@@ -432,11 +460,13 @@ static bool split_lines(const glyph_t *font, const char *text, char *first, char
 void card_agenda(uint16_t *buf, int y0, int rows, const session_t *item, bool started) {
     strip_t s = {buf, y0, y0 + rows};
     rect(s, 0, y0, CARD_W, rows, PAPER);
+    rect(s, 0, 194, CARD_W, 46, INK);
     const char *tag = !agenda_online() ? "OFFLINE" : started ? "NOW" :
                       item->moved ? "MOVED" : agenda_next(item) ? "NEXT" : "LATER";
     if (item->moved && agenda_online() && !started) rect(s, 0, 0, 78, 45, RGB(249,206,91));
     label(s, small, tag, 9+width(small,tag,-1)/2, 29, -1, started ? RED : INK);
     label(s, clockface, item->time, 114, 30, -1, INK);
+    rect(s, 0, 45, CARD_W, 2, INK);
     char first[21], second[21];
     const glyph_t *font = headline;
     if (!split_lines(font,item->title,first,second)) {
@@ -456,7 +486,8 @@ void card_agenda(uint16_t *buf, int y0, int rows, const session_t *item, bool st
     disk(s,80,654,12,PAPER);
     for (int i=0; i<6; i++) rect(s,15+i,168+i,11-2*i,1,INK);
     label(s,room,item->room,36+(width(room,item->room,-1)+1)/2,173,-1,INK);
-    keys(s, "Back", agenda_has_next(item) ? "Next" : NULL);
+    action(s,60,'-',"Back");
+    action(s,180,'+',"Next");
 }
 
 // The touch comparison board has no compact-badge keys.

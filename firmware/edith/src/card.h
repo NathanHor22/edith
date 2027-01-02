@@ -7,8 +7,10 @@
 #include "podium.h"
 // A negative percentage is an unavailable sample. Supply once per frame.
 int card_charge(int millivolts);
+// Only the idle, unassigned desk view may replace the entire frame.
+typedef enum { BATTERY_CORNER, BATTERY_HOME, BATTERY_DESK } battery_view_t;
 void card_battery(uint16_t *buf, int y0, int rows, int percent,
-                  charge_indicator_t indicator, bool dock);
+                  charge_indicator_t indicator, battery_view_t screen);
 void card_timer(uint16_t *buf, int y0, int rows, podium_mode_t role, int seconds, bool qa);
 void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value, bool live_only, bool board_only);
 #include "shortlist.h"

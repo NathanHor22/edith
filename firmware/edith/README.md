@@ -4,23 +4,18 @@
 
 ESP-IDF firmware for the Waveshare ESP32-S3-LCD-1.54 without touch.
 
-## 0.63.0 on the badge
+## 0.63.1 home and charging screens
 
-- Before check-in, the badge gives one instruction, **Check in at desk**.
-  A charging desk badge shows its battery and a single status instead.
-- After check-in, lift the badge to see the current or upcoming talk.
-  **Back** returns through earlier talks to your name. **Next** appears
-  only when another talk is available. You can also open **Agenda** from
-  your name. A glance lasts six seconds and browsing lasts 15 seconds.
-- For live Q&A, press **Ask** or **Dismiss**. If you have to wait, the
-  badge shows your position. Press **Speak** when called. While **LIVE**,
-  either button ends the turn. The one-minute limit still applies.
-- For a named board question, the badge says your name will show before
-  you start. Press **Post** to submit. The badge displays **Posted on the
-  board** only after the venue confirms it. If you reach the time limit
-  without posting, the badge offers ten seconds to post or discard.
-- The left and right labels match the physical keys. Passive confirmations
-  have no button bar. During a session the battery stays in the corner.
+Before check-in, the badge shows **Check in at desk**. While charging,
+an unassigned badge shows only the battery and a single charge status.
+A pending question takes priority over the charging screen.
+
+After check-in the home screen shows the wearer's name, the battery in
+the corner and **Agenda** when available. Without an agenda, it offers
+**Hold to discover**. A lift shows the current or upcoming talk when the
+badge has a schedule. A glance lasts six seconds and browsing lasts 15 seconds.
+
+The agenda, Q&A, networking and speaker screens retain their 0.62.0 layouts.
 
 ## Charge indication
 

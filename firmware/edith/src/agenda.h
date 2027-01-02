@@ -19,5 +19,4 @@ const session_t *agenda_scroll(uint32_t now, int direction);
 const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake);
 bool agenda_started(const session_t *item, uint32_t now);
 bool agenda_next(const session_t *item);
-bool agenda_has_next(const session_t *item);
 bool agenda_available(uint32_t now);
