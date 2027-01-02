@@ -1,5 +1,6 @@
 // Host tests for the portable EDITH B02 logic: wake policy, button debounce and the card.
 #include "card.h"
+#include "scout.h"
 #include "peer_link.h"
 #include "checksum.h"
 #include "fleet_policy.h"
@@ -1026,7 +1027,32 @@ static void test_cues(void) {
     }
 }
 
+static void test_scout(void) {
+    uint8_t a[8], b[8], result[8];
+    scout_t sample = {0};
+    CHECK(scout_parse("123456abcdef1234", a) && a[4] == 0xcd);
+    CHECK(!scout_parse("xyz", b));
+    CHECK(!scout_parse("123456abcdef123z", b));
+    CHECK(scout_parse("876543210fedcba9", b));
+    uint32_t t = UINT32_MAX-250;
+    for (int i=0; i<10; ++i) scout_seen(&sample, a, -40, t+i);
+    CHECK(!scout_best(&sample, result, t+100));
+    for (int gap=0; gap<=10; ++gap) {
+        for (int i=0; i<4; ++i) {
+            scout_seen(&sample, a, -50, t+500*i);
+            scout_seen(&sample, b, -50-gap, t+500*i);
+        }
+        CHECK(scout_best(&sample, result, t+2000) == (gap >= 6));
+        if (gap >= 6) CHECK(!memcmp(result, a, 8));
+    }
+    for (int i=0; i<25; i++) { a[0]=(uint8_t)i; scout_seen(&sample, a, -40, t); }
+    CHECK(sample.overflow && !scout_best(&sample, result, t+1000));
+    for (int i=0; i<3; ++i) scout_seen(&sample, a, -45, t+500*i);
+    CHECK(!scout_best(&sample, result, t+5000));
+}
+
 int main(void) {
+    test_scout();
     test_cues();
     test_shortlist();
     test_fleet_power();

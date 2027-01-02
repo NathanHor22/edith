@@ -14,7 +14,7 @@ if ($LASTEXITCODE) { throw 'stage compile failed' }
 .\host_test\build\test_stage.exe
 if ($LASTEXITCODE) { throw 'stage tests failed' }
 
-cl /nologo /W4 /WX /Isrc /Iradio /Iaudio /Fohost_test\build\ /Fe:host_test\build\test_host.exe host_test\test_host.c src\wake.c src\rotation.c src\agenda.c src\card.c src\name_card.c src\shortlist.c radio\peer_link.c radio\meet_flow.c audio\cues.c
+cl /nologo /W4 /WX /Isrc /Iradio /Iaudio /Fohost_test\build\ /Fe:host_test\build\test_host.exe host_test\test_host.c src\wake.c src\rotation.c src\agenda.c src\card.c src\name_card.c src\shortlist.c radio\scout.c radio\peer_link.c radio\meet_flow.c audio\cues.c
 if ($LASTEXITCODE) { throw 'host compile failed' }
 .\host_test\build\test_host.exe
 if ($LASTEXITCODE) { throw 'host tests failed' }

@@ -64,6 +64,9 @@ class StageService:
                 stage.memory = MemoryService(stage, EvidenceFilter.load(filename))
             else:
                 stage.memory = MemoryService(stage)
+        from pilot.discovery import Discovery, History
+        stage.room.discovery = Discovery(stage.room, History(
+            settings.database_path, settings.master_secret, event, store.clock))
         return stage
 
     def candidates(self):
@@ -81,6 +84,28 @@ class StageService:
                 radios[user] = questions.Radio(link, user, key, int(badge["credential_expires_at"]))
         return radios
 
+    def networking(self):
+        plan = self.programme
+        return (plan and plan.running and plan.current["kind"] == "break"
+                and "registration" not in plan.current["title"].lower()
+                and plan.seconds_left(int(self.store.clock())) > 0
+                and not self.room.open and time.monotonic() - self.seen < 6)
+
+    async def discover(self, radios):
+        from pilot.discovery import directory
+        scout = self.room.discovery
+        if not scout:
+            return
+        allowed = set()
+        try:
+            if radios and (self.networking() or scout.pending):
+                allowed = (await asyncio.to_thread(directory, self)).keys() & radios.keys()
+            scout.sync(allowed if self.networking() else set())
+            await scout.flush(allowed)
+        except sqlite3.Error:
+            scout.sync(set())
+            self.error = "Networking paused. Check local storage."
+
     async def refresh(self):
         while True:
             try:
@@ -95,6 +120,7 @@ class StageService:
             if radios is None and self.room.open:
                 self.room.control("close", 0)
             radios = radios or {}
+            await self.discover(radios)
             removed = []
             for user, (radio, task) in list(self.tasks.items()):
                 if task.done() or radios.get(user) != radio:

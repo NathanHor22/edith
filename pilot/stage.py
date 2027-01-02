@@ -141,7 +141,7 @@ class Room:
         self.post_sequence = {}
         self.retry_wait = set()
         self.worker = asyncio.Lock()
-        self.speaker_action = self.conversations = None
+        self.speaker_action = self.conversations = self.discovery = None
         self.positions_dirty = False
         self.next_progress = 0
         self.cooling = None
@@ -158,6 +158,8 @@ class Room:
 
     def detach(self, user):
         self.peers.pop(user, None)
+        if self.discovery:
+            self.discovery.disconnect(user)
         self.last_request.pop(user, None)
         self.retry_wait.discard(user)
         self.hide_at.pop(user, None)
@@ -192,6 +194,8 @@ class Room:
         if action == "open" and not self.open:
             if self.conversations:
                 self.conversations.interrupt()
+            if self.discovery:
+                self.discovery.sync(set())
             self.output.start()
             self.open = True
             for send in self.peers.values():
@@ -360,6 +364,9 @@ class Room:
 
     def receive(self, user, msg):
         if user not in self.peers or msg == b"PING":
+            return
+        if self.discovery and len(msg) == 20 and msg.startswith(b"NEAR"):
+            self.discovery.receive(user, msg)
             return
         if self.conversations and self.conversations.receive(user, msg):
             return

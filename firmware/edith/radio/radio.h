@@ -3,7 +3,11 @@
 #include <stdint.h>
 #include "meet_flow.h"
 
-// Called from the badge loop. Discovery is deliberately short and user initiated.
+// The authenticated venue link renews these short, non-connectable windows.
+void radio_scout(uint32_t now, const char *token);
+void radio_scout_stop(uint32_t now);
+bool radio_background(void);
+bool radio_report(uint32_t now, uint8_t *output);
 void radio_find(uint32_t now, bool memory);
 bool radio_coexist(void);
 bool radio_near(uint32_t now);

@@ -1,4 +1,5 @@
 #include "stage.h"
+#include "radio.h"
 #include "agenda.h"
 #include "edith_audio.h"
 #include "venue_protocol.h"
@@ -65,6 +66,7 @@ static void stop(void) {
 }
 
 void stage_close(void) {
+    radio_scout_stop((uint32_t)(esp_timer_get_time()/1000));
     stop();
     venue_erase(&wire, sizeof wire);
     stage = (stage_policy_t){0};
@@ -136,7 +138,10 @@ static bool receive(int peer, uint64_t now) {
             if (!packet(false, wire.in, goal - 18, msg)) return false;
             msg[goal - 18] = 0;
             const char *cmd = (char *)msg;
-            if (!strncmp(cmd, "PLAN ", 5)) {
+            if (!strncmp(cmd, "SCOUT ", 6)) {
+                if (stage.mode == ST_IDLE && !memory.key) radio_scout((uint32_t)now, cmd+6);
+            } else if (!strcmp(cmd, "REST")) radio_scout_stop((uint32_t)now);
+            else if (!strncmp(cmd, "PLAN ", 5)) {
                 if (!agenda_receive(cmd + 5, (uint32_t)now)) return false;
                 agenda_managed(false);
             } else if (!strcmp(cmd, "BEGAN")) agenda_managed(true);
@@ -145,6 +150,7 @@ static bool receive(int peer, uint64_t now) {
                 memory_command(&memory, now, cmd);
                 podium_message(&podium, cmd, (uint32_t)now);
                 stage_command(&stage, now, cmd);
+                if (stage.mode != ST_IDLE || memory.key) radio_scout_stop((uint32_t)now);
             }
             wire.got = 0;
             wire.last = now;
@@ -186,6 +192,8 @@ bool stage_io(int peer, uint64_t now) {
             memcpy(plain + 5, p.samples, sizeof p.samples);
             n = 5 + sizeof p.samples;
             venue_erase(&p, sizeof p);
+        } else if (!playing && radio_report((uint32_t)now, plain)) {
+            n = 20;
         } else if (now - wire.wrote >= 750) {
             memcpy(plain, "PING", 4);
             n = 4;

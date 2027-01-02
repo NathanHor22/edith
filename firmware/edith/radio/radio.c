@@ -1,4 +1,6 @@
 #include "radio.h"
+#include "scout.h"
+#include "freertos/FreeRTOS.h"
 #include "fleet_wifi.h"
 #include "peer_link.h"
 #include "../pair/edith_pair.h"
@@ -31,7 +33,10 @@ static const ble_uuid128_t proof = BLE_UUID128_INIT(
     0x12,0x39,0xfa,0xf1,0xdb,0xa4,0x0a,0xb3,0xcc,0x41,0x31,0x64,0xb0,0x9d,0x05,0xed);
 enum { WINDOW_MS = 45000, MAX_NEARBY = 12 };
 static uint8_t alias[8];
-static uint32_t deadline;
+static uint32_t deadline, lease_end, sample_end;
+static bool background;
+static scout_t sample;
+static portMUX_TYPE sample_lock = portMUX_INITIALIZER_UNLOCKED;
 static atomic_bool running, ready, start_adv, host_returned;
 static bool stopping;
 static atomic_int connection = ATOMIC_VAR_INIT(BLE_HS_CONN_HANDLE_NONE);
@@ -181,6 +186,12 @@ static void sighting(const struct ble_gap_disc_desc *p) {
         if (connecting || memcmp(id, trial.alias, 8)) return;
     } else if (memcmp(id, alias, 8) == 0) return;
     uint32_t now = (uint32_t)(esp_timer_get_time()/1000);
+    if (background) {
+        portENTER_CRITICAL(&sample_lock);
+        scout_seen(&sample, id, p->rssi, now);
+        portEXIT_CRITICAL(&sample_lock);
+        return;
+    }
     struct sighting *s = NULL;
     for (size_t i=0; i<MAX_NEARBY; i++) {
         struct sighting *v = &peers[i];
@@ -315,9 +326,10 @@ void radio_hold(uint32_t now, bool active) {
     holding = active;
 }
 
-void radio_find(uint32_t now, bool memory) {
+static void start_window(uint32_t now, bool memory, const uint8_t *token) {
     if (radio_active()) return;
-    coexist = memory && meeting && persist;
+    background = token != NULL;
+    coexist = background || (memory && meeting && persist);
     nearby = holding = false;
     next_sample = now;
     atomic_store(&last_vote, now - 2000);
@@ -349,9 +361,13 @@ void radio_find(uint32_t now, bool memory) {
     ble_hs_cfg.sm_mitm = role != EDL_NONE;
     ble_hs_cfg.sm_io_cap = role == EDL_CENTRAL ? BLE_HS_IO_KEYBOARD_ONLY :
                            role == EDL_PERIPHERAL ? BLE_HS_IO_DISPLAY_ONLY : BLE_HS_IO_NO_INPUT_OUTPUT;
-    esp_fill_random(alias, sizeof alias);
+    if (background) {
+        memcpy(alias, token, sizeof alias);
+        memset(&sample, 0, sizeof sample);
+        sample_end = now + 5000;
+    } else esp_fill_random(alias, sizeof alias);
     if (role == EDL_PERIPHERAL) memcpy(alias, trial.alias, sizeof alias);
-    ESP_LOGI(TAG, "window %02x%02x%02x%02x%02x%02x%02x%02x", alias[0], alias[1],
+    if (!background) ESP_LOGI(TAG, "window %02x%02x%02x%02x%02x%02x%02x%02x", alias[0], alias[1],
              alias[2], alias[3], alias[4], alias[5], alias[6], alias[7]);
     ble_hs_cfg.sync_cb=synced;
     ble_svc_gap_init();
@@ -362,9 +378,42 @@ void radio_find(uint32_t now, bool memory) {
         edl_clear(&trial);
         return;
     }
-    deadline=now+WINDOW_MS;
+    deadline=now+(background ? 120000u : WINDOW_MS);
     atomic_store(&running, true);
     nimble_port_freertos_init(host);
+}
+
+void radio_find(uint32_t now, bool memory) { start_window(now, memory, NULL); }
+
+bool radio_background(void) { return radio_active() && background; }
+
+void radio_scout_stop(uint32_t now) {
+    if (radio_background()) deadline = lease_end = now;
+}
+
+void radio_scout(uint32_t now, const char *token) {
+    uint8_t id[8];
+    if (!scout_parse(token, id) || trial.role != EDL_NONE || meeting) return;
+    if (radio_active() && !background) return;
+    if (radio_background() && memcmp(id, alias, 8)) {
+        radio_scout_stop(now); // next lease starts with a new address
+        return;
+    }
+    lease_end = now + 12000;
+    start_window(now, false, id);
+}
+
+bool radio_report(uint32_t now, uint8_t *output) {
+    if (!radio_background() || stopping || (int32_t)(now - sample_end) < 0 ||
+        (int32_t)(now - lease_end) >= 0 || (int32_t)(now - deadline) >= 0) return false;
+    sample_end = now + 5000;
+    portENTER_CRITICAL(&sample_lock);
+    bool ok = scout_best(&sample, output + 12, now);
+    portEXIT_CRITICAL(&sample_lock);
+    if (!ok) return false;
+    memcpy(output, "NEAR", 4);
+    memcpy(output + 4, alias, 8);
+    return true;
 }
 
 static void meeting_tick(uint32_t now, bool plus, bool minus) {
@@ -414,6 +463,7 @@ void radio_tick(uint32_t now, bool plus, bool minus) {
         uint32_t hold = atomic_load(&verified) ? 5000 : 0;
         if ((int32_t)(deadline - now) > (int32_t)hold) deadline = now + hold;
     }
+    if (background && (int32_t)(now - lease_end) >= 0) deadline = now;
     int32_t left=(int32_t)(deadline-now);
     if (left<=0) {
         if (ble_gap_disc_active()) ble_gap_disc_cancel();
@@ -438,7 +488,7 @@ void radio_tick(uint32_t now, bool plus, bool minus) {
     memcpy(ad+5,service.value,16);
     memcpy(ad+21,alias,8);
     const struct ble_gap_adv_params adv = {
-        .conn_mode=BLE_GAP_CONN_MODE_UND, .disc_mode=BLE_GAP_DISC_MODE_GEN,
+        .conn_mode=background ? BLE_GAP_CONN_MODE_NON : BLE_GAP_CONN_MODE_UND, .disc_mode=BLE_GAP_DISC_MODE_GEN,
         .itvl_min=role == EDL_PERIPHERAL ? 160 : 480, .itvl_max=role == EDL_PERIPHERAL ? 200 : 640
     };
     int rc=0;
@@ -449,7 +499,7 @@ void radio_tick(uint32_t now, bool plus, bool minus) {
     if (rc) { ESP_LOGE(TAG, "advertising error %d", rc); deadline=now; return; }
     if (role != EDL_PERIPHERAL && !ble_gap_disc_active()) {
         const struct ble_gap_disc_params scan={.passive=1, .itvl=480,
-            .window=role == EDL_CENTRAL ? 320 : 96};
+            .window=role == EDL_CENTRAL ? 320 : background ? 160 : 96};
         rc=ble_gap_disc(BLE_OWN_ADDR_RANDOM, left, &scan, gap_event,NULL);
         if (rc) { ESP_LOGE(TAG, "scan error %d", rc); deadline=now; return; }
     }

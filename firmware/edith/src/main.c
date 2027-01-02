@@ -529,7 +529,7 @@ void app_main(void) {
             (view.state == EDITH_QUESTION_ARMED || view.state == EDITH_QUESTION_WEAK ||
              view.state == EDITH_QUESTION_CANCELLED || view.state == EDITH_QUESTION_ERROR);
         bool available = (identity || prompt_ready) && name_card.visible && lcd_ok &&
-            !minus && !minus_button.down && !power.key.down && !update_locked() && !radio_active() &&
+            !minus && !minus_button.down && !power.key.down && !update_locked() && (!radio_active() || radio_background()) &&
             !discovering && !introduction && meeting.state == MEET_IDLE && !edith_question_checking();
         if (!available || !identity) agenda_press = false;
         else if (action == BUTTON_PRESS) agenda_press = true;
@@ -566,7 +566,7 @@ void app_main(void) {
         wake_update(&wake, now);
         edith_question_view_t next = edith_question_view();
         bool show_intro = !timer_visible && stage.mode == ST_IDLE && next.state == EDITH_QUESTION_IDLE && !edith_question_checking() &&
-                          !radio_active() && !update_locked();
+                          (!radio_active() || radio_background()) && !update_locked();
         bool lifted = previous_lifts != wake.count[WAKE_LIFT];
         bool next_press = agenda_press && was_down && !button.down && !button.long_sent;
         bool browsing = !lifted && show_intro && session_card != NULL && name_card.visible && lit;
@@ -637,7 +637,7 @@ void app_main(void) {
         bool changed = (battery_changed && lit) || redraw_timer || stage_changed || value != stage_value || previous_angle != rotation.angle ||
             next_card != session_card || started != session_started || alert ||
             next.generation != view.generation || next.backed != view.backed ||
-            discovering != radio_active() ||
+            discovering != (radio_active() && !radio_background()) ||
             verified != peer_verified || transition || meeting.seconds != prompt.seconds ||
             introduction != new_intro ||
             (next.state == EDITH_QUESTION_RECORDING && next.seconds_left != view.seconds_left);
@@ -653,7 +653,7 @@ void app_main(void) {
         if (verified && !peer_verified) wake_request(&wake, now, WAKE_ALERT);
         peer_verified = verified;
         meeting = prompt;
-        discovering = radio_active();
+        discovering = radio_active() && !radio_background();
         introduction = new_intro;
         session_card = next_card;
         session_started = started;

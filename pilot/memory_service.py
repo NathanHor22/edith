@@ -1,7 +1,6 @@
 
 """Private check-in and review on the local venue pilot."""
 import asyncio
-from contextlib import closing
 from pathlib import Path
 import sqlite3
 from typing import Literal
@@ -35,14 +34,8 @@ class MemoryService:
         self.next_cleanup = 0
 
     def directory(self):
-        with closing(sqlite3.connect(self.path, timeout=1)) as db:
-            return dict(db.execute("""SELECT a.assignment_id,r.name FROM assignments a
-                JOIN registrants r ON a.event_id=r.event_id AND a.registrant_id=r.registrant_id
-                JOIN events e ON e.event_id=a.event_id
-                WHERE a.event_id=? AND a.status='active' AND a.return_operation IS NULL
-                AND a.credential_expires_at>? AND r.status='active' AND e.status!='finalised'
-                AND r.networking_opt_in=1 AND r.consent_version=a.consent_version""",
-                                   (self.stage.event, self.stage.store.clock())))
+        from pilot.discovery import directory
+        return directory(self.stage)
 
     async def refresh(self):
         if self.live.enabled:
@@ -71,6 +64,11 @@ class MemoryService:
             if body.action == "withdraw":
                 live.choice(user, False)
                 self.book.withdraw(user)
+                if scout := self.stage.room.discovery:
+                    scout.excluded.add(user)
+                    scout.disconnect(user)
+                    scout.pending = {pair for pair in scout.pending if user not in pair}
+                    scout.history.withdraw(user)
                 return dict(enabled=False, suggestions=[], handbook=handbook([], {}))
             if body.action == "delete":
                 self.book.delete(user, body.item)

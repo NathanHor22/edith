@@ -202,7 +202,7 @@ def preview(text, known):
             raise ValueError("Check session columns")
         if not kind:
             kind = ("fixed" if re.search(r"\b(lunch|closing)\b", title, re.I) else
-                    "break" if re.search(r"\b(break|registration)\b", title, re.I) else
+                    "break" if re.search(r"\b(break|registration|networking|mixer)\b", title, re.I) else
                     "qa" if re.search(r"\bq\s*&\s*a\b", title, re.I) else "talk")
         if not code and speaker:
             matches = [k for k, value in known.items() if value.casefold() == speaker.casefold()]
