@@ -9,7 +9,16 @@ import unicodedata
 
 def label(text, limit):
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-zA-Z0-9 &/-]", "", text).strip()[:limit] or "Session"
+    text = " ".join(re.sub(r"[^a-zA-Z0-9 &/-]", " ", text).split()) or "Session"
+    if len(text) <= limit:
+        return text
+    words = text[:limit + 1].rsplit(" ", 1)
+    if len(words) == 1:
+        return text[:limit]
+    prefix = words[0].split()
+    while len(prefix) > 1 and prefix[-1].lower() in {"for", "to", "of", "with", "and", "&", "the", "a", "in", "on"}:
+        prefix.pop()
+    return " ".join(prefix)
 
 
 class Programme:

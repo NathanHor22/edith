@@ -128,6 +128,21 @@ static bool discovering, peer_verified;
 static meet_view_t meeting;
 static const intro_t *introduction;
 static const session_t *session_card;
+static int battery = -1;
+static bool charging;
+
+static bool gauge_tick(uint32_t now) {
+    int mv, status;
+    power_snapshot(now, &mv, &status);
+    int level = card_charge(mv);
+    bool charge = status == 1;
+    if (battery >= 0 && level > 0 && level < 100 &&
+        level - battery < 3 && battery - level < 3) level = battery;
+    if (level == battery && charge == charging) return false;
+    battery = level;
+    charging = charge;
+    return true;
+}
 static bool session_started;
 static name_card_t name_card;
 static unsigned plus_count, minus_count;
@@ -176,6 +191,7 @@ static bool lcd_draw(void) {
     uint16_t *wire = strip + CARD_W * STRIP_H;
     for (int y = 0; y < CARD_H; y += STRIP_H) {
         draw_rows(y);
+        card_battery(strip, y, STRIP_H, battery, charging);
         panel_rect_t a = rotation_pack(rotation.angle, y, strip, wire);
         if (esp_lcd_panel_draw_bitmap(panel, a.x, a.y, a.x + a.width, a.y + a.height, wire) != ESP_OK) {
             ESP_LOGE(TAG, "display transfer failed");
@@ -487,6 +503,8 @@ void app_main(void) {
         bool plus = gpio_get_level(PIN_BUTTON) == 0;
         bool minus = gpio_get_level(PIN_MINUS) == 0;
         if (!update_locked()) edith_question_buttons(plus, minus);
+        static bool agenda_press;
+        bool was_down = button.down;
         int action = button_feed(&button, now, plus);
         if (action == BUTTON_PRESS) {
             ++plus_count;
@@ -513,9 +531,11 @@ void app_main(void) {
         bool available = (identity || prompt_ready) && name_card.visible && lcd_ok &&
             !minus && !minus_button.down && !power.key.down && !update_locked() && !radio_active() &&
             !discovering && !introduction && meeting.state == MEET_IDLE && !edith_question_checking();
+        if (!available || !identity) agenda_press = false;
+        else if (action == BUTTON_PRESS) agenda_press = true;
         int tap = button_taps(&taps, &button, action, now, available, view.generation, name_card.started_ms);
         if (tap == TAP_SINGLE && prompt_ready) edith_question_single_tap(view.generation);
-        if (action == BUTTON_LONG && !timer_visible && stage.mode == ST_IDLE && !update_locked() && view.state == EDITH_QUESTION_IDLE &&
+        if (action == BUTTON_LONG && !session_card && !timer_visible && stage.mode == ST_IDLE && !update_locked() && view.state == EDITH_QUESTION_IDLE &&
             !edith_question_checking()) radio_find(now, memory.ready);
         uint32_t previous_power_wakes = wake.count[WAKE_POWER];
         if (wake_power_key(&wake, &power, now, gpio_get_level(PIN_POWER) == 0,
@@ -531,6 +551,8 @@ void app_main(void) {
         bool decline = stage.mode == ST_IDLE && !timer_visible && released && minus_action == BUTTON_PRESS;
         radio_tick(now, accept, decline);
         power_tick(now, lit);
+        bool battery_changed = gauge_tick(now);
+        uint32_t previous_lifts = wake.count[WAKE_LIFT];
         turn_t previous_angle = rotation.angle;
         if (now - last_imu >= IMU_PERIOD_MS) {
             last_imu = now;
@@ -545,19 +567,25 @@ void app_main(void) {
         edith_question_view_t next = edith_question_view();
         bool show_intro = !timer_visible && stage.mode == ST_IDLE && next.state == EDITH_QUESTION_IDLE && !edith_question_checking() &&
                           !radio_active() && !update_locked();
-        bool browsing = show_intro && session_card != NULL && name_card.visible && lit;
+        bool lifted = previous_lifts != wake.count[WAKE_LIFT];
+        bool next_press = agenda_press && was_down && !button.down && !button.long_sent;
+        bool browsing = !lifted && show_intro && session_card != NULL && name_card.visible && lit;
         bool browse_intro = !browsing && show_intro && minus_action == BUTTON_PRESS && !plus;
         const intro_t *new_intro = assignment_introduction(&name_card, now, browse_intro,
                                                             !show_intro || (!browse_intro && !wake.on));
         if (browse_intro && new_intro) wake_request(&wake, now, WAKE_BUTTON);
         bool alert;
         const session_t *next_card = agenda_view(now, show_intro && name_card.visible && !new_intro,
-                                                 !browsing && tap == TAP_SINGLE, &alert);
-        if (browsing && next_card && (tap == TAP_SINGLE || minus_action == BUTTON_PRESS)) {
-            next_card = agenda_scroll(now, tap == TAP_SINGLE ? 1 : -1);
+                                                 lifted || (!browsing && next_press), &alert);
+        if (!browsing && next_card && next_press) agenda_scroll(now, 0);
+        if (browsing && next_card && (next_press || (minus_action == BUTTON_PRESS && !plus))) {
+            next_card = agenda_scroll(now, next_press ? 1 : -1);
             alert = true;
         }
-        if (alert) wake_request(&wake, now, WAKE_ALERT);
+        if (alert && !lifted) {
+            wake_request(&wake, now, WAKE_ALERT);
+            if (browsing || next_press) wake.until = now + 15000;
+        }
         uint32_t elapsed = now - name_card.started_ms;
         uint32_t remaining = lcd_ok && name_card.visible && elapsed < name_card.lifetime_ms ?
                              name_card.lifetime_ms - elapsed : 0;
@@ -606,7 +634,7 @@ void app_main(void) {
             if (stage.mode == ST_READY && drawn_stage == ST_IDLE && audio_ok)
                 edith_audio_cue(i2c, CUE_QUESTION, NULL);
         }
-        bool changed = redraw_timer || stage_changed || value != stage_value || previous_angle != rotation.angle ||
+        bool changed = (battery_changed && lit) || redraw_timer || stage_changed || value != stage_value || previous_angle != rotation.angle ||
             next_card != session_card || started != session_started || alert ||
             next.generation != view.generation || next.backed != view.backed ||
             discovering != radio_active() ||

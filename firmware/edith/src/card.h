@@ -4,6 +4,9 @@
 #include "agenda.h"
 #include "stage_policy.h"
 #include "podium.h"
+// A negative percentage is an unavailable sample. Supply once per frame.
+int card_charge(int millivolts);
+void card_battery(uint16_t *buf, int y0, int rows, int percent, bool charging);
 void card_timer(uint16_t *buf, int y0, int rows, podium_mode_t role, int seconds, bool qa);
 void card_stage(uint16_t *buf, int y0, int rows, stage_mode_t mode, unsigned value, bool live_only);
 #include "shortlist.h"

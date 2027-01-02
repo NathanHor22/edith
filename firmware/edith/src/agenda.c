@@ -6,7 +6,7 @@ static session_t schedule[AGENDA_LIMIT], draft[AGENDA_LIMIT];
 static unsigned count, expected, received;
 static uint32_t loading_at, visible_until, next_alert_check;
 static char batch[13];
-static const session_t *current;
+static const session_t *current, *upcoming;
 static bool managed, confirmed, offline;
 
 void agenda_managed(bool running) {
@@ -22,9 +22,13 @@ bool agenda_online(void) { return !offline; }
 const session_t *agenda_scroll(uint32_t now, int direction) {
     if (!current || !count) return NULL;
     int idx = (int)(current - schedule);
-    idx = (idx + direction + (int)count) % (int)count;
+    if (direction < 0) {
+        if (!idx || (!managed && (int32_t)(schedule[idx-1].end - now) <= 0))
+            return current = NULL;
+        --idx;
+    } else if (direction > 0 && idx + 1 < (int)count) ++idx;
     current = &schedule[idx];
-    visible_until = now + 6000;
+    next_alert_check = visible_until = now + 15000;
     return current;
 }
 
@@ -79,6 +83,24 @@ bool agenda_receive(const char *row, uint32_t now) {
     snprintf(next.time, sizeof next.time, "%.2s:%.2s", digits + 15, digits + 17);
     draft[received++] = next;
     if (received == expected) {
+        // Match only unambiguous titles. Rebroadcasting the same plan must
+        // not ring the five-minute reminder again on every reconnect.
+        for (unsigned i = 0; i < received; ++i) {
+            session_t *entry = &draft[i], *old = NULL;
+            unsigned hits = 0;
+            for (unsigned j = 0; j < count; ++j)
+                if (!strcmp(entry->title, schedule[j].title)) { old = &schedule[j]; ++hits; }
+            for (unsigned j = 0; j < received; ++j)
+                if (i != j && !strcmp(entry->title, draft[j].title)) ++hits;
+            if (hits != 1 || !old) continue;
+            if (strcmp(entry->time, old->time) || strcmp(entry->room, old->room))
+                entry->moved = true;
+            else {
+                entry->warned = old->warned;
+                entry->started = old->started;
+                entry->moved = old->moved;
+            }
+        }
         memcpy(schedule, draft, sizeof schedule);
         count = received;
         managed = confirmed = offline = false;
@@ -98,6 +120,8 @@ bool agenda_available(uint32_t now) {
     return count && (managed || (int32_t)(schedule[count - 1].end - now) > 0);
 }
 
+bool agenda_next(const session_t *item) { return item == upcoming; }
+
 const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake) {
     *wake = false;
     if (!free) {
@@ -110,6 +134,10 @@ const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake) {
     if (!agenda_available(now) || (!tap && (int32_t)(now - next_alert_check) < 0))
         return current;
     next_alert_check = schedule[count - 1].end;
+    upcoming = NULL;
+    for (unsigned i = 0; i < count; ++i) {
+        if (!agenda_started(&schedule[i], now)) { upcoming = &schedule[i]; break; }
+    }
     session_t *choice = NULL;
     for (unsigned i = 0; i < count; ++i) {
         session_t *item = &schedule[i];
@@ -125,9 +153,8 @@ const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake) {
             choice = item;
             break;
         }
-        if (managed && i == 0 && tap) { choice = item; break; }
-        // Prefer what's next on a deliberate tap, even during the current talk.
         choice = item;
+        if (tap) break;
         if (!started) {
             next_alert_check = item->warned ? item->start : item->start - 300000u;
             break;
@@ -136,6 +163,7 @@ const session_t *agenda_view(uint32_t now, bool free, bool tap, bool *wake) {
     if (choice && (tap || *wake)) {
         current = choice;
         visible_until = now + 6000;
+        if (tap) next_alert_check = visible_until;
         *wake = true;
     }
     return current;

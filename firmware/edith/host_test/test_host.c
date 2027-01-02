@@ -497,14 +497,28 @@ static void test_agenda(void) {
     CHECK(!agenda_receive("123456abcdef 0102086400012001300|Robotics|Hall B", t));
     CHECK(agenda_receive("123456abcdef 0102090000012001300|Robotics|Hall B", t+30));
     item = agenda_view(t+40,true,true,&wake);
-    CHECK(wake && item && !strcmp(item->title,"Robotics") && !strcmp(item->time,"13:00"));
-    CHECK(!strcmp(agenda_scroll(t+41, -1)->title, "Lunch"));
-    CHECK(agenda_scroll(t+42, 1) == item);
+    CHECK(wake && item && !strcmp(item->title,"Lunch") && !agenda_next(item));
+    CHECK(!agenda_scroll(t+41, -1));
+    CHECK(agenda_view(t+42,true,true,&wake) == item);
+    item = agenda_scroll(t+43, 1);
+    CHECK(item && !strcmp(item->title,"Robotics") && !strcmp(item->time,"13:00") && agenda_next(item));
+    CHECK(agenda_scroll(t+44, 1) == item);
+    CHECK(!strcmp(agenda_scroll(t+45, -1)->title, "Lunch"));
+    CHECK(agenda_scroll(t+46, 1) == item);
+    CHECK(card_charge(-1) == -1 && card_charge(4500) == -1);
+    CHECK(card_charge(3250) == 0 && card_charge(3810) == 50 && card_charge(4200) == 100);
+    for (int v=3000; v<4300; ++v) CHECK(card_charge(v) <= card_charge(v+1));
     card_agenda(full, 0, CARD_H, item, false);
     for (int y = 0; y < CARD_H; y += STRIP_H)
         card_agenda(part + y * CARD_W, y, STRIP_H, item, false);
     CHECK(!memcmp(full, part, sizeof part));
-    CHECK(!agenda_view(t+6500,true,false,&wake) && !wake);
+    card_battery(full, 0, CARD_H, 100, true);
+    CHECK(memcmp(full, part, sizeof part));
+    for (int y = 0; y < CARD_H; y += STRIP_H)
+        card_battery(part + y * CARD_W, y, STRIP_H, 100, true);
+    CHECK(!memcmp(full, part, sizeof part));
+    CHECK(agenda_view(t+6500,true,false,&wake) == item && !wake);
+    CHECK(!agenda_view(t+15100,true,false,&wake) && !wake);
     CHECK(!agenda_view(t+3300000,false,false,&wake) && !wake);
     item = agenda_view(t+3301000,true,false,&wake);
     CHECK(wake && item && !strcmp(item->room,"Hall B"));
@@ -533,6 +547,10 @@ static void test_agenda(void) {
     CHECK(item && !agenda_started(item, t+1));
     agenda_managed(true);
     CHECK(agenda_started(item,t+2));
+    CHECK(agenda_receive("aaaabbbbcccd 0001086400012001200|Late talk|Hall B", t+3));
+    agenda_managed(false);
+    item = agenda_view(t+3,true,true,&wake);
+    CHECK(item && item->moved && !strcmp(item->room,"Hall B"));
     agenda_disconnect();
     CHECK(!agenda_online() && !agenda_started(item,t+3));
     agenda_clear();

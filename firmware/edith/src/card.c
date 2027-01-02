@@ -104,19 +104,38 @@ static void label(strip_t s, const glyph_t *font, const char *text,
     }
 }
 
-static void key(strip_t s, int x, bool plus) {
-    disk(s, x * 4, 216 * 4, 41, PAPER);
-    disk(s, x * 4, 216 * 4, 34, INK);
-    rect(s, x - 5, 215, 10, 2, PAPER);
-    if (plus) rect(s, x - 1, 211, 2, 10, PAPER);
+// Provisional single-cell voltage curve. A battery run must calibrate it
+// under real load. Never infer charge from USB presence or charger state.
+int card_charge(int mv) {
+    static const int curve[] = {3300, 3560, 3680, 3730, 3770, 3810, 3860, 3920, 3990, 4080, 4200};
+    if (mv < 2500 || mv > 4400) return -1;
+    if (mv <= curve[0]) return 0;
+    for (int i = 1; i <= 10; ++i)
+        if (mv < curve[i])
+            return (i-1)*10 + (mv-curve[i-1])*10 / (curve[i]-curve[i-1]);
+    return 100;
+}
+
+void card_battery(uint16_t *buf, int y0, int rows, int percent, bool charging) {
+    if (y0 >= 36 || y0 + rows <= 8) return;
+    strip_t s = {buf, y0, y0+rows};
+    char level[8] = "?";
+    bool valid = percent >= 0 && percent <= 100;
+    if (valid) snprintf(level, sizeof level, "%d%%", percent);
+    uint16_t tone = !valid ? MUTED : percent <= 15 ? RGB(174,34,15) : INK;
+    label(s, small, level, 200 - (width(small, level, 0) + 1)/2, 29, 0, tone);
+    rect(s, 205, 15, 22, 15, tone);
+    rect(s, 227, 19, 3, 7, tone);
+    rect(s, 207, 17, 18, 11, PAPER);
+    if (valid) rect(s, 209, 19, (14*percent+99)/100, 7, tone);
+    if (charging) rect(s, 205, 32, 22, 3, RGB(15,122,74));
 }
 
 static void action(strip_t s, int cx, char button, const char *text) {
-    if (button) {
-        key(s, cx - (width(body, text, 0) + 8) / 2, button == '+');
-        cx += 15;
-    }
-    label(s, body, text, cx, 222, 0, PAPER);
+    // Lock the two soft labels to Back / Next order across every view.
+    if (button && cx != 120) cx = button == '-' ? 60 : 180;
+    const glyph_t *font = width(caption, text, 0) <= (cx == 120 ? 226 : 110) ? caption : body;
+    label(s, font, text, cx, 223, 0, PAPER);
 }
 
 void card_meeting(uint16_t *buf, int y0, int rows, meet_view_t meeting) {
@@ -188,7 +207,7 @@ void card_introduction(uint16_t *buf, int y0, int rows, const intro_t *intro) {
     strip_t s = {buf, y0, y0 + rows};
     rect(s, 0, y0, CARD_W, rows, PAPER);
     rect(s, 0, 194, CARD_W, 46, INK);
-    label(s, mark, "INTRODUCTION", 120, 33, 2, INK);
+    label(s, mark, "INTRODUCTION", 75, 30, 1, INK);
     char code[] = "0000";
     unsigned value = intro->code;
     for (int i = 3; i >= 0; --i, value /= 10) code[i] = (char)('0' + value % 10);
@@ -317,9 +336,7 @@ void card_compact(uint16_t *buf, int y0, int rows, edith_question_view_t view, c
             action(s, 120, '+', "Agenda");
             return;
         }
-        label(s, body, "Hold", 59, 222, 0, PAPER);
-        key(s, 95, true);
-        label(s, body, "to discover", 157, 222, 0, PAPER);
+        action(s, 120, 0, card && card->visible ? "Hold to discover" : "Check in at desk");
     } else {
         static const message_t messages[] = {
             [EDITH_QUESTION_IDLE]      = {"Nearby", "Bluetooth on", "No details shared", 0},
@@ -367,20 +384,62 @@ void card_timer(uint16_t *buf, int y0, int rows, podium_mode_t role, int seconds
     else action(s, 120, 0, "Speaker");
 }
 
+static bool split_lines(const glyph_t *font, const char *text, char *first, char *second) {
+    // The packet is at most 20 ASCII bytes. Prefer balanced whole words.
+    int best = 1000;
+    size_t n = strlen(text);
+    if (width(font, text, -1) <= 214) {
+        memcpy(first, text, n+1);
+        second[0] = 0;
+        return true;
+    }
+    char left[21];
+    for (size_t i=1; i+1<n; i++) {
+        if (text[i] != ' ' && text[i] != '-') continue;
+        size_t len = i + (text[i] == '-');
+        memcpy(left, text, len);
+        left[len] = 0;
+        int a = width(font,left,-1), b = width(font,text+i+1,-1);
+        int max = a > b ? a : b;
+        if (max > 214 || max >= best) continue;
+        best = max;
+        memcpy(first, left, len+1);
+        memcpy(second, text+i+1, n-i);
+    }
+    return best < 1000;
+}
+
 void card_agenda(uint16_t *buf, int y0, int rows, const session_t *item, bool started) {
     strip_t s = {buf, y0, y0 + rows};
     rect(s, 0, y0, CARD_W, rows, PAPER);
     rect(s, 0, 194, CARD_W, 46, INK);
-    label(s, mark, !agenda_online() ? "OFFLINE" : started ? "NOW" : "UP NEXT", 120, 42, 3, INK);
-    label(s, title, item->time, 120, 92, 1, INK);
-    char text[sizeof item->title];
-    memcpy(text, item->title, sizeof text);
-    size_t n = strlen(text);
-    while (n && width(body, text, 0) > 222) text[--n] = 0;
-    label(s, body, text, 120, 144, 0, INK);
-    label(s, body, item->room, 120, 178, 0, MUTED);
-    action(s, 58, '-', "Back");
-    action(s, 179, '+', "Next");
+    const char *tag = !agenda_online() ? "OFFLINE" : started ? "NOW" :
+                      item->moved ? "MOVED" : agenda_next(item) ? "NEXT" : "LATER";
+    if (item->moved) rect(s, 0, 0, 153, 45, RGB(249,206,91));
+    label(s, small, tag, 11+width(small,tag,0)/2, 29, 0, started ? RED : INK);
+    label(s, clockface, item->time, 116, 32, -1, INK);
+    rect(s, 0, 45, CARD_W, 2, INK);
+    char first[21], second[21];
+    const glyph_t *font = headline;
+    if (!split_lines(font,item->title,first,second)) {
+        font = caption;
+        if (!split_lines(font,item->title,first,second)) {
+            // An unbroken wide identifier still needs all its characters.
+            memcpy(first, item->title, 10);
+            first[10] = 0;
+            memcpy(second, item->title+10, sizeof item->title-10);
+        }
+    }
+    int base = second[0] ? 85 : 101;
+    label(s,font,first,13+(width(font,first,-1)+1)/2,base,-1,INK);
+    if (second[0]) label(s,font,second,13+(width(font,second,-1)+1)/2,base+35,-1,INK);
+    const glyph_t *room = width(caption,item->room,0) <= 191 ? caption : body;
+    disk(s,80,654,30,INK);
+    disk(s,80,654,12,PAPER);
+    for (int i=0; i<6; i++) rect(s,15+i,168+i,11-2*i,1,INK);
+    label(s,room,item->room,36+(width(room,item->room,-1)+1)/2,173,-1,INK);
+    action(s,60,'-',"Back");
+    action(s,180,'+',"Next");
 }
 
 // The touch comparison board has no compact-badge keys.

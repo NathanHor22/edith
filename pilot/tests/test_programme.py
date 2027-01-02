@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from pilot import programme_import as source
-from pilot.programme import Programme
+from pilot.programme import Programme, label
 from test_pilot import checked, new_event, rig
 from test_stage_service import configured
 
@@ -19,6 +19,13 @@ SAMPLE = """Malaysia AI Conference
 10am Daniel Lim - Robotics
 11am-12pm Lunch"""
 NAMES = {"12ABCDEF": "Nathan Hor", "34567890": "Daniel Lim"}
+
+
+def test_wearable_labels_preserve_words():
+    assert label("Battery Life for Wearable Devices", 20) == "Battery Life"
+    assert label("AI   &   Robotics", 20) == "AI & Robotics"
+    assert label("A" * 25, 20) == "A" * 20
+    assert label("Room 1 - Hall B", 13) == "Room 1 - Hall"
 
 
 def test_parse_and_recover_delay(tmp_path):
