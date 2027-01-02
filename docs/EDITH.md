@@ -2,6 +2,10 @@
 
 *Even in denial I'm the hero.*
 
+Start with the [current core specification](CORE.md) for the event journey,
+wireless stage, system boundaries and release checks. The longer-term design
+below includes earlier hardware and recorded-question experiments.
+
 This is the target architecture. The [field checklist](FIELD.md) separates results on hardware
 from simulations and remaining release tests. Batches identify areas of work. A later batch
 number does not certify the earlier physical trials.

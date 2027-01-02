@@ -2,6 +2,10 @@
 
 *Even in denial I'm the hero.*
 
+**[Core specification, system design and event readiness](docs/CORE.md)** ·
+The current source adds a one-minute wireless stage and one queue position per
+badge. The downloadable preview below predates these changes.
+
 **[Download EDITH Desktop for Windows x64](https://github.com/NathanHor22/edith/releases/download/desktop-v0.2.0-preview.1/EDITH-Desktop-0.2.0-Windows-x64-Setup.exe)** · [Preview notes and SHA-256](https://github.com/NathanHor22/edith/releases/tag/desktop-v0.2.0-preview.1)
 
 Install the preview, open **EDITH Desktop**, choose **Try sample event** and
@@ -17,7 +21,7 @@ question. Ordinary networking keeps the microphone off. An optional
 [meeting rehearsal](docs/MEETING-PILOT.md) tests private follow-ups for pairs
 who both opted in at check-in.
 
-**Current stage — compact firmware 0.58.0 source and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
+**Current stage — compact firmware 0.59.0 source and a local pilot.** The Waveshare ESP32-S3-LCD-1.54
 supports [verified check-in and return](pilot/README.md#enrolled-badges), lift and button wake,
 six-second panel sleep, on-demand Bluetooth
 discovery and supervised Q&A. Two physical badges authenticated in both directions.
