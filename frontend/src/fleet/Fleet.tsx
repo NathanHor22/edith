@@ -11,7 +11,10 @@ const metrics = { all: "Assigned", reporting: "Reporting", ready: "Q&A ready", a
 type Filter = keyof typeof metrics;
 const reporting = (b: Reading) => b.link === "online" || b.link === "resting";
 const ready = (b: Reading) => b.included && b.voice === "online";
-const alert = (b: Reading, rooms: number) => b.voice === "returning" || b.voice === "expired" || (rooms > 0 && b.included && !ready(b));
+const low = (b: Reading) => b.mv !== null && b.mv <= 3620 && !b.charging;
+const reconnecting = (b: Reading) => b.included && b.voice === "reconnecting";
+const offline = (b: Reading) => b.included && b.voice === "offline";
+const alert = (b: Reading, rooms: number) => reconnecting(b) || b.voice === "returning" || b.voice === "expired" || (rooms > 0 && b.included && !ready(b));
 
 type Participation = Pick<Reading, "control" | "included" | "name">;
 
@@ -36,7 +39,7 @@ function Row({ badge, rooms, pending, toggle }: Controls & { badge: Reading; roo
     <td data-label={labels[0]}>{badge.name ?? badge.port ?? code}{badge.name && <small>{badge.port}</small>}</td>
     <td data-label={labels[1]} className={"link " + link}>{links[link]}
       {transport && <small>{transport === "usb" ? "USB" : "Wi-Fi"}</small>}</td>
-    <td data-label={labels[2]}>{mv === null ? "—" : (mv / 1000).toFixed(3) + " V"}
+    <td data-label={labels[2]} className={low(badge) ? "fault" : ""}>{low(badge) && "Low "}{mv === null ? "—" : (mv / 1000).toFixed(3) + " V"}
       {charging !== null && <small>{charging ? "Charging" : "Inactive"}</small>}</td>
     <td data-label={labels[3]}>{firmware ?? "—"}</td>
     <td data-label={labels[4]} className={storage === false ? "fault" : ""}>
@@ -83,7 +86,7 @@ function UsbBadges({ frame, pending, toggle, message }: Controls & { frame: Fram
   </section>;
 }
 
-const defaults = { search: "", link: "", version: "", order: "assigned", filter: "all" as Filter, page: 0 };
+const defaults = { search: "", link: "", version: "", order: "assigned", filter: "all" as Filter | "low" | "reconnecting" | "offline", page: 0 };
 
 function Readings({ frame, time, pending, toggle, room, setRoom, message }: Controls & {
   frame: Frame; time: string; room: string; message: string;
@@ -98,11 +101,11 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
   const versions = [...new Set(badges.flatMap(b => b.firmware ? [b.firmware] : []))].sort();
   const version = versions.includes(options.version) ? options.version : "";
   const filters = {
-    all: () => true, reporting, ready,
-    attention: (b: Reading) => !reporting(b) || b.storage === false || alert(b, rooms),
+    all: () => true, reporting, ready, low, offline, reconnecting,
+    attention: (b: Reading) => !reporting(b) || low(b) || offline(b) || b.storage === false || alert(b, rooms),
   };
   const query = search.trim().toUpperCase();
-  const rows = badges.filter(b => filters[filter](b) && (b.port ?? b.code).toUpperCase().includes(query) &&
+  const rows = badges.filter(b => filters[filter](b) && [b.code, b.port, b.name].some(value => value?.toUpperCase().includes(query)) &&
     (!link || link === b.link) && (!version || version === b.firmware));
   if (order === "battery") rows.sort((a, b) => (a.mv ?? Infinity) - (b.mv ?? Infinity));
   if (order === "age") rows.sort((a, b) => (b.age ?? -1) - (a.age ?? -1));
@@ -124,7 +127,7 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
       <span id="sync">Updated {time}</span>
     </div>
     {message && <p role="alert" id="error">{message}</p>}
-    {!frame.monitor ? <p id="notice" role="alert">Badge feed unavailable. Check the Kube32 monitor and dashboard directory.</p> :
+    {!frame.monitor ? <p id="notice" role="alert">Health reports are unavailable. Check the local badge service.</p> :
       badges.length > 0 && !badges.some(reporting) && <p id="notice" role="alert">No current badge reports. Check the bridge, controller and badge connections.</p>}
     <div id="readings">
       <div className="metrics" role="group" aria-label="Filter badges">
@@ -135,9 +138,20 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
           </button>;
         })}
       </div>
+      {!!badges.length && <div className="health-filters" role="group" aria-label="Check badge health">
+        {(["low", "reconnecting", "offline"] as const).map(key =>
+          <button key={key} aria-pressed={filter === key} onClick={() => select({filter: filter === key ? "all" : key})}>
+            {badges.filter(filters[key]).length} {{low:"low battery", reconnecting:"reconnecting", offline:"offline"}[key]}
+          </button>)}
+      </div>}
       {badges.length > size && <div id="overview">
-        <div id="matrix" aria-hidden="true">{badges.map((b, i) =>
-          <i key={i} className={b.link} title={b.code + " · " + links[b.link]} />)}</div>
+        <div id="matrix" role="group" aria-label="Badge health in check-in order">{badges.map(b => {
+          const health = low(b) ? "Low battery" : b.storage === false ? "Storage fault" :
+            reconnecting(b) || offline(b) ? voices[b.voice] : links[b.link];
+          return <button key={b.control} title={b.code + " / " + health} aria-label={b.code + " / " + health}
+            className={low(b) || b.storage === false || reconnecting(b) || offline(b) ? "fault" : b.link}
+            onClick={() => setOptions({...defaults, search:b.code})}><i /></button>;
+        })}</div>
         <div className="legend">{Object.entries(links).map(([key, label]) =>
           <span key={key} className={key}>{label}</span>)}</div>
       </div>}
@@ -174,8 +188,8 @@ function Readings({ frame, time, pending, toggle, room, setRoom, message }: Cont
         <p>Remove pauses Q&amp;A for this badge. Add back restores access. Both keep the attendee registered.
           Use the room name configured on the wireless bridge.</p>
         <p>Codes show the first eight characters of an assignment ID. Reporting includes planned Wi-Fi rest.
-          Battery and storage clear after 15 seconds without a report, plus planned rest. Firmware shows the last version reported.</p>
-        <p>Q&amp;A ready means a recent voice heartbeat. A badge on USB may report health without one.
+          Low battery flags an estimated 15% or less when off charge. Battery and storage clear after 15 seconds without a report, plus planned rest. Firmware shows the last version reported.</p>
+        <p>Q&amp;A ready means a connected stage badge or recent voice heartbeat. A badge on USB may report health without one.
           Check the microphone separately and open a room before taking questions.</p>
         <p>Attention includes missing reports, storage faults, expired access, returns in progress and unavailable Q&amp;A links while a room is open.</p>
       </details>

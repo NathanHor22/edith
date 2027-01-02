@@ -1,6 +1,7 @@
 """Event-scoped venue monitor and reversible Q&A participation."""
 from pathlib import Path
 import sqlite3
+import time
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field, StrictBool
@@ -77,12 +78,19 @@ def router(settings, store):
         usb = store.usb_desk
         wired = usb is not None and usb.event == principal.event_id
         ports, available = usb.snapshot() if wired else ({}, [])
+        stage = getattr(store, "stage_event", None) == principal.event_id
+        presence = getattr(store, "stage_presence", None) if stage else None
+        fresh = bool(presence and time.monotonic() - presence[0] < 3)
         badges = []
         for row in rows:
             item = badge(row, reports or {}, settings.master_secret, now)
             assignment = row["assignment_id"]
             item.update(control=control_id(settings.master_secret, principal.event_id, assignment),
                         included=bool(row["included"]))
+            if stage and item["voice"] not in ("expired", "returning"):
+                # A stage socket supersedes the legacy voice heartbeat.
+                item["voice"] = ("online" if fresh and assignment in presence[2] else
+                                 "reconnecting" if fresh and assignment in presence[3] else "offline")
             if assignment in ports:
                 # A real serial key response establishes the connection only.
                 # Don't manufacture a battery, firmware or Kube32 reading.
@@ -94,8 +102,8 @@ def router(settings, store):
         sessions = [{"room": r["room"], "id": r["id"] if r["instant"] else None,
                      "open": r["deadline"] > now} for r in rooms]
         return {"name": event["name"], "status": event["status"], "sessions": sessions,
-                **({"stage": True} if getattr(store, "stage_event", None) == principal.event_id else {}),
-                "open_rooms": sum(s["open"] for s in sessions), "wired": wired, "available": available,
+                **({"stage": True} if stage else {}),
+                "open_rooms": sum(s["open"] for s in sessions) + int(fresh and presence[1]), "wired": wired, "available": available,
                 **({"reader": usb.reader_state} if wired else {}),
                 "monitor": reports is not None or wired, "badges": badges}
 

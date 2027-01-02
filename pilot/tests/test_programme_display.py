@@ -15,9 +15,12 @@ def test_stage_agenda_controls(configured, rig, monkeypatch):
     from pilot.link import listener
 
     client, admin, clock = rig
-    operator, _ = new_event(client, admin, "field", "unit")
+    operator, badge = new_event(client, admin, "field", "unit")
     service = configured[0]
     service.eligible = True
+    user = badge["assignment_id"]
+    service.room.detach("test")
+    service.room.attach(user, lambda _: None)
     config = uvicorn.Config(client.app, lifespan="off", access_log=False, proxy_headers=False, log_level="error")
     with listener(config, "127.0.0.1", 0) as port, sync_playwright() as driver:
         browser = driver.chromium.launch(channel="msedge" if sys.platform == "win32" else None,
@@ -63,5 +66,13 @@ def test_stage_agenda_controls(configured, rig, monkeypatch):
         click("Next")
         click("End Q&A")
         expect(page.get_by_text("Start Q&A", exact=True)).to_be_visible()
+        click("Question board")
+        click("Start Q&A")
+        expect(page.get_by_text("Question board open", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="Mute")).to_have_count(0)
+        assert service.room.post_card(user, "Where is lunch?", "where is lunch")
+        expect(page.locator(".byline").first).to_contain_text("Synthetic Guest")
+        expect(page.get_by_text("Where is lunch?", exact=True).first).to_be_visible()
+        click("End Q&A")
         assert not errors
         browser.close()

@@ -43,6 +43,8 @@ class StageService:
         self.room.speaker_action = self.speaker
         self.delivered = {}
         self.last_sync = 0
+        self.last_peers = {}
+        self.next_presence = 0
         self.memory = None
 
     @classmethod
@@ -216,6 +218,14 @@ class StageService:
             if self.room.open and time.monotonic() - self.seen > 6:
                 self.room.control("close", 0)
             self.room.tick()
+            if self.store is not None and time.monotonic() >= self.next_presence:
+                stamp = time.monotonic()
+                self.next_presence = stamp + .5
+                self.last_peers = {k: t for k, t in self.last_peers.items() if stamp-t < 15}
+                self.last_peers.update(dict.fromkeys(self.room.peers, stamp))
+                # Publish one immutable snapshot for the HTTP worker.
+                self.store.stage_presence = (stamp, self.room.open, frozenset(self.room.peers),
+                                             frozenset(self.last_peers))
             if self.programme:
                 now = int(self.store.clock())
                 if now != self.last_sync:

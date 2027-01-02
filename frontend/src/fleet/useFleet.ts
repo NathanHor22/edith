@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export const links = { online: "Online", resting: "Resting", overdue: "Overdue", unseen: "No report" };
 export const voices = {
-  online: "Ready", sleeping: "Sleeping", offline: "Offline", waiting: "Waiting",
+  online: "Ready", reconnecting: "Reconnecting", sleeping: "Sleeping", offline: "Offline", waiting: "Waiting",
   unprovisioned: "Not set up", expired: "Expired", returning: "Returning",
 };
 export type Reading = {

@@ -47,6 +47,24 @@ def test_scoped_stage_controls(configured, rig):
     assert not command("close")["open"]
 
 
+def test_fleet_uses_active_socket_and_expires_stale_stage_snapshot(configured, rig):
+    import time
+    client, admin, clock = rig
+    op, badge = new_event(client, admin, "field", "test-radio")
+    def report():
+        return checked(client.get("/venue/v1/events/field/fleet", headers=op))
+    s = configured[0]
+    users = frozenset({badge["assignment_id"]})
+    s.store.stage_presence = time.monotonic(), True, users, users
+    assert report()["badges"][0]["voice"] == "online"
+    assert report()["open_rooms"] == 1
+    s.store.stage_presence = time.monotonic(), False, frozenset(), users
+    assert report()["badges"][0]["voice"] == "reconnecting"
+    s.store.stage_presence = time.monotonic()-10, True, users, users
+    assert report()["badges"][0]["voice"] == "offline"
+    assert report()["open_rooms"] == 0
+
+
 def test_operator_loss_stops_playback():
     async def scenario():
         s = StageService(None, None, "field", Path("."), Output())

@@ -2,6 +2,12 @@
 .host.stage .stage-center {text-align:center;padding:2rem 1rem}
 .stage-center h2 {font:650 clamp(2rem,5vw,5rem)/1.06 "Segoe UI",sans-serif;letter-spacing:-.05em;margin:0}
 .stage-center p {color:var(--pale);font-size:clamp(1rem,1.6vw,1.6rem);margin:1.25rem auto 2rem}
+.stage-modes {display:flex;margin:0 auto 1.5rem;background:#102234;border:1px solid #475d70;
+  padding:4px;border-radius:14px;width:fit-content;max-width:100%}
+.stage-modes button {padding:.85em 1.35em;font:600 clamp(.95rem,1.4vw,1.2rem)/1.25 "Segoe UI",sans-serif;
+  border:none;border-radius:10px;color:#c4d4df;background:transparent;cursor:pointer}
+.stage-modes button[aria-pressed=true] {background:#254458;color:var(--ice);box-shadow:inset 0 0 0 1px #689cae}
+.stage-modes button:focus-visible {outline:2px solid white;outline-offset:2px}
 .stage-wave {display:flex;align-items:center;justify-content:center;gap:.46rem;margin-bottom:2rem}
 .stage-wave i {background:var(--ice);border-radius:99px;width:.35rem}
 .stage[data-live=true] .stage-wave i {background:#ff9a83}
